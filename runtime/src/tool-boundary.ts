@@ -5,7 +5,7 @@ import { FileOperationGuard, type FileAdmission, type FileOperationIdentity } fr
 export const hostedTools = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebSearch', 'WebFetch', 'AskUserQuestion'] as const);
 export type FileTool = 'Read' | 'Glob' | 'Grep' | 'Edit' | 'Write';
 const fileTools = new Set<string>(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
-const denial = 'This tool is unavailable for this turn.';
+export const toolDenial = 'This tool is unavailable for this turn.';
 
 export interface ToolBoundaryOptions {
   readonly providerInstance: string;
@@ -19,7 +19,7 @@ export interface ToolBoundaryOptions {
 }
 
 function deny(): HookJSONOutput {
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: toolDenial } };
 }
 
 function allow(input?: Readonly<Record<string, unknown>>): HookJSONOutput {
