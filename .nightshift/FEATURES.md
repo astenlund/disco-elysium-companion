@@ -93,7 +93,7 @@ Host the persistent agent session, supervise the existing state core, own the si
 - **Background work broker.** Execute domain-supplied work with bounded concurrency, priority, cancellation, retry, offline handling, and coordinated shutdown. The broker knows how to run and persist attempts, never what is useful, player-visible, or spoiler-safe.
 - **Adapter catalog and session isolation.** Enumerate installed adapters and isolate agent sessions, state-event journals, domain persistence, and user preferences by (adapter, signed-in principal). A single-adapter runtime can ship before this generalization.
 - **Proactive notice delivery.** Deliver domain-produced, spoiler-projected notices between questions; preserve ordering with pending state events and ordinary responses; retain notices until acknowledged by a presentation client.
-- **Native file-tool enablement.** Pass the file-tool isolation live claim against the pinned SDK, then admit `Read`, `Glob`, `Grep`, `Edit` and `Write` under the designed object-admission contract so hosted guidance can read and update the research cache; each operation stays refused until its own verification passes.
+- **Native file-tool enablement.** Pass the file-tool isolation live claim against the pinned SDK, then admit `Read`, `Glob`, `Grep`, `Edit` and `Write` under the designed object-admission contract so hosted guidance can read and update the research cache, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes.
 
 **Requires:** none.
 
