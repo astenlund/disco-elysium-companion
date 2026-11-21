@@ -13,7 +13,7 @@ The shared lifecycle and projection rules live in [Runtime work, projection, and
 
 ## Slices
 
-The MVP and continuations below form the formal `**Slices:**` contract in `FEATURES.md`. The single-session state coordinator is designed to decision-complete depth in [Coordinator MVP design](#coordinator-mvp-design). The durable-consumption protocol, play-session lifecycle, playthrough identity, session-host seam, and process recovery have their interfaces and failure behavior settled in the pattern and in [Settled design decisions](#settled-design-decisions); the two slices that implement the rest of that settled material, Play-session lifecycle and Domain command and projection host, are named here and still need their own concrete design before they ship. The remaining slices are provisional seams whose interfaces still gain gates.
+The MVP and continuations below form the formal `**Slices:**` contract in `FEATURES.md`. The single-session state coordinator is designed to decision-complete depth in [Coordinator MVP design](#coordinator-mvp-design). The durable-consumption protocol, play-session lifecycle, playthrough identity, session-host seam, and process recovery have their interfaces and failure behavior settled in the pattern and in [Settled design decisions](#settled-design-decisions); the two slices that implement the rest of that settled material, Play-session lifecycle and Domain command and projection host, are named here and still need their own concrete design before they ship. Native file-tool enablement needs no new design: it enables the file-tool admission already designed for the MVP once that admission's verification passes. The remaining slices are provisional seams whose interfaces still gain gates.
 
 ### Single-session state coordinator (MVP)
 
@@ -52,6 +52,10 @@ Enumerate installed adapters and isolate agent sessions, state-event journals, d
 ### Proactive notice delivery
 
 Deliver domain-produced, spoiler-projected notices between questions without turning hidden enrichment into inbox entries. Preserve ordering with pending state events and ordinary responses, and retain notices until acknowledged by a presentation client.
+
+### Native file-tool enablement
+
+Lift the refusal of `Read`, `Glob`, `Grep`, `Edit` and `Write` so hosted guidance can read and update the playthrough research cache. The admission contract is already designed in the tool table under [Agent session delivery](#agent-session-delivery) and in [File-tool object admission](#file-tool-object-admission); what the MVP lacks is evidence. The slice runs the file-tool isolation live claim in [Verification](#verification) against the pinned SDK, including each operation's hook-denial, error and timeout ordering and its auxiliary staging and cleanup footprint, and then replaces the production adapter's unconditional refusal with admission and completion checks that implement the contract. Each operation is enabled only after its own enforcement branches pass. An operation whose verification fails stays refused, and no MCP tool, alias, redirected profile or custom filesystem provider substitutes for it.
 
 ## Coordinator MVP design
 
