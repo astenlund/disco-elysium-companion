@@ -27,6 +27,12 @@ A missing `Requires:` line is a structural error. `/nightshift:ready` parses the
 
 (The reputation-mapping observability entry was resolved 2026-08-12 via the documented option-b narrowing and archived in [`BUGS_HISTORY.md`](BUGS_HISTORY.md); its diagnosis file [`bugs/mapper-reputation-observability.md`](bugs/mapper-reputation-observability.md) remains as the historical record. The duplicate-vendor / misspelled-entry / bad-initial-value clauses it names are spec-deferred, not open bugs.)
 
+### Provider fswatch probe written outside the allowed locations
+
+In each of the four 2026-11-21 [file-tool footprint](reports/runtime-file-tool-footprint-20261121.md) traces, Claude Code created `%TEMP%\claude\fswatch-probe-<random>\` and wrote one file in it during provider initialization, then deleted both during the first turn. The storage design allows provider writes only in `.claude.json` with its siblings and `.claude\`, so this fails the initialization and tool-turn cases of the profile-write isolation claim and blocks cutover and the startup latency gate. The user decided on 2026-11-22 to investigate before deciding: find which CLI component writes the probe and whether a setting or a redirected `TEMP` for the provider process avoids it, then bring the options back for a decision.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
