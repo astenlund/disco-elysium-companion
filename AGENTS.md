@@ -196,6 +196,15 @@ remains only for manual inspection that must not consume.
 - Before using Nightshift in Codex, read
   [`memory/projects/nightshift-codex-adaptations.md`](memory/projects/nightshift-codex-adaptations.md).
 
+## Current focus
+
+- The current engineering focus is the Research cache read access slice of
+  [Companion execution runtime](.nightshift/features/companion-execution-runtime.md#research-cache-read-access):
+  letting hosted guidance in runtime mode read the playthrough research cache.
+  Its blockers are tracked in `.nightshift/FEATURES.md`. When choosing or
+  recommending engineering work, prefer what advances this slice. Update or
+  remove this section when the slice ships or the user names another focus.
+
 ## Engineering conventions
 
 - When a test needs staging or fixture logic that already exists in another test
