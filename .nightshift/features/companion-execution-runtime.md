@@ -13,7 +13,7 @@ The shared lifecycle and projection rules live in [Runtime work, projection, and
 
 ## Slices
 
-The MVP and continuations below form the formal `**Slices:**` contract in `FEATURES.md`. The single-session state coordinator is designed to decision-complete depth in [Coordinator MVP design](#coordinator-mvp-design). The durable-consumption protocol, play-session lifecycle, playthrough identity, session-host seam, and process recovery have their interfaces and failure behavior settled in the pattern and in [Settled design decisions](#settled-design-decisions); the two slices that implement the rest of that settled material, Play-session lifecycle and Domain command and projection host, are named here and still need their own concrete design before they ship. Native file-tool enablement builds on the file-tool admission already designed for the MVP: it enables each operation once that operation's verification passes, and rewrites the runtime-mode instructions for admitted and still-refused operations. The 2026-11-21 footprint traces added design inputs, listed in its section, that the admission design must still address. The remaining slices are provisional seams whose interfaces still gain gates.
+The MVP and continuations below form the formal `**Slices:**` contract in `FEATURES.md`. The single-session state coordinator is designed to decision-complete depth in [Coordinator MVP design](#coordinator-mvp-design). The durable-consumption protocol, play-session lifecycle, playthrough identity, session-host seam, and process recovery have their interfaces and failure behavior settled in the pattern and in [Settled design decisions](#settled-design-decisions); the two slices that implement the rest of that settled material, Play-session lifecycle and Domain command and projection host, are named here and still need their own concrete design before they ship. Native file-tool enablement builds on the file-tool admission already designed for the MVP: it enables each operation once that operation's verification passes, and rewrites the runtime-mode instructions for admitted and still-refused operations. The 2026-11-21 footprint traces added design inputs, listed in its section, that the admission design must still address. Research cache read access is its read-first step, admitting `Read` alone. The remaining slices are provisional seams whose interfaces still gain gates.
 
 ### Single-session state coordinator (MVP)
 
@@ -52,6 +52,10 @@ Enumerate installed adapters and isolate agent sessions, state-event journals, d
 ### Proactive notice delivery
 
 Deliver domain-produced, spoiler-projected notices between questions without turning hidden enrichment into inbox entries. Preserve ordering with pending state events and ordinary responses, and retain notices until acknowledged by a presentation client.
+
+### Research cache read access
+
+The read-first step of [Native file-tool enablement](#native-file-tool-enablement): admit `Read` alone, for the playthrough research cache, so hosted guidance can consult the cache before any write path exists. It extends the admission design for the inputs below that bear on `Read`: the throwing-hook fall-through (a PreToolUse callback that throws lets `Read` run without `canUseTool`), a failed `Read`'s parent listing and ancestor lookups, the startup traversal and the settings read. It implements and traces `Read` admission under that design, and rewrites the runtime-mode instructions to name `Read` as admitted and every other file operation as refused. `Glob`, `Grep`, `Edit` and `Write` stay refused; cache updates, through `Write` because `Edit` reads its target before PreToolUse, remain with Native file-tool enablement.
 
 ### Native file-tool enablement
 
