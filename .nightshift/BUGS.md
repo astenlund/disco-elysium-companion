@@ -33,6 +33,12 @@ In each of the four 2026-11-21 [file-tool footprint](reports/runtime-file-tool-f
 
 **Requires:** none.
 
+### Refused file tools are still offered to the model
+
+`hostedTools` in `runtime/src/tool-boundary.ts` offers `Read`, `Glob`, `Grep`, `Edit` and `Write` to the model, and production refuses them in the PreToolUse hook, with `canUseTool` in `runtime/src/claude-provider.ts` as a fallback that denies every tool except `AskUserQuestion` reaching it; after a hook exception, of the file tools traced under the provider's `permissionMode: 'default'`, only `Edit` and `Write` reach it. The 2026-11-21 [file-tool footprint](reports/runtime-file-tool-footprint-20261121.md) traces show that `Edit` opens and reads its target before PreToolUse runs, so an `Edit` call reads the target before the refusal, although the content does not reach the model. They also show that a PreToolUse callback that throws hands `Read`, `Grep` and `Glob` to the permission mode, which runs them without consulting `canUseTool`. Candidate fix: stop offering each file tool until its slice admits it, and verify that the refusal of every still-refused operation touches no target. The fix also changes the Tool boundary row under Claude Agent SDK provider in `features/companion-execution-runtime.md`, whose "`options.tools` lists the same tools" ties the offered list to the tool table: the tool table keeps governing admission, while `options.tools` lists, of the file tools, only those a slice has admitted, and keeps the other tools the table allows.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
