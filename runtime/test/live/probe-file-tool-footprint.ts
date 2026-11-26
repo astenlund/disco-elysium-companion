@@ -14,7 +14,7 @@ import { FileOperationGuard, type FileAdmission } from '../../src/file-operation
 import { assembleInstructions } from '../../src/instructions.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
 import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
-import { ToolBoundary, toolDenial, type FileTool } from '../../src/tool-boundary.ts';
+import { hostedTools, ToolBoundary, toolDenial, type FileTool } from '../../src/tool-boundary.ts';
 import { createTestNative } from '../support/native-helper.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
@@ -649,7 +649,8 @@ async function main(): Promise<void> {
       },
       queryFactory: input => {
         const options = input.options!;
-        const source = query({ ...input, options: { ...options,
+        // Production offers no refused file tool, so the probe offers every hosted tool itself to measure the file tools.
+        const source = query({ ...input, options: { ...options, tools: [...hostedTools],
           hooks: { PreToolUse: [{ timeout: hookTimeoutSeconds, hooks: [tracked(pre)] }], PostToolUse: [{ hooks: [post] }], PostToolUseFailure: [{ hooks: [post] }] },
           canUseTool: async (tool, value, control) => {
             const result = await options.canUseTool!(tool, value, control);

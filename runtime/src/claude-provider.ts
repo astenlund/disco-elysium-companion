@@ -14,7 +14,7 @@ import type { OwnedExit, OwnedSpawnOptions, ProcessIdentity } from './process.ts
 import { boundedProviderControl, setModelChoice } from './provider-control.ts';
 import { assertDefaultProviderProfile, pinnedSdkVersion, PromptQueue, providerCapabilities, providerEnvironment, ProviderSource, ProviderUnavailableError, supportsVerbatim } from './provider-support.ts';
 import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSignal, type ProviderTurn } from './provider.ts';
-import { hostedTools, toolDenial, type ToolBoundary } from './tool-boundary.ts';
+import { offeredTools, toolDenial, type ToolBoundary } from './tool-boundary.ts';
 
 type QueryPort = Pick<Query, 'initializationResult' | 'setModel' | 'applyFlagSettings' | 'interrupt' | 'close'> & AsyncIterable<SDKMessage>;
 export interface ProviderChild extends SpawnedProcess { readonly ready: Promise<ProcessIdentity>; readonly terminated: Promise<OwnedExit>; readonly stderr: NodeJS.ReadableStream }
@@ -96,7 +96,7 @@ class ClaudeSession implements ProviderSession {
     const boundary = options.boundary(this.providerInstanceId, this.providerSessionId);
     const sdkOptions: Options = {
       cwd: options.companionRoot, env: environment, settingSources: [], strictMcpConfig: true,
-      permissionMode: 'default', tools: [...hostedTools], verbatimPrompts: true, includePartialMessages: true,
+      permissionMode: 'default', tools: [...offeredTools], verbatimPrompts: true, includePartialMessages: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: options.appendText },
       ...(resumeSessionId === null ? { sessionId: this.providerSessionId } : { resume: resumeSessionId }),
       ...(options.config.provider.model === null ? {} : { model: options.config.provider.model }),

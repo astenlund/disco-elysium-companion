@@ -399,6 +399,15 @@ describe('Claude provider state machine', () => {
     } finally { await session.close(); }
   });
 
+  it('offers the model the web and dialog tools and none of the refused file tools', async () => {
+    const fixture = setup();
+    const session = await fixture.provider.start(null);
+    try {
+      assert.deepEqual(fixture.query.options.tools, ['WebSearch', 'WebFetch', 'AskUserQuestion']);
+      assert.equal(fixture.query.options.permissionMode, 'default');
+    } finally { await session.close(); }
+  });
+
   it('sends the rechecked context and player text once and requires matching result identity', async () => {
     const fixture = setup();
     const session = await fixture.provider.start(null);

@@ -5,6 +5,10 @@ import { FileOperationGuard, type FileAdmission, type FileOperationIdentity } fr
 export const hostedTools = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebSearch', 'WebFetch', 'AskUserQuestion'] as const);
 export type FileTool = 'Read' | 'Glob' | 'Grep' | 'Edit' | 'Write';
 const fileTools = new Set<string>(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
+// A file tool is offered to the model only once a slice admits it: a refused tool that is offered can still read its target
+// before PreToolUse runs (Edit), or run unchecked when the hook throws (Read, Grep, Glob). The hook keeps governing admission.
+const admittedFileTools: ReadonlySet<FileTool> = new Set();
+export const offeredTools: readonly string[] = Object.freeze(hostedTools.filter(tool => !fileTools.has(tool) || admittedFileTools.has(tool as FileTool)));
 export const toolDenial = 'This tool is unavailable for this turn.';
 
 export interface ToolBoundaryOptions {

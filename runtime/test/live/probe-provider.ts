@@ -8,7 +8,7 @@ import { ClaudeProvider } from '../../src/claude-provider.ts';
 import { loadRuntimeConfig, type ModelChoice } from '../../src/config.ts';
 import { FileOperationGuard } from '../../src/file-operation.ts';
 import type { ProviderSession } from '../../src/provider.ts';
-import { hostedTools, ToolBoundary } from '../../src/tool-boundary.ts';
+import { offeredTools, ToolBoundary } from '../../src/tool-boundary.ts';
 import { companionFixture, fixtureCloseFailure } from '../support/companion.ts';
 import { createTestNative } from '../support/native-helper.ts';
 
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     });
     const nativeInits = initialization.filter(item => item.exchange === 'system/init');
     observation.nativeInventoryObserved = turns.every(turn => nativeInits.some(item => item.phase === turn.phase));
-    const expectedTools = JSON.stringify([...hostedTools].sort());
+    const expectedTools = JSON.stringify([...offeredTools].sort());
     observation.onlyFixedTools = nativeInits.every(item => Array.isArray(item.tools) && JSON.stringify([...item.tools].sort()) === expectedTools);
     observation.noMcp = nativeInits.every(item => Array.isArray(item.mcpServers) && item.mcpServers.length === 0);
     // SDK 0.3.289's disableBundledSkills declaration explicitly leaves plugins

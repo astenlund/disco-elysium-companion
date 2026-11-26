@@ -14,6 +14,8 @@ The [Native file-tool enablement](../features/companion-execution-runtime.md#nat
 - sentinel files under `memory/`, `state/`, `runtime-data/` and `.tmp/`, and in an `outside/` folder beside the fixture root;
 - a search tree `memory/tree/` with a dot-named file, a nested directory, a `.gitignore`d file and two junctions, one to `outside/` and one to `state/`. The committed probe also adds a file hidden by the Windows Hidden attribute, which the first run did not have and the later runs did. The later runs' phases use further targets under `memory/branch/`.
 
+Since 2026-11-27 production offers no file tool that a slice has not admitted, so the committed probe also replaces the provider's `options.tools` with every hosted tool, a probe-only override that lets it call the file tools it measures; the 2026-11-21 runs predate that change and inherited the production list, which then offered all eight tools.
+
 The probe replaces the provider's hooks with its own:
 
 - **PreToolUse** registers a five-second matcher timeout. It refuses any call whose tool or requested fields differ from the current phase's fixture call. Path fields must be absolute and are compared case-insensitively. A field the phase does not name is admitted only as the tool's default at its default value, which so far is `Edit`'s `replace_all: false`; any other, such as a `Grep` filter, is refused. For the admitted call, it applies the phase's branch: a fresh production `ToolBoundary` and `FileOperationGuard`, or the probe's throw or timeout behavior. Apart from that deliberate throw, a failure inside the hook becomes a denial, and a failed marker write is counted rather than thrown.
