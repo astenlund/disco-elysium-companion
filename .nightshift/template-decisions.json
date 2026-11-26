@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kept": [
+    {
+      "file": "BUGS.md",
+      "templateHash": "ad8f3e83631725a9d23e64a0d60d32e00ac0115506bf6a5d5db18cf4e692f852"
+    },
+    {
+      "file": "QUICK_WINS.md",
+      "templateHash": "516797a049f9a50d9ad68528e46b43f8f42c2b6a9adf8b0a4c7c4c267d6da880"
+    }
+  ]
+}
