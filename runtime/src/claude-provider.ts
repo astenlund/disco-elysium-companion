@@ -14,7 +14,7 @@ import type { OwnedExit, OwnedSpawnOptions, ProcessIdentity } from './process.ts
 import { boundedProviderControl, setModelChoice } from './provider-control.ts';
 import { assertDefaultProviderProfile, pinnedSdkVersion, PromptQueue, providerCapabilities, providerEnvironment, ProviderSource, ProviderUnavailableError, supportsVerbatim } from './provider-support.ts';
 import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSignal, type ProviderTurn } from './provider.ts';
-import { hostedTools, type ToolBoundary } from './tool-boundary.ts';
+import { hostedTools, toolDenial, type ToolBoundary } from './tool-boundary.ts';
 
 type QueryPort = Pick<Query, 'initializationResult' | 'setModel' | 'applyFlagSettings' | 'interrupt' | 'close'> & AsyncIterable<SDKMessage>;
 export interface ProviderChild extends SpawnedProcess { readonly ready: Promise<ProcessIdentity>; readonly terminated: Promise<OwnedExit>; readonly stderr: NodeJS.ReadableStream }
@@ -107,7 +107,7 @@ class ClaudeSession implements ProviderSession {
       },
       canUseTool: async (tool, input, control) => {
         if (tool !== 'AskUserQuestion' || control.mcpServer !== undefined || control.signal.aborted || this.ended || this.closing || !this.options.isCurrent(this.providerInstanceId)) {
-          return { behavior: 'deny', message: 'This tool is unavailable for this turn.' };
+          return { behavior: 'deny', message: toolDenial };
         }
         const turn = this.active;
         const questions = parseDialogQuestions(input.questions);
