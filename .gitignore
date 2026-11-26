@@ -16,6 +16,9 @@ CLAUDE.local.md
 .claude/settings.local.json
 /.nightshift/runs/
 
+# Nightshift backlog write lock, bound to this clone's file identities.
+/.nightshift/.nightshift-unwrap-lock.sqlite
+
 # Runtime dependencies and private identity-scoped state.
 runtime/node_modules/
 runtime-data/
