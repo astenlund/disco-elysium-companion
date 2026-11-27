@@ -40,6 +40,7 @@ export interface FootprintOptions {
   // Marker names the capture must contain to order its accesses against each phase's hook; a missing one fails the analysis.
   readonly expectedMarkers?: readonly string[];
 }
+// lazyWriter: a System event on a file object remembered from a tree process; see the attribution note in feed.
 export type Role = 'harness' | 'harnessChild' | 'provider' | 'lazyWriter';
 export type Kind = 'open' | 'create' | 'read' | 'write' | 'setInfo' | 'delete' | 'rename' | 'renameTarget' | 'setSecurity' | 'setEA' | 'enumerate' | 'watch' | 'flush'
   | 'queryInfo' | 'querySecurity' | 'queryEA' | 'fsControl' | 'cleanup' | 'close';
@@ -308,8 +309,10 @@ export class FootprintAnalyzer {
       } else { this.record(treeRole, pid, writeDispositions.has(disposition) ? 'create' : 'open', named, detail, irp); }
       return;
     }
-    // Kernel file-object addresses are reused, so the System lazy writer is attributed only through an object a tree process holds
-    // open, and only when the event names that object's path (or none).
+    // Kernel file-object addresses are reused, so a System (pid 4) event is attributed as the lazy writer only through a file object
+    // the analyzer remembers from a tree process's create or open, until a close or another process's create on that address, and only when the event names the
+    // remembered path (or none). That establishes a remembered object and path, not that a tree process still held it open or that
+    // the provider originated the write.
     const remembered = fileObject === undefined ? undefined : this.fileObjects.get(fileObject);
     const lazy = pid === 4 && remembered !== undefined && (named === '' || normalize(named) === normalize(remembered));
     const role: Role | null = treeRole ?? (lazy ? 'lazyWriter' : null);
@@ -364,14 +367,45 @@ export class FootprintAnalyzer {
   }
 }
 
+export interface TraceStats { readonly lostBuffers: number; readonly lostEvents: number }
+export interface TraceLoss { readonly exit: number | null; readonly stats: TraceStats | null }
+
 /**
- * An analysis is unusable when xperf failed, the root process never appeared, entries were dropped at the entry limit, or the
- * capture held no phase marker, missed an expected marker or held no provider entry, which is missing instrumentation rather than
- * an empty footprint.
+ * An analysis is unusable when xperf failed, the root process never appeared, entries were dropped at the entry limit, the
+ * capture missed an expected marker or held no provider entry, which is missing instrumentation rather than an empty footprint,
+ * or the trace lost buffers or events or its loss totals could not be read. The command line always supplies a non-empty
+ * expected-marker list, so a capture without markers fails as missing markers.
  */
-export function analysisFailed(result: Pick<FootprintResult, 'rootSeen' | 'truncated' | 'markers' | 'missingMarkers' | 'entries'>, xperfExit: number | null): boolean {
-  return xperfExit !== 0 || !result.rootSeen || result.truncated || result.markers.length === 0 || result.missingMarkers.length > 0
-    || !result.entries.some(entry => entry.role === 'provider');
+export function analysisFailed(result: Pick<FootprintResult, 'rootSeen' | 'truncated' | 'missingMarkers' | 'entries'>, xperfExit: number | null, loss: TraceLoss): boolean {
+  return xperfExit !== 0 || !result.rootSeen || result.truncated || result.missingMarkers.length > 0 || !result.entries.some(entry => entry.role === 'provider')
+    || traceLossFailed(loss.stats, loss.exit);
+}
+
+/** Reads the trace-wide lost-buffer and lost-event totals from `xperf -a tracestats` output, or null when either is absent. */
+export function parseTraceStats(text: string): TraceStats | null {
+  const total = (label: string): number | null => {
+    const line = text.split(String.fromCharCode(10)).map(item => item.trim()).find(item => item.startsWith(`Total # Lost ${label}`));
+    const value = line?.slice(line.indexOf(':') + 1).trim();
+    return line === undefined || !line.includes(':') || value === undefined || !/^[0-9]+$/.test(value) ? null : Number(value);
+  };
+  const lostBuffers = total('Buffers');
+  const lostEvents = total('Events');
+  return lostBuffers === null || lostEvents === null ? null : { lostBuffers, lostEvents };
+}
+
+// A capture that lost buffers or events can omit any access, so it fails, as do unreadable or failed statistics.
+function traceLossFailed(stats: TraceStats | null, statsExit: number | null): boolean {
+  return statsExit !== 0 || stats === null || stats.lostBuffers > 0 || stats.lostEvents > 0;
+}
+
+async function traceStats(trace: string): Promise<TraceLoss> {
+  const xperf = spawn('xperf', ['-i', trace, '-a', 'tracestats'], { windowsHide: true });
+  xperf.stderr.resume();
+  const exit = new Promise<number | null>(resolve => xperf.once('close', resolve));
+  let text = '';
+  for await (const chunk of xperf.stdout) { text += String(chunk); }
+
+  return { exit: await exit, stats: parseTraceStats(text) };
 }
 
 /** The command line analyzes a probe capture only with a non-empty list of the markers that capture must hold. */
@@ -393,11 +427,13 @@ async function main(): Promise<void> {
   const exit = new Promise<number | null>(resolve => xperf.once('close', resolve));
   for await (const line of readline.createInterface({ input: xperf.stdout, crlfDelay: Infinity })) { analyzer.feed(line); }
   const xperfExit = await exit;
-  const result = { trace, xperfExit, ...analyzer.result() };
+  const statistics = await traceStats(trace);
+  const loss = { exit: statistics.exit, lostBuffers: statistics.stats?.lostBuffers ?? null, lostEvents: statistics.stats?.lostEvents ?? null };
+  const result = { trace, xperfExit, loss, ...analyzer.result() };
   await fs.writeFile(reportPath, JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
-  process.stdout.write(JSON.stringify({ report: reportPath, xperfExit, rootSeen: result.rootSeen, counters: result.counters,
+  process.stdout.write(JSON.stringify({ report: reportPath, xperfExit, loss, rootSeen: result.rootSeen, counters: result.counters,
     markers: result.markers.length, annotations: result.annotations.length, entries: result.entries.length, truncated: result.truncated, images: result.images }) + '\n');
-  if (analysisFailed(result, xperfExit)) { process.exitCode = 1; }
+  if (analysisFailed(result, xperfExit, statistics)) { process.exitCode = 1; }
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }

@@ -282,11 +282,11 @@ export function footprintCategories(layout: FixtureLayout, profile = path.join(o
 
 /**
  * The markers a complete capture holds: each phase's start, hook and end, its decision marker unless it is a timeout phase, whose
- * late decision lands after the phase as an annotation, and the final phase's start.
+ * late decision lands after the phase as an annotation, the final phase's start, and its end, written after provider shutdown.
  */
 export function expectedMarkers(phases: readonly Phase[]): string[] {
   return [...phases.flatMap(item => (item.branch === 'timeout' ? ['start', 'hook', 'end'] : ['start', 'hook', 'decided', 'end']).map(edge => `${item.name}.${edge}`)),
-    'final.start'];
+    'final.start', 'final.end'];
 }
 
 function truncate(value: unknown): unknown {
@@ -371,6 +371,23 @@ export class MarkerWriter {
     this.queue = this.queue.then(async () => { try { await this.write(folder, name); } catch { this.failures += 1; } });
     return this.queue;
   }
+}
+
+/**
+ * Stops the provider and verifies that its job and the metadata helper are quiescent, recording the outcome. Only a verified
+ * shutdown writes the final interval's end marker, so a capture holding it saw the provider exit; without a supervisor no
+ * provider was started and no marker is written.
+ */
+export async function shutDownAndMark(supervisor: Pick<ProcessSupervisor, 'stop' | 'verifyQuiescent'> | null, markers: Pick<MarkerWriter, 'end'>,
+  observation: Record<string, unknown>): Promise<void> {
+  try {
+    if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); await supervisor.verifyQuiescent('metadata'); }
+    observation.terminationVerified = true;
+  } catch (error) {
+    observation.terminationFailure = error instanceof Error ? error.name : 'unknown';
+    return;
+  }
+  if (supervisor !== null) { await markers.end('final'); }
 }
 
 const phaseSets = ['basic', 'branches', 'gaps', 'overwrite-fail'] as const;
@@ -726,10 +743,7 @@ async function main(): Promise<void> {
     active = false;
     try { await session?.close(); }
     catch (error) { observation.closeFailure = error instanceof Error ? error.name : 'unknown'; }
-    try {
-      if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); await supervisor.verifyQuiescent('metadata'); }
-      observation.terminationVerified = true;
-    } catch (error) { observation.terminationFailure = error instanceof Error ? error.name : 'unknown'; }
+    await shutDownAndMark(supervisor, markerWriter, observation);
     // Remove only the two junctions this run created, so no later recursive cleanup can follow them; the fixture stays as evidence.
     const unlinked: Record<string, boolean> = {};
     for (const [name, link] of Object.entries(junctions)) {

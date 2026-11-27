@@ -5,8 +5,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { admitPhaseInput, assertRealContainment, branchAction, expectedMarkers, exposedSentinels, footprintCategories, MarkerWriter, phaseProblems, selectedPhaseSet, toolUseLedger, type FixtureLayout, type HookEvent,
-  type Phase } from './probe-file-tool-footprint.ts';
+import { SupervisorError } from '../../src/supervisor-error.ts';
+import { admitPhaseInput, assertRealContainment, branchAction, expectedMarkers, exposedSentinels, footprintCategories, MarkerWriter, phaseProblems, selectedPhaseSet, shutDownAndMark, toolUseLedger,
+  type FixtureLayout, type HookEvent, type Phase } from './probe-file-tool-footprint.ts';
 import { FootprintAnalyzer } from './trace-footprint.ts';
 
 const repository = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -397,7 +398,35 @@ test('refuses a target below a junction that leaves the root, and accepts a not-
   }
 });
 
-test('expects each phase start, hook, decision and end marker, no decision marker for a timeout phase, and the final phase start', () => {
+test('writes the final end marker only after provider stop and both quiescence checks pass, and never without a supervisor', async () => {
+  // Arrange
+  const unverified = new SupervisorError('termination-unverified', 'Owned process termination did not become verifiable.');
+  const supervisors = [
+    { stop: async () => {}, verifyQuiescent: async () => {} },
+    { stop: async () => { throw unverified; }, verifyQuiescent: async () => {} },
+    { stop: async () => {}, verifyQuiescent: async (role: string) => { if (role === 'metadata') { throw unverified; } } },
+    null,
+  ];
+  const outcomes: { markers: string[]; observation: Record<string, unknown> }[] = [];
+
+  // Act
+  for (const supervisor of supervisors) {
+    const markers: string[] = [];
+    const observation: Record<string, unknown> = {};
+    await shutDownAndMark(supervisor, { end: async phase => { markers.push(`${phase}.end`); } }, observation);
+    outcomes.push({ markers, observation });
+  }
+
+  // Assert
+  assert.deepEqual(outcomes, [
+    { markers: ['final.end'], observation: { terminationVerified: true } },
+    { markers: [], observation: { terminationFailure: 'SupervisorError' } },
+    { markers: [], observation: { terminationFailure: 'SupervisorError' } },
+    { markers: [], observation: { terminationVerified: true } },
+  ]);
+});
+
+test('expects each phase start, hook, decision and end marker, no decision marker for a timeout phase, and the final phase start and post-shutdown end', () => {
   // Arrange
   const phases: Phase[] = [read, { ...read, name: 'timeout', branch: 'timeout' }];
 
@@ -405,5 +434,5 @@ test('expects each phase start, hook, decision and end marker, no decision marke
   const names = expectedMarkers(phases);
 
   // Assert
-  assert.deepEqual(names, ['read.start', 'read.hook', 'read.decided', 'read.end', 'timeout.start', 'timeout.hook', 'timeout.end', 'final.start']);
+  assert.deepEqual(names, ['read.start', 'read.hook', 'read.decided', 'read.end', 'timeout.start', 'timeout.hook', 'timeout.end', 'final.start', 'final.end']);
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { analysisFailed, cliOptionsUsable, FootprintAnalyzer, type FootprintEntry } from './trace-footprint.ts';
+import { analysisFailed, cliOptionsUsable, FootprintAnalyzer, parseTraceStats, type FootprintEntry } from './trace-footprint.ts';
 
 // Column layouts as this machine's xperf dumper prints them (2026-11-16 trace header).
 const header = [
@@ -199,7 +199,7 @@ test('counts named and numbered write info classes and ignores the others', () =
   assert.deepEqual(entries.map(entry => entry.detail), ['class=FileEndOfFileInformation', 'class=10']);
 });
 
-test('attributes lazy-writer flushes only while a tree process holds the file object open', () => {
+test('attributes System writes as the lazy writer through a file object remembered from a tree process, and stops once that object is closed', () => {
   // Arrange
   const subject = analyzer();
   for (const line of [start('node.exe', 100, 1), start('claude.exe', 200, 100),
@@ -388,20 +388,51 @@ test('assigns each entry the first matching footprint category, with exact rules
   assert.deepEqual(entries.map(entry => entry.category), ['target', 'staging', 'other', 'transcript']);
 });
 
-test('treats a truncated analysis, a failed dumper, a missing root and a capture without markers or provider entries as failed', () => {
+// The loss statistics of a trace that lost nothing, for analyses whose other conditions are under test.
+const noLoss = { exit: 0, stats: { lostBuffers: 0, lostEvents: 0 } };
+
+test('treats a truncated analysis, a failed dumper, a missing root, a missing expected marker, a capture without provider entries and a lossy or unreadable capture as failed', () => {
   // Arrange
-  const marker = { name: 'read.start', sequence: 1, timestamp: '1' };
   const providerEntry = { role: 'provider' } as FootprintEntry;
   const harnessEntry = { role: 'harness' } as FootprintEntry;
-  const complete = { rootSeen: true, truncated: false, markers: [marker], missingMarkers: [], entries: [harnessEntry, providerEntry] };
+  const complete = { rootSeen: true, truncated: false, missingMarkers: [], entries: [harnessEntry, providerEntry] };
 
   // Act
-  const results = [analysisFailed(complete, 0), analysisFailed({ ...complete, truncated: true }, 0), analysisFailed(complete, 1), analysisFailed({ ...complete, rootSeen: false }, 0),
-    analysisFailed({ ...complete, markers: [] }, 0), analysisFailed({ ...complete, entries: [harnessEntry] }, 0), analysisFailed({ ...complete, missingMarkers: ['read.hook'] }, 0)];
+  const results = [analysisFailed(complete, 0, noLoss), analysisFailed({ ...complete, truncated: true }, 0, noLoss), analysisFailed(complete, 1, noLoss),
+    analysisFailed({ ...complete, rootSeen: false }, 0, noLoss), analysisFailed({ ...complete, entries: [harnessEntry] }, 0, noLoss),
+    analysisFailed({ ...complete, missingMarkers: ['read.hook'] }, 0, noLoss), analysisFailed(complete, 0, { exit: 0, stats: { lostBuffers: 2, lostEvents: 0 } }),
+    analysisFailed(complete, 0, { exit: 0, stats: { lostBuffers: 0, lostEvents: 5 } }), analysisFailed(complete, 0, { exit: 0, stats: null }), analysisFailed(complete, 0, { exit: 1, stats: noLoss.stats })];
 
   // Assert
-  assert.deepEqual(results, [false, true, true, true, true, true, true]);
+  assert.deepEqual(results, [false, true, true, true, true, true, true, true, true, true]);
 });
+
+// The trace-wide totals as `xperf -a tracestats` printed them for a kept 2026-11-21 merged trace.
+const traceStatsOutput = ['Number of Processors : 24', 'Clock type           : PerfCounter', 'Total # Lost Buffers : 0', 'Total # Lost Events  : 0', '',
+  'Number of Traces     : 1', '', 'Trace name: C:/fixture/merged.etl', '    Log file mode        : Sequential Relogged', '    # Lost Buffers       : 0', '    # Lost Events        : 0'].join('\r\n');
+
+test('reads the trace-wide lost-buffer and lost-event totals, not the per-trace counts', () => {
+  // Arrange
+  const lossy = traceStatsOutput.replace('Total # Lost Buffers : 0', 'Total # Lost Buffers : 3').replace('Total # Lost Events  : 0', 'Total # Lost Events  : 17');
+
+  // Act
+  const results = [parseTraceStats(traceStatsOutput), parseTraceStats(lossy)];
+
+  // Assert
+  assert.deepEqual(results, [{ lostBuffers: 0, lostEvents: 0 }, { lostBuffers: 3, lostEvents: 17 }]);
+});
+
+test('reads no statistics when a trace-wide total is missing or not a count', () => {
+  // Arrange
+  const candidates = [traceStatsOutput.replace('Total # Lost Events  : 0', ''), traceStatsOutput.replace('Total # Lost Buffers : 0', 'Total # Lost Buffers : n/a'), ''];
+
+  // Act
+  const results = candidates.map(parseTraceStats);
+
+  // Assert
+  assert.deepEqual(results, [null, null, null]);
+});
+
 
 test('reports the expected markers a capture lacks, comparing names case-insensitively', () => {
   // Arrange
@@ -416,7 +447,7 @@ test('reports the expected markers a capture lacks, comparing names case-insensi
 
   // Assert
   assert.deepEqual(result.missingMarkers, ['read.hook', 'read.end']);
-  assert.equal(analysisFailed(result, 0), true);
+  assert.equal(analysisFailed(result, 0, noLoss), true);
 });
 
 test('fails an analysis of a capture holding only the harness and its marker, and accepts one with provider file activity', () => {
@@ -433,8 +464,8 @@ test('fails an analysis of a capture holding only the harness and its marker, an
 
   // Assert
   assert.equal(harnessResult.markers.length, 1);
-  assert.equal(analysisFailed(harnessResult, 0), true);
-  assert.equal(analysisFailed(providerResult, 0), false);
+  assert.equal(analysisFailed(harnessResult, 0, noLoss), true);
+  assert.equal(analysisFailed(providerResult, 0, noLoss), false);
 });
 
 test('matches a subtree category on the directory itself and below it, never on a sibling sharing its name as a prefix', () => {
