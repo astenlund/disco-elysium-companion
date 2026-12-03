@@ -37,6 +37,13 @@ In each of the four 2026-11-21 [file-tool footprint](reports/runtime-file-tool-f
 
 **Requires:** none.
 
+### Managed settings can override the provider environment
+
+A 2026-12-03 pair review of the fswatch fix found, by static reading of the bundled Claude Code 2.1.289 executable, that the CLI applies a managed `policySettings.env` to its own environment during initialization even with `settingSources` empty. A managed value could therefore replace the `CLAUDE_CODE_TMPDIR` that `providerEnvironment` in `runtime/src/provider-support.ts` sets, or set `CLAUDE_CONFIG_DIR` after the runtime's refusal of an inherited one has passed. The reviewers did not establish whether the CLI applies the managed values before it uses `CLAUDE_CODE_TMPDIR` for the probe or `CLAUDE_CONFIG_DIR` to resolve its configuration directory. An administrator supplies managed settings through MDM, the `HKLM\SOFTWARE\Policies\ClaudeCode` registry key or `C:\Program Files\ClaudeCode\managed-settings.json`. When those sources supply no applicable settings, the CLI can fall back to the `Settings` value under `HKCU\SOFTWARE\Policies\ClaudeCode`. On this machine the user's account can create that key without elevation. The CLI keeps `env` when it parses that value. The reviewers did not establish whether `env` from this fallback reaches the CLI's process environment. On 2026-12-03 this machine had no managed settings file in `Program Files` and no `ClaudeCode` policy key in either registry hive. The provider contract in [the runtime design](features/companion-execution-runtime.md) does not say whether managed settings are in its scope.
+
+**Requires:** none.
+**External:** user decision on whether managed settings are in the provider contract's scope.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
