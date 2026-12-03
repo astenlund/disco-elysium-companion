@@ -13,7 +13,7 @@ import { FilePublisher } from '../src/files.ts';
 import { takeInstanceGuard, type InstanceGuard } from '../src/guard.ts';
 import { HelperRequestFailedError, NativeHelper } from '../src/native-helper.ts';
 import { observeImageFile, type HelperImage } from '../src/native-image.ts';
-import { ProcessSupervisor, SupervisorError } from '../src/process.ts';
+import { ProcessSupervisor, SupervisorError, type OwnedProcess } from '../src/process.ts';
 import { RecoveryExecutor } from '../src/recovery-executor.ts';
 import type { RecoveryAction } from '../src/recovery-manifest.ts';
 import type { RuntimeScope } from '../src/scope.ts';
@@ -74,6 +74,17 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 15
     if (performance.now() > deadline) { throw new Error('Condition not reached.'); }
     await pause(20);
   }
+}
+
+/**
+ * Kills a broker that has not closed and waits for its termination, so a failing step cannot leave the broker and its child
+ * running with pipes that keep the test process alive. A termination that cannot be proven is ignored here: the case has
+ * already failed, and the harness close that follows still runs.
+ */
+async function stopBroker(broker: OwnedProcess | null): Promise<void> {
+  if (broker === null) { return; }
+  if (!broker.brokerClosed) { broker.kill(); }
+  await broker.terminated.catch(() => undefined);
 }
 
 /** Retries a file operation that a scanner or a just-ended process can briefly block. */
@@ -187,8 +198,10 @@ describe('native helper service faults against the real service', () => {
     // Arrange: a missed read drains the service while a slow peer holds it open.
     const harness = await faultHarness([{ rules: { principal: [{ delayMs: 6000 }], inventory: [{ delayMs: 9000 }] } }, {}]);
     const { fixture, helper, supervisor } = harness;
+    let broker: OwnedProcess | null = null;
     try {
       const child = supervisor.spawn('core', childOptions('echo'));
+      broker = child;
       child.stdout.resume();
       child.stderr.resume();
       await child.ready;
@@ -206,7 +219,7 @@ describe('native helper service faults against the real service', () => {
       assert.ok((await harness.recordsOf(0)).slice(drainStarted).some(record => record.op === 'jobStates' && record.event === 'reply'));
       // The slow peer's reply, whatever its status, was accepted after the drain began rather than failing with the service.
       assert.ok(['ok', 'error'].includes((await slow).status));
-    } finally { await harness.close(); }
+    } finally { await releaseAll(() => stopBroker(broker), () => harness.close()); }
   });
 
   it('serves eventBatch reads from a second service while the bound service replaces the same event file', { timeout: 180000 }, async () => {
@@ -249,14 +262,18 @@ describe('native helper service faults against the real service', () => {
     // with no process running from the image once the test's brokers have closed.
     const copy = path.join(repository, '.tmp', `native-faults-image-${randomUUID()}`);
     await fs.mkdir(copy);
-    const location = path.join(copy, 'companion-helper.exe');
-    await fs.copyFile((await testHelperImage()).path, location);
-    const observed = observeImageFile(location)!;
-    // The window stays shorter than the five-second termination proof budget, which is never extended.
-    const harness = await faultHarness([{}, { spawnDelayMs: 3000 }], { path: location, sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId });
-    const { supervisor, proxies } = harness;
+    let harness: Awaited<ReturnType<typeof faultHarness>> | null = null;
+    let coreBroker: OwnedProcess | null = null;
+    let watcherBroker: OwnedProcess | null = null;
     try {
+      const location = path.join(copy, 'companion-helper.exe');
+      await fs.copyFile((await testHelperImage()).path, location);
+      const observed = observeImageFile(location)!;
+      // The window stays shorter than the five-second termination proof budget, which is never extended.
+      harness = await faultHarness([{}, { spawnDelayMs: 3000 }], { path: location, sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId });
+      const { supervisor, proxies } = harness;
       const child = supervisor.spawn('core', childOptions('echo'));
+      coreBroker = child;
       child.stdout.resume();
       child.stderr.resume();
       await child.ready;
@@ -266,6 +283,7 @@ describe('native helper service faults against the real service', () => {
       await until(() => proxies.launches() === 2);
       child.stdin.end();
       const watcher = supervisor.spawn('watcher', childOptions('arguments', 'in-window'));
+      watcherBroker = watcher;
       let output = '';
       watcher.stdout.on('data', (chunk: Buffer) => { output += chunk.toString('utf8'); });
       watcher.stderr.resume();
@@ -292,8 +310,11 @@ describe('native helper service faults against the real service', () => {
       assert.equal(created, false);
       await supervisor.verifyQuiescent('provider');
     } finally {
-      await harness.close();
-      await fs.rm(copy, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      await releaseAll(
+        () => stopBroker(coreBroker),
+        () => stopBroker(watcherBroker),
+        () => harness?.close(),
+        () => fs.rm(copy, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
     }
   });
 });
