@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { RuntimeBackend } from '../src/backend/api.ts';
 import type { ChatRuntime } from '../src/runtime.ts';
 import { childEnd, stopChild } from './support/child-end.ts';
+import { failAfter } from './support/orphan-watcher.ts';
 import { releaseAfter, releaseAll } from './support/release.ts';
 import { releaseExhaustedChat, releaseUnexpectedStarts, settleRefusedStart, type SyntheticChat, type UnexpectedStart } from './support/synthetic-chat.ts';
 
@@ -140,5 +141,20 @@ describe('test teardown release helpers', () => {
 
     // Assert
     assert.ok('launchFailure' in end && (end.launchFailure as NodeJS.ErrnoException).code === 'ENOENT', JSON.stringify(end));
+  });
+
+  it('rethrows the failure that needed a cleanup, alone after a clean cleanup and first beside a failed one', async () => {
+    // Arrange
+    const failure = new Error('the watcher did not start');
+    const stopFailure = new Error('the watcher tree did not end');
+
+    // Act
+    const afterClean = await failAfter(failure, async () => {}).then(() => null, (error: unknown) => error);
+    const afterFailed = await failAfter(failure, () => Promise.reject(stopFailure)).then(() => null, (error: unknown) => error);
+
+    // Assert
+    assert.equal(afterClean, failure);
+    assert.ok(afterFailed instanceof AggregateError, String(afterFailed));
+    assert.deepEqual(afterFailed.errors, [failure, stopFailure]);
   });
 });

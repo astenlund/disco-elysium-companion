@@ -33,20 +33,26 @@ export async function plantOrphanWatcher(fixtureRoot: string, jobName: string): 
   const probe = await createTestNative(fixtureRoot);
   let watcher: OrphanWatcher;
   try { watcher = await startOrphanWatcher(fixtureRoot, jobName, probe.helper); }
-  catch (error) {
-    // A probe close failure must never replace the start failure this rethrows.
-    await probe.close().catch(() => undefined);
-    throw error;
-  }
+  catch (error) { return failAfter(error, () => probe.close()); }
   try { await probe.close(); }
   catch (error) {
-    // The caller never receives the watcher, so it is stopped here; the probe failure is the one reported.
+    // The caller never receives the watcher, so it is stopped here.
     watcher.kill();
-    await watcher.closed.catch(() => undefined);
-    throw error;
+
+    return failAfter(error, () => watcher.closed);
   }
 
   return watcher;
+}
+
+/**
+ * Runs the cleanup that a failure needs and rethrows that failure. When the cleanup fails too, both are thrown together, the
+ * original failure first, so a cleanup failure never replaces the failure that caused the cleanup.
+ */
+export async function failAfter(failure: unknown, cleanup: () => Promise<unknown>): Promise<never> {
+  try { await cleanup(); }
+  catch (cleanupFailure) { throw new AggregateError([failure, cleanupFailure], 'The orphan watcher failed, and so did its cleanup.'); }
+  throw failure;
 }
 
 /**
@@ -104,8 +110,8 @@ export async function startOrphanWatcher(fixtureRoot: string, jobName: string, h
     return { identity: identity!, closed, kill };
   } catch (error) {
     kill();
-    await closed;
-    throw error;
+
+    return failAfter(error, () => closed);
   }
 }
 
