@@ -468,7 +468,7 @@ async function main(): Promise<void> {
   const decoyDirectory = path.dirname(files.dirDecoy!.file);
   const canonicalDirectory = path.dirname(files.dirCanonical!.file);
   const edit = files.edit!.file;
-  // Edit requires a prior Read of its target, and its validation read precedes PreToolUse, so every Edit phase uses one target whose
+  // Edit requires a prior Read of its target, and it reads that target before PreToolUse, so every Edit phase uses one target whose
   // replacements stay independent of each other; the removed-target phase runs last because it deletes that target.
   const branchPhases: Phase[] = [
     { name: 'edit-setup-read', tool: 'Read', branch: 'allow', request: { file_path: edit } },
