@@ -105,6 +105,8 @@ export interface TestNative {
  * Starts a helper service and a supervisor for one scope root. With a binding, the scope's helper and retired jobs are
  * proven absent and the service is bound, as openBackend does right after its guard, so mutating requests are admitted.
  * The service is confined to the binding's companion root, or the repository, unless a test that binds later names one.
+ * The caller owns the returned TestNative and closes it after draining the queues that use its supervisor and before releasing
+ * any instance guard, since NativeHelper.close requires that order.
  */
 export async function createTestNative(scopeRoot: string, binding?: { readonly companionRoot: string; readonly dataRoot: string },
   companionRoot = binding?.companionRoot ?? repository): Promise<TestNative> {
