@@ -13,7 +13,7 @@ import { ProcessSupervisor } from '../src/process.ts';
 import type { RuntimeScope } from '../src/scope.ts';
 import { bytesHash, ScopeStorage, StorageConflictError } from '../src/storage.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
 import { releaseAll } from './support/release.ts';
 
 describe('bounded file-hash protocol', () => {
@@ -65,10 +65,11 @@ describe('bounded file-hash protocol', () => {
 describe('native storage batch admission', () => {
   it('reads many controls without writes and preserves exact invalid evidence', { timeout: 180000 }, async context => {
     const fixture = await companionFixture();
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     try {
-      const supervisor = (await createTestNative(fixture.root)).supervisor;
-      inspector = new PathInspector(supervisor);
+      testNative = await createTestNative(fixture.root);
+      inspector = new PathInspector(testNative.supervisor);
       const native = inspector.native.bind(inspector);
       const calls: string[] = [];
       inspector.native = (op, ...args) => { if (op !== 'admit') { calls.push(op); } return native(op, ...args); };
@@ -106,7 +107,7 @@ describe('native storage batch admission', () => {
       await fs.unlink(path.join(fixture.root, 'alias.json'));
       await assert.rejects(storage.readMany(['.'], 'config', value => value), DataRootUnavailableError);
       await assert.rejects(storage.readMany(['../outside.json'], 'config', value => value), DataRootUnavailableError);
-    } finally { await releaseAll(() => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 
   it('refuses changed bytes, lost reads and expired proof before returning authority', { timeout: 90000 }, async () => {

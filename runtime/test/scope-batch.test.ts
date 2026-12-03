@@ -11,11 +11,11 @@ import { releaseAll } from './support/release.ts';
 
 test('discovers and reads a scope with one fresh path batch per operation', { timeout: 120000 }, async () => {
   const fixture = await companionFixture();
-  let supervisor: TestNative['supervisor'] | null = null;
+  let native: TestNative | null = null;
   let inspector: PathInspector | null = null;
   try {
-    supervisor = (await createTestNative(fixture.root)).supervisor;
-    inspector = new PathInspector(supervisor);
+    native = await createTestNative(fixture.root);
+    inspector = new PathInspector(native.supervisor);
     const original = inspector.inspectMany.bind(inspector);
     const batches: { root: string; targets: readonly string[]; allowMissing: boolean }[] = [];
     inspector.inspectMany = (root, targets, allowMissing = false, timeoutMs = 30000) => {
@@ -45,6 +45,6 @@ test('discovers and reads a scope with one fresh path batch per operation', { ti
     await fs.writeFile(binding, JSON.stringify({ runtimeScopeVersion: 1, game: 'stub', principal: 'other-principal' }));
     await assert.rejects(readScope(inspector, candidate), DataRootUnavailableError);
   } finally {
-    await releaseAll(() => inspector?.idle(), () => supervisor?.verifyQuiescent('metadata'), () => fixture.close());
+    await releaseAll(() => inspector?.idle(), () => native?.supervisor.verifyQuiescent('metadata'), () => native?.close(), () => fixture.close());
   }
 });

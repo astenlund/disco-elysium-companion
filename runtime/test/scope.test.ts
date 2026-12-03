@@ -23,17 +23,18 @@ import { PayloadCodec } from '../src/codec.ts';
 import { RecoveryExecutor, RecoveryDamageError } from '../src/recovery-executor.ts';
 import type { RecoveryAction } from '../src/recovery-manifest.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAfter, releaseAll } from './support/release.ts';
 
 async function openScopeFixture() {
   const fixture = await companionFixture();
+  let native: TestNative | null = null;
   let guard: Awaited<ReturnType<typeof takeInstanceGuard>> | null = null;
-  const close = async (): Promise<void> => {
-    try { await guard?.release(); }
-    finally { await fixture.close(); }
-  };
+  let openedPublisher: FilePublisher | null = null;
+  const close = (): Promise<void> => releaseAll(() => openedPublisher?.idle(), releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close());
   try {
-    const supervisor = (await createTestNative(fixture.root, undefined, fixture.root)).supervisor;
+    native = await createTestNative(fixture.root, undefined, fixture.root);
+    const supervisor = native.supervisor;
     const inspector = new PathInspector(supervisor);
     const candidate = await discoverScope(inspector, fixture.root, 'game/opaque', 'principal:opaque');
     await supervisor.proveBindable();
@@ -42,6 +43,7 @@ async function openScopeFixture() {
     assert.deepEqual(await fs.readdir(fixture.root), []);
     guard = await takeInstanceGuard(candidate.dataRoot, error => { throw error; });
     const publisher = new FilePublisher({ root: candidate.dataRoot, guard, inspector, supervisor, preflight: async (_target, bytes, profile) => { parseStrictJson(bytes, profile); }, invalidate: () => {} });
+    openedPublisher = publisher;
     const initialized = await initializeScope(inspector, candidate, guard, publisher);
     assert.equal(initialized.createdHere, true);
     assert.match(initialized.bindingSha256, /^[a-f0-9]{64}$/);

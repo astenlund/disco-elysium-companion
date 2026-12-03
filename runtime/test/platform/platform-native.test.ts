@@ -61,9 +61,11 @@ async function snapshot(root: string): Promise<readonly [string, string][]> {
 describe('native runtime platform', () => {
   it('removes only admitted publication residue and preserves authoritative targets and unknown files', { timeout: 180000 }, async () => {
     const fixture = await companionFixture();
+    let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;
     try {
-      const supervisor = (await createTestNative(fixture.root)).supervisor;
+      native = await createTestNative(fixture.root);
+      const supervisor = native.supervisor;
       const inspector = new PathInspector(supervisor);
       const scope = await seedScope(fixture.root, inspector);
       guard = await takeInstanceGuard(scope.dataRoot, error => { throw error; });
@@ -80,7 +82,7 @@ describe('native runtime platform', () => {
       assert.equal(await fs.readFile(path.join(scope.dataRoot, 'runtime.json'), 'utf8'), 'authoritative bytes');
       assert.equal(await fs.readFile(path.join(scope.dataRoot, unknown), 'utf8'), 'unowned bytes');
       assert.deepEqual((await cleanupPublicationResidue(scope, guard, inspector, idlePublisher)).removed, []);
-    } finally { await releaseAll(() => guard?.release(), () => fixture.close()); }
+    } finally { await releaseAll(releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close()); }
   });
 
   it('waits for an in-flight publish before removing residue and refuses when its deadline passes first', { timeout: 180000 }, async () => {
@@ -138,9 +140,11 @@ describe('native runtime platform', () => {
 
   it('rejects linked residue and lost binding before deleting any candidates', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
+    let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;
     try {
-      const supervisor = (await createTestNative(fixture.root)).supervisor;
+      native = await createTestNative(fixture.root);
+      const supervisor = native.supervisor;
       const inspector = new PathInspector(supervisor);
       const scope = await seedScope(fixture.root, inspector);
       guard = await takeInstanceGuard(scope.dataRoot, error => { throw error; });
@@ -158,14 +162,16 @@ describe('native runtime platform', () => {
       await assert.rejects(cleanupPublicationResidue(scope, guard, inspector, idlePublisher), DataRootUnavailableError);
       assert.equal(await fs.readFile(first, 'utf8'), 'keep until complete admission');
       await assert.rejects(cleanupPublicationResidue(scope, { held: false }, inspector, idlePublisher), DataRootUnavailableError);
-    } finally { await releaseAll(() => guard?.release(), () => fixture.close()); }
+    } finally { await releaseAll(releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close()); }
   });
 
   it('reads initialized and uninitialized status beside a held writer guard without changing files', { timeout: 240000 }, async () => {
     const fixture = await companionFixture();
+    let native: TestNative | null = null;
+    let guard: InstanceGuard | null = null;
     try {
-      const supervisor = (await createTestNative(fixture.root)).supervisor;
-      const inspector = new PathInspector(supervisor);
+      native = await createTestNative(fixture.root);
+      const inspector = new PathInspector(native.supervisor);
       await stageRuntimeConfig(fixture.root);
       const initial = await snapshot(fixture.root);
       const empty = await readRuntimeStatus(fixture.root);
@@ -174,47 +180,45 @@ describe('native runtime platform', () => {
       assert.match(empty.liveStateNotice, /capacity/);
       assert.deepEqual(await snapshot(fixture.root), initial);
       const scope = await seedScope(fixture.root, inspector, await resolvePrincipal(inspector));
-      const guard = await takeInstanceGuard(scope.dataRoot, error => { throw error; });
-      try {
-        await fs.mkdir(path.join(scope.dataRoot, 'journal', 'events'), { recursive: true });
-        await fs.mkdir(path.join(scope.dataRoot, 'operations'));
-        await fs.writeFile(path.join(scope.dataRoot, 'runtime.json'), stringifyJson({ runtimeInstanceId: '1'.repeat(32), startedAt: now, cleanShutdown: false, watcher: null }));
-        await fs.writeFile(path.join(scope.dataRoot, 'state-safety.json'), stringifyJson({ stateSafetyVersion: 1, generation: '2'.repeat(32), pendingCheck: null, correction: null, recoveryWitness: null }));
-        await fs.writeFile(path.join(scope.dataRoot, 'journal', 'journal.json'), stringifyJson({ journalVersion: 1, journalId: 'journal', createdAt: now, highWaterSequence: 0, historyVerified: false }));
-        await fs.writeFile(path.join(scope.dataRoot, 'journal', 'cursor-agent-session.json'), stringifyJson({ cursorVersion: 1, journalId: 'journal', consumerId: 'agent-session', lastAckedSequence: 0, lastSentSequence: 0, lastAcceptedRevision: null, updatedAt: now }));
-        const deferredRecord = deferredRepair();
-        await fs.writeFile(path.join(scope.dataRoot, 'operations', deferredRecord.operationId + '.json'), stringifyJson({ ...deferredRecord, scopeSha256: scope.bindingSha256 }, 'state-event'));
-        const ordinaryRepair = repair();
-        for (let index = 1; index <= 19; index++) {
-          const operationId = `jr-${'f'.repeat(30)}${index.toString(16).padStart(2, '0')}`;
-          await fs.writeFile(path.join(scope.dataRoot, 'operations', `${operationId}.json`),
-            stringifyJson({ ...ordinaryRepair, operationId, scopeSha256: scope.bindingSha256 }, 'state-event'));
-        }
-        const before = await snapshot(fixture.root);
-        const status = await readAdmittedRuntimeStatus(scope, inspector, config, Deadline.after(120000));
-        assert.equal(status.consistency, 'stable');
-        assert.equal(status.initialized, true);
-        assert.equal(status.operations.records.length, 20);
-        assert.equal(status.runtime.status, 'valid');
-        if (status.runtime.status === 'valid') { assert.equal(status.runtime.value.cleanShutdown, false); }
-        assert.equal(status.journal.state, 'repairing');
-        assert.equal(status.journal.historyVerified, false);
-        assert.equal(status.journal.unacknowledgedEvents, 0);
-        assert.equal(status.stateSafety.state, 'unavailable');
-        assert.equal(status.stateSafety.carryRelease, 'unavailable');
-        assert.equal(status.operations.records[0]!.carryRelease, 'waitingReplacement');
-        for (const key of ['consumer', 'freshness', 'operational', 'watcher', 'provider', 'windowRecovery', 'capacity'] as const) { assert.equal(status[key], 'unavailable'); }
-        assert.deepEqual(await snapshot(fixture.root), before);
-        const broken = 'jr-' + '3'.repeat(32) + '.json';
-        await fs.writeFile(path.join(scope.dataRoot, 'operations', broken), '{');
-        const damaged = await readRuntimeStatus(fixture.root);
-        assert.deepEqual(damaged.operations.unavailable, [broken]);
-        assert.equal(damaged.journal.fault, 'repairFailed');
-        assert.equal(damaged.journal.integrity, 'operations');
-        assert.equal(damaged.stateSafety.pendingOperationSafety, true);
-        assert.equal(await fs.readFile(path.join(scope.dataRoot, 'operations', broken), 'utf8'), '{');
-      } finally { await guard.release(); }
-    } finally { await fixture.close(); }
+      guard = await takeInstanceGuard(scope.dataRoot, error => { throw error; });
+      await fs.mkdir(path.join(scope.dataRoot, 'journal', 'events'), { recursive: true });
+      await fs.mkdir(path.join(scope.dataRoot, 'operations'));
+      await fs.writeFile(path.join(scope.dataRoot, 'runtime.json'), stringifyJson({ runtimeInstanceId: '1'.repeat(32), startedAt: now, cleanShutdown: false, watcher: null }));
+      await fs.writeFile(path.join(scope.dataRoot, 'state-safety.json'), stringifyJson({ stateSafetyVersion: 1, generation: '2'.repeat(32), pendingCheck: null, correction: null, recoveryWitness: null }));
+      await fs.writeFile(path.join(scope.dataRoot, 'journal', 'journal.json'), stringifyJson({ journalVersion: 1, journalId: 'journal', createdAt: now, highWaterSequence: 0, historyVerified: false }));
+      await fs.writeFile(path.join(scope.dataRoot, 'journal', 'cursor-agent-session.json'), stringifyJson({ cursorVersion: 1, journalId: 'journal', consumerId: 'agent-session', lastAckedSequence: 0, lastSentSequence: 0, lastAcceptedRevision: null, updatedAt: now }));
+      const deferredRecord = deferredRepair();
+      await fs.writeFile(path.join(scope.dataRoot, 'operations', deferredRecord.operationId + '.json'), stringifyJson({ ...deferredRecord, scopeSha256: scope.bindingSha256 }, 'state-event'));
+      const ordinaryRepair = repair();
+      for (let index = 1; index <= 19; index++) {
+        const operationId = `jr-${'f'.repeat(30)}${index.toString(16).padStart(2, '0')}`;
+        await fs.writeFile(path.join(scope.dataRoot, 'operations', `${operationId}.json`),
+          stringifyJson({ ...ordinaryRepair, operationId, scopeSha256: scope.bindingSha256 }, 'state-event'));
+      }
+      const before = await snapshot(fixture.root);
+      const status = await readAdmittedRuntimeStatus(scope, inspector, config, Deadline.after(120000));
+      assert.equal(status.consistency, 'stable');
+      assert.equal(status.initialized, true);
+      assert.equal(status.operations.records.length, 20);
+      assert.equal(status.runtime.status, 'valid');
+      if (status.runtime.status === 'valid') { assert.equal(status.runtime.value.cleanShutdown, false); }
+      assert.equal(status.journal.state, 'repairing');
+      assert.equal(status.journal.historyVerified, false);
+      assert.equal(status.journal.unacknowledgedEvents, 0);
+      assert.equal(status.stateSafety.state, 'unavailable');
+      assert.equal(status.stateSafety.carryRelease, 'unavailable');
+      assert.equal(status.operations.records[0]!.carryRelease, 'waitingReplacement');
+      for (const key of ['consumer', 'freshness', 'operational', 'watcher', 'provider', 'windowRecovery', 'capacity'] as const) { assert.equal(status[key], 'unavailable'); }
+      assert.deepEqual(await snapshot(fixture.root), before);
+      const broken = 'jr-' + '3'.repeat(32) + '.json';
+      await fs.writeFile(path.join(scope.dataRoot, 'operations', broken), '{');
+      const damaged = await readRuntimeStatus(fixture.root);
+      assert.deepEqual(damaged.operations.unavailable, [broken]);
+      assert.equal(damaged.journal.fault, 'repairFailed');
+      assert.equal(damaged.journal.integrity, 'operations');
+      assert.equal(damaged.stateSafety.pendingOperationSafety, true);
+      assert.equal(await fs.readFile(path.join(scope.dataRoot, 'operations', broken), 'utf8'), '{');
+    } finally { await releaseAll(releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close()); }
   });
 
   it('reports the helper refusal with its restart remedy when the status helper spends its restart', { timeout: 240000 }, async () => {

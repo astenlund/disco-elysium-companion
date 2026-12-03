@@ -10,15 +10,17 @@ import { EventReader } from '../src/event-reader.ts';
 import { eventFileName } from '../src/journal-records.ts';
 import { jsonBudgets, stringifyJson } from '../src/json.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
 import { releaseAll } from './support/release.ts';
 
 describe('native bounded event metadata batches', () => {
   it('preserves complete valid and invalid hashes, absence and unreadable failures', { timeout: 120000 }, async () => {
     const fixture = await companionFixture('context-event');
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     try {
-      inspector = new PathInspector((await createTestNative(fixture.root)).supervisor);
+      testNative = await createTestNative(fixture.root);
+      inspector = new PathInspector(testNative.supervisor);
       const reader = new EventReader(fixture.root, inspector);
       const target = path.join('journal', 'events', eventFileName(1));
       const requests = [{ path: target, sequence: 1 }, { path: 'missing.json', sequence: 2 }, { path: 'invalid.json', sequence: 3 }];
@@ -37,14 +39,16 @@ describe('native bounded event metadata batches', () => {
       const oversized = await reader.readInventory([{ path: 'oversized.json', sequence: 5 }]);
       assert.equal(oversized[0]!.status, 'invalid');
       assert.equal(oversized[0]!.sha256, createHash('sha256').update(bytes).digest('hex'));
-    } finally { await releaseAll(() => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 
   it('returns a useful prefix before the next full-profile file and preserves direct source mode', { timeout: 120000 }, async context => {
     const fixture = await companionFixture('context-event');
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     try {
-      inspector = new PathInspector((await createTestNative(fixture.root)).supervisor);
+      testNative = await createTestNative(fixture.root);
+      inspector = new PathInspector(testNative.supervisor);
       const reader = new EventReader(fixture.root, inspector);
       const first = path.join('journal', 'events', eventFileName(1));
       const template = await fs.readFile(path.join(fixture.root, first));
@@ -64,14 +68,16 @@ describe('native bounded event metadata batches', () => {
       const sourceRequest = JSON.stringify([{ path: path.join(fixture.root, 'missing-source.json'), sequence: 1 }]);
       const source = await native('eventMetadata', { root: fixture.root, requestsJson: sourceRequest, source: true });
       assert.deepEqual(JSON.parse(stringifyJson(source)), { documents: [{ path: path.join(fixture.root, 'missing-source.json'), status: 'absent', sha256: null, metadata: null }] });
-    } finally { await releaseAll(() => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 
   it('returns a correct metadata prefix of a large batch within the document budget', { timeout: 120000 }, async context => {
     const fixture = await companionFixture('context-event');
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     try {
-      inspector = new PathInspector((await createTestNative(fixture.root)).supervisor);
+      testNative = await createTestNative(fixture.root);
+      inspector = new PathInspector(testNative.supervisor);
       const directory = path.join(fixture.root, 'journal', 'events');
       const text = await fs.readFile(path.join(directory, eventFileName(1)), 'utf8');
       const marker = text.indexOf(',"payload":');
@@ -100,14 +106,16 @@ describe('native bounded event metadata batches', () => {
         assert.equal(document.sha256, expected.get(document.path));
       }
       context.diagnostic(`requested=${requests.length} returned=${result.documents.length} replyBytes=${Buffer.byteLength(reply, 'utf8')}`);
-    } finally { await releaseAll(() => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 
   it('rejects malformed, over-count, over-text and over-byte native requests', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     try {
-      inspector = new PathInspector((await createTestNative(fixture.root)).supervisor);
+      testNative = await createTestNative(fixture.root);
+      inspector = new PathInspector(testNative.supervisor);
       const badRequests = [
         '[{"path":"a","path":"b","sequence":1}]',
         '[{"path":"a","sequence":1.5}]',
@@ -120,6 +128,6 @@ describe('native bounded event metadata batches', () => {
           error => error instanceof NativeOperationError && error.code === 'inspectionUnavailable');
       }
       assert.deepEqual(await fs.readdir(fixture.root), []);
-    } finally { await releaseAll(() => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 });

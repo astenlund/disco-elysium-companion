@@ -13,17 +13,19 @@ import { scopeComponents } from '../src/scope.ts';
 import { companionFixture } from './support/companion.ts';
 import { readOnlyJournal } from './support/journal.ts';
 import { journalEvent } from './support/journal-event.ts';
-import { createTestNative } from './support/native-helper.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
 import { releaseAll } from './support/release.ts';
 
 async function measureColdHistory(context: TestContext, count: number): Promise<void> {
     const fixture = await companionFixture('context-event');
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     let openedJournal: Journal | null = null;
     try {
       const root = path.join(fixture.root, ...scopeComponents('game', 'principal'));
       await fs.mkdir(path.join(root, 'journal', 'events'), { recursive: true });
-      const supervisor = (await createTestNative(root)).supervisor;
+      testNative = await createTestNative(root);
+      const supervisor = testNative.supervisor;
       inspector = new PathInspector(supervisor);
       const native = inspector.native.bind(inspector);
       const batches: { records: number; replyBytes: number; elapsedMs: number }[] = [];
@@ -110,7 +112,7 @@ async function measureColdHistory(context: TestContext, count: number): Promise<
           rawPayloadBytes: kind === 'full' ? Buffer.byteLength(rawPayloadSuffix.slice(11, -1)) : 0,
           elapsedMs, nativeMetadataCalls: batches.length, batches, maximumReplyBytes: Math.max(...batches.map(batch => batch.replyBytes)), completeHashesVerified: count }));
       }
-    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
 }
 
 describe('native journal cache admission', () => {
@@ -119,11 +121,13 @@ describe('native journal cache admission', () => {
 
   it('rehashes retained history without restarting a parser for each small batch and detects physical or byte damage', { timeout: 240000 }, async context => {
     const fixture = await companionFixture();
+    let testNative: TestNative | null = null;
     let inspector: PathInspector | null = null;
     let openedJournal: Journal | null = null;
     try {
       const root = fixture.root;
-      const supervisor = (await createTestNative(root)).supervisor;
+      testNative = await createTestNative(root);
+      const supervisor = testNative.supervisor;
       inspector = new PathInspector(supervisor);
       const native = inspector.native.bind(inspector);
       const calls: string[] = [];
@@ -175,6 +179,6 @@ describe('native journal cache admission', () => {
       await fs.link(path.join(root, 'journal', 'journal.json'), controlLink);
       await assert.rejects(journal.read(), DataRootUnavailableError);
       await fs.unlink(controlLink);
-    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => fixture.close()); }
+    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 });

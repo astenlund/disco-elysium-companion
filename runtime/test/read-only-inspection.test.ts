@@ -9,7 +9,7 @@ import type { NativeHelper } from '../src/native-helper.ts';
 import { SupervisorError } from '../src/process.ts';
 import { createReadOnlyInspection, type ReadOnlyInspection } from '../src/read-only-inspection.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative, startTestHelper } from './support/native-helper.ts';
+import { createTestNative, startTestHelper, type TestNative } from './support/native-helper.ts';
 import { releaseAll } from './support/release.ts';
 
 const childScript = fileURLToPath(new URL('./fixtures/process-child.ts', import.meta.url));
@@ -42,12 +42,14 @@ describe('independent read-only metadata ownership', () => {
     const fixture = await companionFixture();
     let helper: NativeHelper | null = null;
     let bootstrap: ReadOnlyInspection | null = null;
+    let competitorNative: TestNative | null = null;
     try {
       helper = await startTestHelper();
       bootstrap = await createReadOnlyInspection(fixture.root, helper);
       const scope = path.join(fixture.root, 'runtime-data');
       const guarded = bootstrap.supervisorFor(scope);
-      const competitor = (await createTestNative(scope)).supervisor;
+      competitorNative = await createTestNative(scope);
+      const competitor = competitorNative.supervisor;
       await bootstrap.close();
       const child = guarded.spawn('watcher', { command: process.execPath, args: [childScript, 'wait'], cwd: fixture.root });
       child.stdout.resume(); child.stderr.resume(); child.stdin.end();
@@ -57,6 +59,6 @@ describe('independent read-only metadata ownership', () => {
       } finally { await guarded.stop('watcher'); }
       await competitor.verifyQuiescent('watcher');
       assert.deepEqual(await fs.readdir(fixture.root), []);
-    } finally { await releaseAll(() => bootstrap?.close(), () => helper?.close(), () => fixture.close()); }
+    } finally { await releaseAll(() => bootstrap?.close(), () => helper?.close(), () => competitorNative?.close(), () => fixture.close()); }
   });
 });

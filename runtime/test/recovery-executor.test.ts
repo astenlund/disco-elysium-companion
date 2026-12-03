@@ -12,15 +12,17 @@ import type { RecoveryAction } from '../src/recovery-manifest.ts';
 import type { RuntimeScope } from '../src/scope.ts';
 import { bytesHash } from '../src/storage.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
-import { releaseAll } from './support/release.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAfter, releaseAll } from './support/release.ts';
 
 it('gates native carry deletion and recognizes its postimage after lost progress', { timeout: 120000 }, async () => {
   const fixture = await companionFixture();
+  let native: TestNative | null = null;
   let guard: InstanceGuard | null = null;
   let openedPublisher: FilePublisher | null = null;
   try {
-    const supervisor = (await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot: fixture.root })).supervisor;
+    native = await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot: fixture.root });
+    const supervisor = native.supervisor;
     const inspector = new PathInspector(supervisor);
     guard = await takeInstanceGuard(fixture.root, error => { throw error; });
     const publisher = new FilePublisher({ root: fixture.root, guard, inspector, supervisor, preflight: async () => {}, invalidate: () => {} });
@@ -52,6 +54,6 @@ it('gates native carry deletion and recognizes its postimage after lost progress
     owner = false;
     await assert.rejects(executor().execute(action), /durable matching owner/);
   } finally {
-    await releaseAll(() => openedPublisher?.idle(), () => guard?.release(), () => fixture.close());
+    await releaseAll(() => openedPublisher?.idle(), releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close());
   }
 });

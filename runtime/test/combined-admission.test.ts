@@ -18,8 +18,8 @@ import { bytesHash, ScopeStorage, StorageConflictError } from '../src/storage.ts
 import { repair } from './backend/authority-fixtures.ts';
 import { companionFixture } from './support/companion.ts';
 import { journalEvent } from './support/journal-event.ts';
-import { createTestNative } from './support/native-helper.ts';
-import { releaseAll } from './support/release.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAfter, releaseAll } from './support/release.ts';
 
 const root = 'C:/unopened-admission-fixture';
 const scopePath = path.resolve(root, 'scope.json');
@@ -255,6 +255,7 @@ test('failed combined admission preserves sent-mark I/O classification only with
 
 test('production resource callbacks share native staging admission and retain scope verification', { timeout: 180000 }, async () => {
   const fixture = await companionFixture('state-event');
+  let native: TestNative | null = null;
   let guard: InstanceGuard | null = null;
   let openedPublisher: FilePublisher | null = null;
   try {
@@ -263,7 +264,8 @@ test('production resource callbacks share native staging admission and retain sc
     const binding = path.join(dataRoot, 'scope.json');
     const bindingBytes = Buffer.from('{}');
     await fs.writeFile(binding, bindingBytes);
-    const supervisor = (await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot })).supervisor;
+    native = await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot });
+    const supervisor = native.supervisor;
     const inspector = new PathInspector(supervisor);
     guard = await takeInstanceGuard(dataRoot, error => { throw error; });
     const scope = { dataRoot, companionRoot: fixture.root, bindingSha256: bytesHash(bindingBytes) } as RuntimeScope;
@@ -335,6 +337,6 @@ test('production resource callbacks share native staging admission and retain sc
       }
     });
   } finally {
-    await releaseAll(() => openedPublisher?.idle(), () => guard?.release(), () => fixture.close());
+    await releaseAll(() => openedPublisher?.idle(), releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close());
   }
 });

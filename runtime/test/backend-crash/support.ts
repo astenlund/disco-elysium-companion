@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { ProcessSupervisor } from '../../src/process.ts';
 import { bytesHash } from '../../src/storage.ts';
 import { companionFixture, type CompanionFixture } from '../support/companion.ts';
-import { createTestNative } from '../support/native-helper.ts';
+import { createTestNative, type TestNative } from '../support/native-helper.ts';
+import { releaseAll } from '../support/release.ts';
 
 export const repository = fileURLToPath(new URL('../../../', import.meta.url));
 // The native supervisor admits only zero and one. Abrupt zero exits still skip
@@ -81,8 +82,10 @@ export class CrashFixture {
   private childQuiescent = true;
   private childSequence = 0;
 
-  private constructor(fixture: CompanionFixture, supervisor: ProcessSupervisor, manifest: Record<string, string>, evidence: string) {
-    this.fixture = fixture; this.supervisor = supervisor; this.manifest = manifest; this.evidence = evidence;
+  private readonly native: TestNative;
+
+  private constructor(fixture: CompanionFixture, native: TestNative, manifest: Record<string, string>, evidence: string) {
+    this.fixture = fixture; this.native = native; this.supervisor = native.supervisor; this.manifest = manifest; this.evidence = evidence;
   }
 
   static async create(label: string, selected: readonly string[], allCases: readonly string[], fixtureMode: 'runtime' | 'runtime-owned' = 'runtime-owned'): Promise<CrashFixture> {
@@ -95,8 +98,8 @@ export class CrashFixture {
       await fs.writeFile(path.join(evidence, 'source-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
       await fs.writeFile(path.join(evidence, 'run-context.json'), JSON.stringify({ node: process.version, argv: process.argv, filter: process.env['COMPANION_CRASH_CASES'] ?? null,
         selectedCases: selected, skippedCases: allCases.filter(value => !selected.includes(value)) }, null, 2) + '\n');
-      const supervisor = (await createTestNative(inside(root, path.join(root, 'crash-driver')))).supervisor;
-      return new CrashFixture(fixture, supervisor, manifest, evidence);
+      const native = await createTestNative(inside(root, path.join(root, 'crash-driver')));
+      return new CrashFixture(fixture, native, manifest, evidence);
     } catch (error) {
       // A cleanup failure must never replace the setup error this rethrows.
       await fixture.close().catch(() => undefined);
@@ -167,8 +170,11 @@ export class CrashFixture {
   }
 
   async close(): Promise<void> {
-    if (!this.childQuiescent) { await this.supervisor.verifyQuiescent('core'); this.childQuiescent = true; }
-    await this.fixture.close();
+    // The helper stops even when the child's quiescence is unproven, but the fixture root is removed only once it is proven.
+    await releaseAll(
+      async () => { if (!this.childQuiescent) { await this.supervisor.verifyQuiescent('core'); this.childQuiescent = true; } },
+      () => this.native.close(),
+      async () => { if (this.childQuiescent) { await this.fixture.close(); } });
     assert.deepEqual(await sourceManifest(), this.manifest, 'Source changed during crash integration verification.');
   }
 }

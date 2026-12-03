@@ -9,14 +9,16 @@ import { takeInstanceGuard } from '../../src/guard.ts';
 import { newIdentity } from '../../src/identity.ts';
 import { companionFixture } from '../support/companion.ts';
 import { createTestNative, type TestNative } from '../support/native-helper.ts';
+import { releaseAll } from '../support/release.ts';
 
 it('sends the precomputed redelivery bytes after a blocked sent publication and exits uncleanly', { timeout: 3600000 }, async () => {
   const fixture = await companionFixture('runtime-owned');
   const script = fileURLToPath(new URL('./fixtures/sent-mark-child.ts', import.meta.url));
-  let supervisor: TestNative['supervisor'] | null = null;
+  let native: TestNative | null = null;
   let quiescent = false;
   try {
-    supervisor = (await createTestNative(path.join(fixture.root, `test-process-${newIdentity()}`))).supervisor;
+    native = await createTestNative(path.join(fixture.root, `test-process-${newIdentity()}`));
+    const supervisor = native.supervisor;
     const result = await supervisor.run('core', { command: process.execPath, args: [script, fixture.root], cwd: fixture.root }, 3500000);
     quiescent = true;
     assert.equal(result.exitCode, 0, result.stderr.toString('utf8'));
@@ -39,7 +41,9 @@ it('sends the precomputed redelivery bytes after a blocked sent publication and 
     await inspector.idle();
     await supervisor.verifyQuiescent('metadata');
   } finally {
-    if (!quiescent) { await supervisor?.verifyQuiescent('core'); quiescent = true; }
-    if (quiescent) { await fixture.close(); }
+    await releaseAll(
+      async () => { if (!quiescent) { await native?.supervisor.verifyQuiescent('core'); quiescent = true; } },
+      () => native?.close(),
+      async () => { if (quiescent) { await fixture.close(); } });
   }
 });

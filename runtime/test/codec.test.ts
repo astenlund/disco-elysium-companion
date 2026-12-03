@@ -11,17 +11,19 @@ import { takeInstanceGuard, type InstanceGuard } from '../src/guard.ts';
 import { asInteger, hasExactKeys, parseStrictJson, utcNow } from '../src/json.ts';
 import { OutboxReader } from '../src/outbox.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
-import { releaseAll } from './support/release.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAfter, releaseAll } from './support/release.ts';
 
 describe('file-backed lossless codec', () => {
   it('preserves the payload through private-core settlement, reload, compaction and a lost helper reply', { timeout: 240000 }, async () => {
     const fixture = await companionFixture('state-event');
+    let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;
     let publisher: FilePublisher | null = null;
     try {
       const dataRoot = path.join(fixture.root, 'runtime-data');
-      const supervisor = (await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot })).supervisor;
+      native = await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot });
+      const supervisor = native.supervisor;
       const inspector = new PathInspector(supervisor);
       guard = await takeInstanceGuard(fixture.root, error => { throw error; });
       await fs.mkdir(dataRoot);
@@ -140,21 +142,24 @@ describe('file-backed lossless codec', () => {
       assert.equal(executions, 1);
       assert.equal(verifications, 1);
     } finally {
-      await releaseAll(() => publisher?.idle(), () => guard?.release(), () => fixture.close());
+      await releaseAll(() => publisher?.idle(), releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close());
     }
   });
 
   it('refuses a missing complete-transition reservation before creating staging', { timeout: 60000 }, async () => {
     const fixture = await companionFixture();
+    let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;
+    let publisher: FilePublisher | null = null;
     try {
-      const supervisor = (await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot: fixture.root })).supervisor;
+      native = await createTestNative(fixture.root, { companionRoot: fixture.root, dataRoot: fixture.root });
+      const supervisor = native.supervisor;
       guard = await takeInstanceGuard(fixture.root, error => { throw error; });
-      const publisher = new FilePublisher({ root: fixture.root, guard, supervisor, inspector: new PathInspector(supervisor), preflight: async () => {}, invalidate: () => {} });
+      publisher = new FilePublisher({ root: fixture.root, guard, supervisor, inspector: new PathInspector(supervisor), preflight: async () => {}, invalidate: () => {} });
       const codec = new PayloadCodec(publisher, async () => { throw new Error('transition refused'); });
       await assert.rejects(codec.inspectSource(Buffer.from('{}'), 1), /transition refused/);
       assert.deepEqual(await fs.readdir(fixture.root), []);
       assert.equal(publisher.blocked, false);
-    } finally { await releaseAll(() => guard?.release(), () => fixture.close()); }
+    } finally { await releaseAll(() => publisher?.idle(), releaseAfter(() => native?.close(), () => guard?.release()), () => fixture.close()); }
   });
 });

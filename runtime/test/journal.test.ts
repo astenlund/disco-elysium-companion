@@ -14,19 +14,21 @@ import { Journal, JournalUnavailableError, SentMarkPublicationError, type Journa
 import { eventRewriteMetadata } from '../src/journal-records.ts';
 import { parseStrictJson, utcNow } from '../src/json.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative } from './support/native-helper.ts';
-import { releaseAll } from './support/release.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAfter, releaseAll } from './support/release.ts';
 
 describe('journal durable write ordering', () => {
   it('recovers event-before-high-water without settling early and acknowledges only the accepted copy', { timeout: 360000 }, async () => {
     const fixture = await companionFixture('state-event');
+    let testNative: TestNative | null = null;
     let guard: InstanceGuard | null = null;
     let publisher: FilePublisher | null = null;
     let openedJournal: Journal | null = null;
     try {
       const dataRoot = path.join(fixture.root, 'runtime-data');
       await fs.mkdir(path.join(dataRoot, 'journal', 'events'), { recursive: true });
-      const supervisor = (await createTestNative(dataRoot, { companionRoot: fixture.root, dataRoot })).supervisor;
+      testNative = await createTestNative(dataRoot, { companionRoot: fixture.root, dataRoot });
+      const supervisor = testNative.supervisor;
       const inspector = new PathInspector(supervisor);
       const native = inspector.native.bind(inspector);
       let eventInspections = 0;
@@ -154,7 +156,7 @@ describe('journal durable write ordering', () => {
         await assert.rejects(work.markSent([], generation), JournalUnavailableError);
       }), JournalUnavailableError);
     } finally {
-      await releaseAll(() => openedJournal?.idle(), () => publisher?.idle(), () => guard?.release(), () => fixture.close());
+      await releaseAll(() => openedJournal?.idle(), () => publisher?.idle(), releaseAfter(() => testNative?.close(), () => guard?.release()), () => fixture.close());
     }
   });
 });

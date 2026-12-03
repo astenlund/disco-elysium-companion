@@ -5,18 +5,28 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 
 import { maxLaunchDirectoryLength } from '../src/launch-directory.ts';
 import { withoutHome } from '../src/native-helper.ts';
 import { ProcessSupervisor, SupervisorError } from '../src/process.ts';
 import { directoryOfLength } from './support/launch-length.ts';
-import { createTestNative } from './support/native-helper.ts';
+import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { releaseAll } from './support/release.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fixture = fileURLToPath(new URL('./fixtures/process-child.ts', import.meta.url));
-const create = async (): Promise<ProcessSupervisor> => (await createTestNative(path.join(root, '.tmp', `process-${randomUUID()}`))).supervisor;
+// Every helper a case starts; each closes after its case, once the case's own cleanup has stopped its children.
+const opened: TestNative[] = [];
+const supervisorFor = async (scopeRoot: string): Promise<ProcessSupervisor> => {
+  const native = await createTestNative(scopeRoot);
+  opened.push(native);
+
+  return native.supervisor;
+};
+const create = (): Promise<ProcessSupervisor> => supervisorFor(path.join(root, '.tmp', `process-${randomUUID()}`));
+afterEach(() => releaseAll(...opened.splice(0).map(native => () => native.close())));
 const options = (mode: string, ...args: string[]) => ({ command: process.execPath, args: [fixture, mode, ...args], cwd: root });
 
 describe('owned process transport', () => {
@@ -25,7 +35,7 @@ describe('owned process transport', () => {
     const scratch = await fs.mkdtemp(path.join(root, '.tmp', 'child-environment-'));
     const profile = path.join(scratch, 'profile');
     await fs.mkdir(profile);
-    const supervisor = (await createTestNative(path.join(scratch, 'scope'))).supervisor;
+    const supervisor = await supervisorFor(path.join(scratch, 'scope'));
     const supplied = { ...withoutHome(process.env), TEMP: profile, TMP: profile, TMPDIR: profile,
       APPDATA: profile, LOCALAPPDATA: profile, USERPROFILE: profile, HOME: profile };
     try {
@@ -250,7 +260,7 @@ describe('owned process transport', () => {
       assert.ok(report.identity.pid > 0);
       owner.stdin.end();
       await closed;
-      const replacement = (await createTestNative(candidate)).supervisor;
+      const replacement = await supervisorFor(candidate);
       assert.equal(replacement.jobName('watcher'), report.job);
       await replacement.verifyQuiescent('watcher');
       const result = await replacement.run('watcher', options('arguments', 'replacement'), 15000);
@@ -267,7 +277,7 @@ describe('owned launch working-directory length', () => {
   it('launches at the longest working directory Windows accepts and refuses one character more before any process starts', { timeout: 60000 }, async () => {
     // Arrange
     const scratch = await fs.mkdtemp(path.join(root, '.tmp', 'launch-length-'));
-    const supervisor = (await createTestNative(path.join(scratch, 'scope'))).supervisor;
+    const supervisor = await supervisorFor(path.join(scratch, 'scope'));
     const longest = await directoryOfLength(path.join(scratch, 'fits'), maxLaunchDirectoryLength);
     const tooLong = await directoryOfLength(path.join(scratch, 'over'), maxLaunchDirectoryLength + 1);
     try {
