@@ -91,6 +91,23 @@ function Get-ClaimNames {
         })
 }
 
+# Replaces the pause between claim attempts and returns the pause it replaced, so a test can act between attempts and then restore it.
+function Set-ScratchClaimPause {
+    param([AllowNull()] [scriptblock] $Pause)
+
+    return & $script:TestSupport { param($Pause) $previous = Get-Variable -Name PauseScratchClaim -Scope Script -ValueOnly -ErrorAction Ignore; $script:PauseScratchClaim = $Pause; $previous } $Pause
+}
+
+# Walks an exception and its inner exceptions to the first I/O failure carrying the given result, or $null.
+function Find-HeldCause {
+    param([AllowNull()] [Exception] $Exception, [Parameter(Mandatory)] [int] $HResult)
+
+    $cause = $Exception
+    while ($null -ne $cause -and -not (($cause -is [IO.IOException] -or $cause -is [UnauthorizedAccessException]) -and $cause.HResult -eq $HResult)) { $cause = $cause.InnerException }
+
+    return $cause
+}
+
 if (Test-Selected 'Removal') {
     $scratch = New-ScratchCompanionRoot -Prefix 'scratch-removal'
 
@@ -121,6 +138,51 @@ if (Test-Selected 'Removal') {
     $lostCalls = @{ count = 0 }
     Invoke-StaleRootRemoval -Path (Join-Path $scratch 'already-gone') -Remove { param($Target) $lostCalls.count++ }.GetNewClosure()
     Assert-Equal -Actual $lostCalls.count -Expected 0 -Message 'A root that is already gone is not removed.'
+
+    # A root whose file another program briefly holds open, as a scanner reading a new file does, is claimed once the
+    # holder lets go: while the file is open the rename is denied, even to a holder that shares everything, and the claim
+    # tries again after a pause. The holder here lets go during the first pause.
+    $briefly = Join-Path $scratch 'briefly-held'
+    New-ScratchTree -Root $briefly -Directories 1 -FilesPerDirectory 1
+    $brieflyHolder = [IO.File]::Open((Join-Path $briefly 'd0/a/b/c/f0.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    $brieflyPauses = @{ count = 0 }
+    $brieflyError = $null
+    $originalPause = Set-ScratchClaimPause -Pause { param($Milliseconds) $brieflyPauses.count++; $brieflyHolder.Dispose() }.GetNewClosure()
+    try {
+        try { Invoke-StaleRootRemoval -Path $briefly }
+        catch { $brieflyError = $_.Exception }
+    }
+    finally {
+        $null = Set-ScratchClaimPause -Pause $originalPause
+        $brieflyHolder.Dispose()
+    }
+    Assert-True -Condition ($null -eq $brieflyError) -Message "A briefly held root is claimed once its holder lets go ($brieflyError)."
+    Assert-Equal -Actual $brieflyPauses.count -Expected 1 -Message 'A briefly held root is claimed on the attempt after the pause.'
+    Assert-False -Condition ([IO.Directory]::Exists($briefly)) -Message 'A briefly held root is removed after its claim.'
+    Assert-Equal -Actual @(Get-ClaimNames -Directory $scratch -ProcessIds @($PID)).Count -Expected 0 -Message 'A briefly held root leaves no claimed tree behind.'
+
+    # A root whose holder never lets go fails the sweep after five attempts, with a failure that names the root and keeps
+    # the denial as its cause, and stays in place unclaimed.
+    $stuck = Join-Path $scratch 'stuck'
+    New-ScratchTree -Root $stuck -Directories 1 -FilesPerDirectory 1
+    $stuckHolder = [IO.File]::Open((Join-Path $stuck 'd0/a/b/c/f0.txt'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    $stuckPauses = @{ count = 0 }
+    $stuckError = $null
+    $originalPause = Set-ScratchClaimPause -Pause { param($Milliseconds) $stuckPauses.count++ }.GetNewClosure()
+    try {
+        try { Invoke-StaleRootRemoval -Path $stuck }
+        catch { $stuckError = $_.Exception }
+    }
+    finally {
+        $null = Set-ScratchClaimPause -Pause $originalPause
+        $stuckHolder.Dispose()
+    }
+    $stuckCause = Find-HeldCause -Exception $stuckError -HResult 0x80070005
+    Assert-True -Condition ($null -ne $stuckCause) -Message "A root that stays held fails the sweep with its access denial ($stuckError)."
+    Assert-True -Condition ($stuckError -is [IO.IOException] -and $stuckError.Message.Contains($stuck, [StringComparison]::Ordinal) -and $stuckError.Message.Contains($stuckCause.Message, [StringComparison]::Ordinal)) -Message "A root claim failure names the root and keeps its cause in the message ($stuckError)."
+    Assert-Equal -Actual $stuckPauses.count -Expected 4 -Message 'A root that stays held is tried five times, pausing between attempts.'
+    Assert-True -Condition ([IO.File]::Exists((Join-Path $stuck 'd0/a/b/c/f0.txt'))) -Message 'A root that stays held is left in place.'
+    Assert-Equal -Actual @(Get-ClaimNames -Directory $scratch -ProcessIds @($PID)).Count -Expected 0 -Message 'A root that stays held is not claimed.'
 
     # An attempt that returns normally but leaves the claimed tree (a suppressed partial
     # removal) is repeated until the tree is gone.
@@ -266,27 +328,51 @@ if (Test-Selected 'FileSweep') {
     Assert-True -Condition ([IO.File]::Exists($unshapedFile)) -Message 'A file whose name is not scratch-shaped is kept.'
     Assert-Equal -Actual @(Get-ClaimNames -Directory $boundary -ProcessIds @($PID)).Count -Expected 0 -Message 'The sweep leaves no claim of its own behind.'
 
-    # A dead-creator file that cannot be claimed, here because a handle holds it open without sharing, surfaces as a
-    # failure naming the file, as a root that cannot be claimed does, and stays in place.
+    # A dead-creator file that cannot be claimed, here because a handle holds it open without sharing for longer than the
+    # claim retries, surfaces after five attempts as a failure naming the file, as a root that cannot be claimed does, and
+    # stays in place.
     $heldBoundary = Join-Path $fileScratch 'held-boundary'
     [void] [IO.Directory]::CreateDirectory($heldBoundary)
     $heldFile = Join-Path $heldBoundary "scratch-file-held-$deadId-$([guid]::NewGuid().ToString('N'))"
     [IO.File]::WriteAllText($heldFile, 'residue', $script:Utf8)
     $heldError = $null
+    $heldPauses = @{ count = 0 }
     $holder = [IO.File]::Open($heldFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    $originalPause = Set-ScratchClaimPause -Pause { param($Milliseconds) $heldPauses.count++ }.GetNewClosure()
     try {
         try { & $script:TestSupport { param($Boundary) $script:ProjectTmpRoot = $Boundary; $script:StaleScratchSwept = $false; Clear-StaleScratchRoots } $heldBoundary }
         catch { $heldError = $_.Exception }
     }
     finally {
         & $script:TestSupport { param($Root) $script:ProjectTmpRoot = $Root } $projectTmpRoot
+        $null = Set-ScratchClaimPause -Pause $originalPause
         $holder.Dispose()
     }
-    $heldCause = $heldError
-    while ($null -ne $heldCause -and -not ($heldCause -is [IO.IOException] -and $heldCause.HResult -eq -2147024864)) { $heldCause = $heldCause.InnerException }
-    Assert-True -Condition ($null -ne $heldCause) -Message "A file that cannot be claimed fails the sweep with its sharing violation ($heldError)."
+    Assert-True -Condition ($null -ne (Find-HeldCause -Exception $heldError -HResult 0x80070020)) -Message "A file that cannot be claimed fails the sweep with its sharing violation ($heldError)."
     Assert-True -Condition ($heldError -is [IO.IOException] -and $heldError.Message.Contains($heldFile, [StringComparison]::Ordinal)) -Message "The claim failure names the file ($heldError)."
+    Assert-Equal -Actual $heldPauses.count -Expected 4 -Message 'A file that stays held is tried five times, pausing between attempts.'
     Assert-True -Condition ([IO.File]::Exists($heldFile)) -Message 'A file that cannot be claimed stays in place.'
+
+    # A file that another program briefly holds open without sharing is claimed and deleted once the holder lets go during
+    # the pause after the first attempt.
+    $brieflyFile = Join-Path $fileScratch 'briefly-held'
+    [IO.File]::WriteAllText($brieflyFile, 'residue', $script:Utf8)
+    $brieflyFileHolder = [IO.File]::Open($brieflyFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    $brieflyFilePauses = @{ count = 0 }
+    $brieflyFileError = $null
+    $originalPause = Set-ScratchClaimPause -Pause { param($Milliseconds) $brieflyFilePauses.count++; $brieflyFileHolder.Dispose() }.GetNewClosure()
+    try {
+        try { Invoke-StaleRootRemoval -Command 'Remove-StaleScratchFile' -Path $brieflyFile }
+        catch { $brieflyFileError = $_.Exception }
+    }
+    finally {
+        $null = Set-ScratchClaimPause -Pause $originalPause
+        $brieflyFileHolder.Dispose()
+    }
+    Assert-True -Condition ($null -eq $brieflyFileError) -Message "A briefly held file is claimed once its holder lets go ($brieflyFileError)."
+    Assert-Equal -Actual $brieflyFilePauses.count -Expected 1 -Message 'A briefly held file is claimed on the attempt after the pause.'
+    Assert-False -Condition (Test-Path -LiteralPath $brieflyFile) -Message 'A briefly held file is deleted after its claim.'
+    Assert-Equal -Actual @(Get-ClaimNames -Directory $fileScratch -ProcessIds @($PID)).Count -Expected 0 -Message 'A briefly held file leaves no claim behind.'
 
     # The claim is an atomic rename beside the file to a scratch-shaped name carrying this process id, done before the deletion.
     $named = Join-Path $fileScratch 'named'

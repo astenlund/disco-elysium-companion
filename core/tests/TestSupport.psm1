@@ -13,6 +13,14 @@ $script:ScratchResidueSampleLimit = 16
 $script:RemoveScratchTree = { param($Target) Remove-Item -LiteralPath $Target -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue }
 # The default removal of one stale scratch file; a file it leaves is judged by its caller.
 $script:RemoveScratchFile = { param($Target) [System.IO.File]::Delete($Target) }
+# A claim rename refused because another program holds a file open is tried this many times in all, pausing between attempts.
+$script:ScratchClaimAttempts = 5
+$script:ScratchClaimPauseMilliseconds = 100
+# Access denied, which a directory rename meets while any file beneath it is open, and a sharing violation, which a file
+# rename meets while a handle without delete sharing holds the file.
+$script:ScratchClaimHeldHResults = @(0x80070005, 0x80070020)
+# The pause between claim attempts; tests replace it to act between attempts.
+$script:PauseScratchClaim = { param($Milliseconds) [System.Threading.Thread]::Sleep($Milliseconds) }
 function Assert-ScratchBoundarySafe {
     if (-not (Test-Path -LiteralPath $script:ProjectRoot -PathType Container)) {
         throw [System.InvalidOperationException]::new('Project root is missing or is not a directory.')
@@ -535,9 +543,10 @@ function Test-ScratchCreatorExited {
 # others find the root gone and skip it, and a claim abandoned by a crash is reaped by a later
 # sweep once its process has exited. The winner removes the claimed tree alone and checks it
 # is gone after every attempt, a bounded number of times; a root that cannot be claimed, a
-# removal failure and a tree that outlasts the attempts all surface, the last two naming both
-# the claim and the original root, since a later sweep re-claims a leftover under a new name.
-# -Remove exists for tests.
+# removal failure and a tree that outlasts the attempts all surface, the first naming the root
+# and the last two naming both the claim and the original root, since a later sweep re-claims
+# a leftover under a new name. A claim that another program briefly blocks is retried (see
+# Move-ScratchClaim). -Remove exists for tests.
 function Remove-StaleScratchRoot {
     param(
         [Parameter(Mandatory)] [string] $Path,
@@ -546,10 +555,13 @@ function Remove-StaleScratchRoot {
 
     $claim = Get-ScratchSweepClaimPath -Path $Path
     try {
-        [System.IO.Directory]::Move($Path, $claim)
+        Move-ScratchClaim -Path $Path -Claim $claim
     }
     catch [System.IO.DirectoryNotFoundException], [System.IO.FileNotFoundException] {
         return
+    }
+    catch {
+        throw [System.IO.IOException]::new("Claiming stale scratch root $Path failed: $($_.Exception.Message)", $_.Exception)
     }
 
     try {
@@ -567,8 +579,9 @@ function Remove-StaleScratchRoot {
 
 # A stale scratch file is claimed like a root, so concurrent sweepers agree on one winner, and then deleted once,
 # since a file has no partial removal to retry. A file another sweeper already took is skipped; any other claim
-# failure, such as a handle holding the file open without sharing, surfaces naming the file, as for a root. A deletion
-# failure and a file that outlasts it surface, naming both the claim and the original file. -Remove exists for tests.
+# failure, such as a handle that holds the file open without sharing for longer than the claim retries, surfaces naming
+# the file, as for a root. A deletion failure and a file that outlasts it surface, naming both the claim and the original
+# file. -Remove exists for tests.
 function Remove-StaleScratchFile {
     param(
         [Parameter(Mandatory)] [string] $Path,
@@ -577,7 +590,7 @@ function Remove-StaleScratchFile {
 
     $claim = Get-ScratchSweepClaimPath -Path $Path
     try {
-        [System.IO.File]::Move($Path, $claim)
+        Move-ScratchClaim -Path $Path -Claim $claim -File
     }
     catch [System.IO.DirectoryNotFoundException], [System.IO.FileNotFoundException] {
         return
@@ -603,6 +616,43 @@ function Get-ScratchSweepClaimPath {
     param([Parameter(Mandatory)] [string] $Path)
 
     return Join-Path ([System.IO.Path]::GetDirectoryName($Path)) "scratch-sweep-claim-$PID-$([guid]::NewGuid().ToString('N'))"
+}
+
+# Renames a stale directory, or with -File a stale file, to its claim. Another program can briefly hold a file of a newly
+# written tree open, as a scanner or indexer does, and the rename then fails with one of the held results above; such a
+# failure is retried after a pause, at most a fixed number of attempts in all. Any other failure, and a held failure that
+# outlasts the attempts, is thrown as it came, so a missing entry still reads as taken by another sweeper and an entry
+# that stays held still fails the sweep.
+function Move-ScratchClaim {
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] [string] $Claim,
+        [Parameter()] [switch] $File
+    )
+
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            if ($File) {
+                [System.IO.File]::Move($Path, $Claim)
+            }
+            else {
+                [System.IO.Directory]::Move($Path, $Claim)
+            }
+
+            return
+        }
+        catch {
+            $cause = $_.Exception
+            while ($cause -is [System.Management.Automation.MethodInvocationException] -and $null -ne $cause.InnerException) {
+                $cause = $cause.InnerException
+            }
+            $held = ($cause -is [System.IO.IOException] -or $cause -is [System.UnauthorizedAccessException]) -and $cause.HResult -in $script:ScratchClaimHeldHResults
+            if (-not $held -or $attempt -ge $script:ScratchClaimAttempts) {
+                throw
+            }
+        }
+        & $script:PauseScratchClaim $script:ScratchClaimPauseMilliseconds
+    }
 }
 
 # Runs a removal against one scratch tree, at most a fixed number of times, and returns what
