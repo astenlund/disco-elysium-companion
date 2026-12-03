@@ -24,4 +24,4 @@ Two further cases came out of review. A sweeper that only tolerated the error co
 
 ## Status
 
-The user chose to track this item on 2026-10-12. The user selected it for delivery on 2026-11-11, and it was fixed and archived on 2026-11-12.
+The user chose to track this item on 2026-10-12. The user selected it for delivery on 2026-11-11, and it was fixed and archived on 2026-11-12. On 2026-12-03 the `Removal` group gained tests in which a held file handle refuses the claiming rename, as [Scratch claim access denied on fresh trees](scratch-claim-access-denied.md) records, so the Resolution section's statement that no test refuses the claiming rename describes the group before that date.
