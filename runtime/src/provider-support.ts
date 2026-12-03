@@ -34,8 +34,9 @@ export function providerCapabilities(config: RuntimeConfig): ProviderCapabilitie
 // The CLI keeps its temporary root, including the settings watcher's fswatch
 // probe, under CLAUDE_CODE_TMPDIR. The runtime sets that variable to this
 // folder inside the .claude directory under the inherited USERPROFILE, and the
-// CLI creates the folder itself. Whether that directory is the CLI's default
-// profile is the premise described at providerTemporaryRoot below.
+// CLI creates the folder itself. Whether that .claude directory is the CLI's
+// own configuration directory is the premise described at
+// providerTemporaryRoot below.
 export const providerTemporaryFolder = 'companion-provider-tmp';
 
 // Preserve opaque values after rejecting profile redirection, except that the
@@ -61,9 +62,11 @@ export function providerEnvironment(source: NodeJS.ProcessEnv): Record<string, s
 }
 
 // The temporary root follows the USERPROFILE that the child inherits, not this
-// process's home. It falls inside the child's default profile only if the
-// bundled CLI resolves its home folder from that variable, which is unverified
-// until a traced footprint run (see .nightshift/bugs/provider-fswatch-probe.md).
+// process's home. It falls inside the child's default profile if the bundled
+// CLI resolves its home folder from that variable. A traced footprint run on
+// 2026-12-03 saw the CLI use that profile, but there USERPROFILE named the
+// account's own profile, so the run did not show which source the CLI reads
+// (see .nightshift/reports/runtime-fswatch-redirect-trace-20261203.md).
 function providerTemporaryRoot(userProfile: string | undefined): string {
   if (userProfile === undefined || !isFullyQualified(userProfile)) {
     throw new ProviderUnavailableError('The provider requires a USERPROFILE with a drive letter or UNC share to place its temporary folder in the default profile.');
