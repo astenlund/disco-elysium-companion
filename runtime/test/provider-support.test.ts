@@ -3,7 +3,10 @@ import { describe, it } from 'node:test';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import type { RuntimeConfig } from '../src/config.ts';
-import { PromptQueue, ProviderSource, ProviderUnavailableError, providerCapabilities, providerEnvironment, supportsVerbatim } from '../src/provider-support.ts';
+import { PromptQueue, ProviderSource, ProviderUnavailableError, providerCapabilities, providerEnvironment, providerTemporaryFolder, supportsVerbatim } from '../src/provider-support.ts';
+
+const profile = { USERPROFILE: 'C:\\Users\\synthetic' };
+const profileTemporaryRoot = `C:\\Users\\synthetic\\.claude\\${providerTemporaryFolder}`;
 
 describe('provider setup and source observations', () => {
   it('requires the supported exact CLI version and a configured reversible override', () => {
@@ -17,18 +20,38 @@ describe('provider setup and source observations', () => {
   });
 
   it('deduplicates environment keys before applying isolation flags without reintroducing aliases', () => {
-    const environment = providerEnvironment({ Path: 'first', PATH: 'second', claude_code_disable_auto_memory: '0', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '0', ClaudeCode: 'outer', claude_code_entrypoint: 'outer', claude_code_resume_interrupted_turn: '1', CLAUDE_CODE_RESUME_REASON: 'outer', ordinary: 'preserved', missing: undefined });
+    const environment = providerEnvironment({ Path: 'first', PATH: 'second', claude_code_disable_auto_memory: '0', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '0', ClaudeCode: 'outer', claude_code_entrypoint: 'outer', claude_code_resume_interrupted_turn: '1', CLAUDE_CODE_RESUME_REASON: 'outer', claude_code_tmpdir: 'C:/outer-temp', ordinary: 'preserved', missing: undefined, ...profile });
     assert.equal(environment['Path'], 'first');
     assert.equal(environment['PATH'], undefined);
     assert.equal(environment['CLAUDE_CODE_DISABLE_AUTO_MEMORY'], '1');
     assert.equal(environment['claude_code_disable_auto_memory'], undefined);
     assert.equal(environment['CLAUDE_CODE_DISABLE_BUNDLED_SKILLS'], '1');
+    assert.equal(environment['CLAUDE_CODE_TMPDIR'], profileTemporaryRoot);
+    assert.equal(environment['claude_code_tmpdir'], undefined);
     assert.equal(environment['ClaudeCode'], undefined);
     assert.equal(environment['claude_code_entrypoint'], undefined);
     assert.equal(environment['claude_code_resume_interrupted_turn'], undefined);
     assert.equal(environment['CLAUDE_CODE_RESUME_REASON'], undefined);
     assert.equal(environment['ordinary'], 'preserved');
     assert.equal(environment['missing'], undefined);
+  });
+
+  it('places the CLI temporary root in the configuration directory of the inherited profile', () => {
+    const environment = providerEnvironment({ userprofile: 'D:\\Users\\first', USERPROFILE: 'E:\\Users\\second' });
+    assert.equal(environment['CLAUDE_CODE_TMPDIR'], `D:\\Users\\first\\.claude\\${providerTemporaryFolder}`);
+    assert.equal(environment['userprofile'], 'D:\\Users\\first');
+    assert.equal(environment['USERPROFILE'], undefined);
+  });
+
+  it('admits a profile on a UNC share', () => {
+    assert.equal(providerEnvironment({ USERPROFILE: '\\\\server\\share\\synthetic' })['CLAUDE_CODE_TMPDIR'], `\\\\server\\share\\synthetic\\.claude\\${providerTemporaryFolder}`);
+  });
+
+  it('refuses an absent, empty, relative or drive-dependent inherited profile before naming a temporary root', () => {
+    for (const source of [{}, { USERPROFILE: undefined }, { USERPROFILE: '' }, { USERPROFILE: 'Users\\synthetic' }, { USERPROFILE: 'C:Users\\synthetic' }, { USERPROFILE: '\\Users\\synthetic' }, { USERPROFILE: '/Users/synthetic' }]) {
+      assert.throws(() => providerEnvironment(source), error => error instanceof ProviderUnavailableError
+        && error.message === 'The provider requires a USERPROFILE with a drive letter or UNC share to place its temporary folder in the default profile.');
+    }
   });
 
   it('rejects profile redirection by key presence without exposing its value', () => {
@@ -42,19 +65,20 @@ describe('provider setup and source observations', () => {
   });
 
   it('admits absent and undefined redirection keys without forwarding undefined aliases', () => {
-    const expected = { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1' };
-    assert.deepEqual(providerEnvironment({}), expected);
-    assert.deepEqual(providerEnvironment({ CLAUDE_CONFIG_DIR: undefined, claude_config_dir: undefined }), expected);
+    const expected = { ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', CLAUDE_CODE_TMPDIR: profileTemporaryRoot };
+    assert.deepEqual(providerEnvironment({ ...profile }), expected);
+    assert.deepEqual(providerEnvironment({ CLAUDE_CONFIG_DIR: undefined, claude_config_dir: undefined, ...profile }), expected);
   });
 
   it('copies ordinary and supported credential values opaquely without changing the source', () => {
     const source = Object.freeze({ ordinary: '  unchanged  ', empty: '', ANTHROPIC_API_KEY: 'synthetic-api-value',
-      CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CONFIG_DIR: undefined });
+      CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CONFIG_DIR: undefined, ...profile });
     const result = providerEnvironment(source);
     assert.deepEqual(result, { ordinary: '  unchanged  ', empty: '', ANTHROPIC_API_KEY: 'synthetic-api-value',
-      CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1' });
+      CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '', ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
+      CLAUDE_CODE_TMPDIR: profileTemporaryRoot });
     assert.notEqual(result, source);
-    assert.equal(Object.keys(source).length, 6);
+    assert.equal(Object.keys(source).length, 7);
     assert.equal(Object.hasOwn(source, 'CLAUDE_CODE_DISABLE_AUTO_MEMORY'), false);
   });
 

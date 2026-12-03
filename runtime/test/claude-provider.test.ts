@@ -7,6 +7,7 @@ import type { Options, SDKControlInitializeResponse, SDKMessage, SDKUserMessage 
 import { PendingStateCheckError } from '../src/backend/api.ts';
 import { RuntimeCapacityError } from '../src/capacity.ts';
 import { ClaudeProvider, ProviderUnavailableError, type ClaudeProviderOptions, type ProviderChild } from '../src/claude-provider.ts';
+import { providerTemporaryFolder } from '../src/provider-support.ts';
 import type { RuntimeConfig } from '../src/config.ts';
 import { FileOperationGuard } from '../src/file-operation.ts';
 import type { OwnedExit } from '../src/process.ts';
@@ -115,7 +116,8 @@ class FakeQuery implements AsyncIterable<SDKMessage> {
 }
 
 const config: RuntimeConfig = { configVersion: 1, adapter: 'game', game: 'game', watcher: { enabled: false }, provider: { model: 'base', effort: 'medium', questionOverride: { model: 'override', effort: 'high' } } };
-function setup(queryFactory?: ClaudeProviderOptions['queryFactory'], environment: NodeJS.ProcessEnv = {}, initializeGate?: Promise<void>) {
+const profile = { USERPROFILE: 'C:\\Users\\synthetic' };
+function setup(queryFactory?: ClaudeProviderOptions['queryFactory'], environment: NodeJS.ProcessEnv = { ...profile }, initializeGate?: Promise<void>) {
   const child = new FakeChild();
   const calls = { query: 0, spawn: 0, quiescence: 0, boundary: 0 };
   let query!: FakeQuery;
@@ -163,7 +165,7 @@ describe('Claude provider state machine', () => {
 
   it('closes an owned child on cancellation during initialization and rejects late completion', async () => {
     const gate = deferred<void>();
-    const fixture = setup(undefined, {}, gate.promise);
+    const fixture = setup(undefined, { ...profile }, gate.promise);
     const controller = new AbortController();
     const pending = fixture.provider.start(null, controller.signal);
     while (fixture.calls.spawn === 0) { await new Promise(resolve => setImmediate(resolve)); }
@@ -215,7 +217,7 @@ describe('Claude provider state machine', () => {
   it('rechecks inherited profile presence for new and resumed starts before metadata or query work', async () => {
     for (const sessionId of [null, 'existing-session']) {
       for (const [key, value] of [['CLAUDE_CONFIG_DIR', 'C:/synthetic-private-profile'], ['claude_config_dir', '']] as const) {
-        const environment: NodeJS.ProcessEnv = {};
+        const environment: NodeJS.ProcessEnv = { ...profile };
         const fixture = setup(undefined, environment);
         environment[key] = value;
         await assert.rejects(fixture.provider.start(sessionId), error => error instanceof ProviderUnavailableError
@@ -226,7 +228,7 @@ describe('Claude provider state machine', () => {
   });
 
   it('rejects redirection introduced during startup preflight before constructing a query', async () => {
-    const environment: NodeJS.ProcessEnv = {};
+    const environment: NodeJS.ProcessEnv = { ...profile };
     const fixture = setup(undefined, environment);
     const quiescent = fixture.options.supervisor.verifyQuiescent;
     fixture.options.supervisor.verifyQuiescent = async role => { await quiescent(role); environment['ClAuDe_CoNfIg_DiR'] = ''; };
@@ -238,12 +240,12 @@ describe('Claude provider state machine', () => {
     for (const sessionId of [null, 'existing-session']) {
       const environment = Object.freeze({ CLAUDE_CONFIG_DIR: undefined, Path: 'synthetic-path', PATH: 'ignored-alias', ordinary: '',
         ANTHROPIC_API_KEY: 'synthetic-api-value', CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '',
-        ClaudeCode: 'outer', claude_code_entrypoint: 'outer', CLAUDE_CODE_RESUME_INTERRUPTED_TURN: '1', claude_code_resume_reason: 'outer' });
+        ClaudeCode: 'outer', claude_code_entrypoint: 'outer', CLAUDE_CODE_RESUME_INTERRUPTED_TURN: '1', claude_code_resume_reason: 'outer', ...profile });
       const fixture = setup(undefined, environment);
       const session = await fixture.provider.start(sessionId);
       try {
         const expected = { Path: 'synthetic-path', ordinary: '', ANTHROPIC_API_KEY: 'synthetic-api-value', CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '',
-          CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1' };
+          ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', CLAUDE_CODE_TMPDIR: `C:\\Users\\synthetic\\.claude\\${providerTemporaryFolder}` };
         assert.deepEqual(fixture.query.options.env, expected);
         assert.deepEqual(fixture.spawnedEnvironment, expected);
         assert.notEqual(fixture.query.options.env, environment);
@@ -254,8 +256,16 @@ describe('Claude provider state machine', () => {
     }
   });
 
+  it('refuses a start without an inherited profile before constructing a query or child', async () => {
+    const fixture = setup(undefined, {});
+    await assert.rejects(fixture.provider.start(null), error => error instanceof ProviderUnavailableError
+      && error.message === 'The provider requires a USERPROFILE with a drive letter or UNC share to place its temporary folder in the default profile.');
+    assert.equal(fixture.calls.query, 0);
+    assert.equal(fixture.calls.spawn, 0);
+  });
+
   it('refuses a later redirected resume without starting another query or child', async () => {
-    const environment: NodeJS.ProcessEnv = {};
+    const environment: NodeJS.ProcessEnv = { ...profile };
     const fixture = setup(undefined, environment);
     const session = await fixture.provider.start(null);
     await session.close();

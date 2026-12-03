@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RuntimeConfig } from './config.ts';
 import type { ProviderCapabilities } from './provider.ts';
@@ -29,8 +31,17 @@ export function providerCapabilities(config: RuntimeConfig): ProviderCapabilitie
   return Object.freeze({ streamingText: true, dialogs: true, resume: true, interrupt: true, questionOverride: config.provider.questionOverride !== null && config.provider.model !== null && config.provider.effort !== null, compactionBoundaries: true });
 }
 
-// Preserve opaque values after rejecting profile redirection and removing only
-// the host-session markers below. Credentials remain provider-resolved.
+// The CLI keeps its temporary root, including the settings watcher's fswatch
+// probe, under CLAUDE_CODE_TMPDIR. The runtime sets that variable to this
+// folder inside the .claude directory under the inherited USERPROFILE, and the
+// CLI creates the folder itself. Whether that directory is the CLI's default
+// profile is the premise described at providerTemporaryRoot below.
+export const providerTemporaryFolder = 'companion-provider-tmp';
+
+// Preserve opaque values after rejecting profile redirection, except that the
+// host-session markers below are removed and the isolation flags and
+// CLAUDE_CODE_TMPDIR replace any inherited value. Credentials remain
+// provider-resolved.
 export function providerEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
   assertDefaultProviderProfile(source);
   const folded = new Map<string, { key: string; value: string }>();
@@ -45,7 +56,29 @@ export function providerEnvironment(source: NodeJS.ProcessEnv): Record<string, s
   folded.delete('CLAUDE_CODE_RESUME_INTERRUPTED_TURN');
   folded.delete('CLAUDE_CODE_RESUME_REASON');
   for (const key of ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS']) { folded.set(key, { key, value: '1' }); }
+  folded.set('CLAUDE_CODE_TMPDIR', { key: 'CLAUDE_CODE_TMPDIR', value: providerTemporaryRoot(folded.get('USERPROFILE')?.value) });
   return Object.fromEntries([...folded.values()].map(({ key, value }) => [key, value]));
+}
+
+// The temporary root follows the USERPROFILE that the child inherits, not this
+// process's home. It falls inside the child's default profile only if the
+// bundled CLI resolves its home folder from that variable, which is unverified
+// until a traced footprint run (see .nightshift/bugs/provider-fswatch-probe.md).
+function providerTemporaryRoot(userProfile: string | undefined): string {
+  if (userProfile === undefined || !isFullyQualified(userProfile)) {
+    throw new ProviderUnavailableError('The provider requires a USERPROFILE with a drive letter or UNC share to place its temporary folder in the default profile.');
+  }
+
+  return path.win32.join(userProfile, '.claude', providerTemporaryFolder);
+}
+
+// path.win32.isAbsolute also accepts a rooted path without a drive, such as
+// \Users\name, which Windows resolves against the current drive. Only a drive
+// root or a UNC share names one location regardless of the working directory.
+function isFullyQualified(candidate: string): boolean {
+  const root = path.win32.parse(candidate).root;
+
+  return /^[A-Za-z]:[\\/]$/.test(root) || /^[\\/]{2}[^\\/]/.test(root);
 }
 
 // Only current SDK observations supply this label. Init metadata outranks its
