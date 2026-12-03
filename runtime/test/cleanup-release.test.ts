@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import type { RuntimeBackend } from '../src/backend/api.ts';
+import type { ChatRuntime } from '../src/runtime.ts';
+import { childEnd, stopChild } from './support/child-end.ts';
 import { releaseAfter, releaseAll } from './support/release.ts';
-import { releaseExhaustedChat, type SyntheticChat } from './support/synthetic-chat.ts';
+import { releaseExhaustedChat, releaseUnexpectedStarts, settleRefusedStart, type SyntheticChat, type UnexpectedStart } from './support/synthetic-chat.ts';
 
 describe('test teardown release helpers', () => {
   it('runs every release step after one rejects and then rethrows that failure', async () => {
@@ -61,9 +67,9 @@ describe('test teardown release helpers', () => {
     assert.deepEqual(ran, ['helper', 'guard', 'fixture']);
   });
 
-  it('closes the native helper before releasing the guard and still closes the fixture when broker cleanup fails', async () => {
+  it('closes the native helper before releasing the guards and still closes the fixture when broker cleanup fails', async () => {
     // Arrange: broker cleanup rejects while the helper still runs, and the helper close itself also fails. The close settles
-    // only after a later macrotask and records then, so a close that is started but not awaited would record after the guard.
+    // only after a later macrotask and records then, so a close that is started but not awaited would record after the guards.
     const calls: string[] = [];
     const brokerFailure = new Error('a broker did not exit');
     const helperClose = async (): Promise<never> => {
@@ -77,6 +83,7 @@ describe('test teardown release helpers', () => {
         supervisor: { nativeHelper: { close: helperClose } },
         kernel: { guard: { release: async () => { calls.push('guard'); } } },
       },
+      fileTools: { release: async () => { calls.push('file-tools'); } },
     } as unknown as SyntheticChat;
     const fixture = { close: async () => { calls.push('fixture'); } };
 
@@ -84,7 +91,54 @@ describe('test teardown release helpers', () => {
     const outcome = await releaseExhaustedChat(chat, fixture).then(() => null, (error: unknown) => error);
 
     // Assert
-    assert.deepEqual(calls, ['brokers', 'helper', 'guard', 'fixture']);
+    assert.deepEqual(calls, ['brokers', 'helper', 'file-tools', 'guard', 'fixture']);
     assert.equal(outcome, brokerFailure);
+  });
+
+  it('records only a start that succeeded where a refusal was expected', async () => {
+    // Arrange
+    const opened: UnexpectedStart[] = [];
+    const backend = { supervisor: {} } as unknown as RuntimeBackend;
+    const refusal = new Error('refused');
+
+    // Act
+    const refused = await settleRefusedStart(Promise.reject(refusal), opened);
+    const succeeded = await settleRefusedStart(Promise.resolve(backend), opened);
+
+    // Assert
+    assert.deepEqual(refused, { status: 'rejected', reason: refusal });
+    assert.deepEqual(succeeded, { status: 'fulfilled', value: backend });
+    assert.deepEqual(opened, [backend]);
+  });
+
+  it('shuts a ready chat down and releases a backend guard only after its helper closes, and leaves other results alone', async () => {
+    // Arrange: every release records when it settles, after a macrotask, so a step that is started but not awaited records late.
+    const calls: string[] = [];
+    const settle = async (name: string): Promise<void> => { await new Promise<void>(resolve => { setImmediate(resolve); }); calls.push(name); };
+    const backend = {
+      supervisor: { nativeHelper: { close: () => settle('helper') } },
+      kernel: { guard: { release: () => settle('guard') } },
+    } as unknown as RuntimeBackend;
+    const ready = { result: 'ready', host: { shutdown: () => settle('host') } } as unknown as ChatRuntime;
+    const notOwner: ChatRuntime = { result: 'notOwner' };
+
+    // Act
+    await releaseUnexpectedStarts([backend, notOwner, ready]);
+
+    // Assert
+    assert.deepEqual(calls, ['helper', 'guard', 'host']);
+  });
+
+  it('settles a child that fails to launch as a launch failure that its cleanup can still stop', async () => {
+    // Arrange: an executable that does not exist, so Node reports the failed launch through the child's error event.
+    const child = spawn(path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-such-executable.exe'), [], { windowsHide: true, stdio: 'ignore' });
+
+    // Act
+    const ended = childEnd(child);
+    const end = await ended;
+    await stopChild(child, ended);
+
+    // Assert
+    assert.ok('launchFailure' in end && (end.launchFailure as NodeJS.ErrnoException).code === 'ENOENT', JSON.stringify(end));
   });
 });

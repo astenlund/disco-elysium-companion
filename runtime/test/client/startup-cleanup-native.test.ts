@@ -7,27 +7,31 @@ import { ProviderUnavailableError } from '../../src/provider-support.ts';
 import { createChatRuntime } from '../../src/runtime.ts';
 import { companionFixture } from '../support/companion.ts';
 import { testHelperImage } from '../support/native-helper.ts';
+import { releaseAll } from '../support/release.ts';
+import { releaseUnexpectedStarts, settleRefusedStart, type UnexpectedStart } from '../support/synthetic-chat.ts';
 
 describe('failed chat start cleanup on the native helper', () => {
   it('surfaces a provider refusal after file tools exist and releases the file-tool namespace', { timeout: 300000 }, async () => {
     // Arrange: a runtime-owned root and an inherited profile redirection the real provider refuses after file tools exist.
     const fixture = await companionFixture('runtime-owned');
     const previous = process.env['CLAUDE_CONFIG_DIR'];
+    const unexpected: UnexpectedStart[] = [];
     try {
       const image = await testHelperImage();
       process.env['CLAUDE_CONFIG_DIR'] = fixture.root;
 
       // Act
-      const start = createChatRuntime(fixture.root, undefined, {}, image);
+      const start = await settleRefusedStart(createChatRuntime(fixture.root, undefined, {}, image), unexpected);
 
       // Assert: the original refusal surfaces, not a cleanup failure through the closed helper, and the namespace is free.
-      await assert.rejects(start, error => error instanceof ProviderUnavailableError);
+      assert.equal(start.status, 'rejected');
+      assert.ok((start as PromiseRejectedResult).reason instanceof ProviderUnavailableError, String((start as PromiseRejectedResult).reason));
       const namespace = await takeInstanceGuard(realpathSync.native(fixture.root), () => {}, 'file-tools');
       assert.equal(namespace.held, true);
       await namespace.release();
     } finally {
       if (previous === undefined) { delete process.env['CLAUDE_CONFIG_DIR']; } else { process.env['CLAUDE_CONFIG_DIR'] = previous; }
-      await fixture.close();
+      await releaseAll(() => releaseUnexpectedStarts(unexpected), () => fixture.close());
     }
   });
 });

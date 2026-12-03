@@ -13,10 +13,12 @@ import { formatCliError, runChatClient } from '../../src/cli.ts';
 import { NativeHelperUnavailableError } from '../../src/native-helper-error.ts';
 import { SupervisorError } from '../../src/process.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
+import { childEnd, stopChild } from '../support/child-end.ts';
 import { companionFixture } from '../support/companion.ts';
 import { helperProxies, testHelperImage } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
-import { exhaustHelper, openSyntheticChat, releaseExhaustedChat, type SyntheticChat } from '../support/synthetic-chat.ts';
+import { exhaustHelper, openSyntheticChat, releaseExhaustedChat, releaseUnexpectedStarts, settleRefusedStart, type SyntheticChat,
+  type UnexpectedStart } from '../support/synthetic-chat.ts';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const attachAndWait = fileURLToPath(new URL('../support/attach-and-wait.ts', import.meta.url));
@@ -27,6 +29,14 @@ const childOptions = { command: process.execPath, args: [childScript, 'arguments
 async function attach(chat: SyntheticChat, sink: (event: HostEvent) => void = () => {}): Promise<void> {
   const attached = await chat.host.attachVerified(sink);
   assert.equal(attached.result, 'attached');
+}
+
+/** A deadline that every wait on a chat process races, so a stalled process still lets the test reach its cleanup. */
+function processDeadline(ms: number): { readonly expired: Promise<'timeout'>; clear(): void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), ms); });
+
+  return { expired, clear: () => { clearTimeout(timer); } };
 }
 
 describe('chat lifecycle on the native helper', () => {
@@ -133,12 +143,11 @@ describe('chat lifecycle on the native helper', () => {
     // Arrange: a chat process that exhausts its helper, lets shutdown fail, reports its provider children and then returns as the CLI does.
     const fixture = await companionFixture('runtime-owned');
     const child = spawn(process.execPath, [exhaustAndExit, fixture.root], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
-    const exited = new Promise<number | null>(resolve => { child.once('exit', code => resolve(code)); });
+    const ended = childEnd(child);
     // One deadline bounds every wait on the chat process, so a stalled start or shutdown still reaches the cleanup below.
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    const expired = new Promise<'timeout'>(resolve => { deadline = setTimeout(() => resolve('timeout'), 300_000); });
+    const deadline = processDeadline(300_000);
     try {
-      const first = await Promise.race([createInterface({ input: child.stdout })[Symbol.asyncIterator]().next(), expired]);
+      const first = await Promise.race([createInterface({ input: child.stdout })[Symbol.asyncIterator]().next(), deadline.expired]);
       assert.ok(first !== 'timeout', 'the chat process sent no report within the deadline');
       assert.equal(first.done, false, 'the chat process ended before reporting');
       type Child = { pid: number; brokerClosed: boolean; running: boolean };
@@ -146,7 +155,7 @@ describe('chat lifecycle on the native helper', () => {
         shutdown: string; code: unknown; providers: Child[] };
 
       // Act: wait for the chat process to end on its own.
-      const code = await Promise.race([exited, expired]);
+      const code = await Promise.race([ended.then(end => 'code' in end ? end.code : end.launchFailure), deadline.expired]);
 
       // Assert: a provider was live when shutdown began, the shutdown failed with the helper refusal only after it had closed
       // each live provider's broker and its child had exited, and the chat process then ended with the failed shutdown's exit code.
@@ -157,9 +166,8 @@ describe('chat lifecycle on the native helper', () => {
       assert.ok(live.every(child => report.providers.some(after => after.pid === child.pid && after.brokerClosed && !after.running)), JSON.stringify(report.providers));
       assert.equal(code, 1, 'the chat process did not end on its own after its failed shutdown');
     } finally {
-      clearTimeout(deadline);
-      if (child.exitCode === null) { child.kill(); await exited; }
-      await fixture.close();
+      deadline.clear();
+      await releaseAll(() => stopChild(child, ended), () => fixture.close());
     }
   });
 
@@ -167,13 +175,14 @@ describe('chat lifecycle on the native helper', () => {
     // Arrange: both the first service and its replacement die on bindScope, so binding exhausts the helper.
     const fixture = await companionFixture('runtime-owned');
     const scratch = path.join(repository, '.tmp', `chat-lifecycle-${randomUUID()}`);
+    const unexpected: UnexpectedStart[] = [];
     try {
       await fs.mkdir(scratch, { recursive: true });
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { bindScope: [{ die: 'beforeForward' }] } }, { rules: { bindScope: [{ die: 'beforeForward' }] } }]);
 
       // Act
-      const opened = await Promise.allSettled([openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher })]);
-      const again = await Promise.allSettled([openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage() })]);
+      const opened = [await settleRefusedStart(openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected)];
+      const again = [await settleRefusedStart(openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage() }), unexpected)];
 
       // Assert: the start reports the helper refusal with its restart remedy, and the failed cleanup kept the guard held.
       assert.equal(opened[0]!.status, 'rejected');
@@ -183,7 +192,7 @@ describe('chat lifecycle on the native helper', () => {
       assert.equal(again[0]!.status, 'rejected');
       assert.equal(((again[0] as PromiseRejectedResult).reason as { code?: unknown }).code, 'runtimeAlreadyRunning');
     } finally {
-      await releaseAll(() => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
+      await releaseAll(() => releaseUnexpectedStarts(unexpected), () => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
     }
   });
 
@@ -191,12 +200,13 @@ describe('chat lifecycle on the native helper', () => {
     // Arrange: only the first service dies on the principal request, so its replacement serves and the helper is not exhausted.
     const fixture = await companionFixture('runtime-owned');
     const scratch = path.join(repository, '.tmp', `chat-lifecycle-${randomUUID()}`);
+    const unexpected: UnexpectedStart[] = [];
     try {
       await fs.mkdir(scratch, { recursive: true });
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { principal: [{ die: 'beforeForward' }] } }, {}]);
 
       // Act
-      const opened = await Promise.allSettled([openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher })]);
+      const opened = [await settleRefusedStart(openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected)];
 
       // Assert: the start keeps its fatal code, and the cause chain reaches the helper's own fault.
       assert.equal(opened[0]!.status, 'rejected');
@@ -207,7 +217,7 @@ describe('chat lifecycle on the native helper', () => {
       assert.ok(principal instanceof Error && principal.message === 'identityUnavailable', String(principal));
       assert.ok(principal.cause instanceof Error, 'the helper fault survives as the principal failure cause');
     } finally {
-      await releaseAll(() => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
+      await releaseAll(() => releaseUnexpectedStarts(unexpected), () => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
     }
   });
 
@@ -215,10 +225,12 @@ describe('chat lifecycle on the native helper', () => {
     // Arrange: the first start's service dies on its first publication, after binding.
     const fixture = await companionFixture('runtime-owned');
     const scratch = path.join(repository, '.tmp', `chat-lifecycle-${randomUUID()}`);
+    const unexpected: UnexpectedStart[] = [];
     try {
       await fs.mkdir(scratch, { recursive: true });
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { publish: [{ die: 'beforeForward' }] } }, {}]);
-      await assert.rejects(openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }));
+      const failed = await settleRefusedStart(openBackend({ companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected);
+      assert.equal(failed.status, 'rejected');
       assert.ok((await proxies.records()).some(record => record.op === 'bindScope'));
 
       // Act
@@ -228,22 +240,22 @@ describe('chat lifecycle on the native helper', () => {
       try { await attach(chat); }
       finally { await chat.host.shutdown(); }
     } finally {
-      await releaseAll(() => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
+      await releaseAll(() => releaseUnexpectedStarts(unexpected), () => fixture.close(), () => fs.rm(scratch, { recursive: true, force: true }));
     }
   });
 
   it('restarts at once after a killed runtime whose service may still be ending, and reaches attachment', { timeout: 600000 }, async () => {
     // Arrange: a chat process killed as soon as it attached, leaving its marker unclean and its service ending.
     const fixture = await companionFixture('runtime-owned');
+    const child = spawn(process.execPath, [attachAndWait, fixture.root], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = childEnd(child);
+    const deadline = processDeadline(300_000);
     try {
-      const child = spawn(process.execPath, [attachAndWait, fixture.root], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      const exited = new Promise<void>(resolve => { child.once('exit', () => resolve()); });
-      let attached = false;
-      for await (const line of createInterface({ input: child.stdout })) {
-        if (line.trim() === 'attached') { attached = true; child.kill(); break; }
-      }
-      await exited;
-      assert.equal(attached, true);
+      const first = await Promise.race([createInterface({ input: child.stdout })[Symbol.asyncIterator]().next(), deadline.expired]);
+      assert.ok(first !== 'timeout', 'the chat process sent no attachment result within the deadline');
+      assert.equal(first.done, false, 'the chat process ended before reporting its attachment result');
+      assert.equal((first.value as string).trim(), 'attached');
+      await stopChild(child, ended);
 
       // Act
       const chat = await openSyntheticChat(fixture.root, await testHelperImage());
@@ -253,6 +265,9 @@ describe('chat lifecycle on the native helper', () => {
       finally { await chat.host.shutdown(); }
       const marker = JSON.parse(await fs.readFile(path.join(chat.backend.scope.dataRoot, 'runtime.json'), 'utf8')) as { cleanShutdown: boolean };
       assert.equal(marker.cleanShutdown, true);
-    } finally { await fixture.close(); }
+    } finally {
+      deadline.clear();
+      await releaseAll(() => stopChild(child, ended), () => fixture.close());
+    }
   });
 });
