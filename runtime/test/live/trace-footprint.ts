@@ -289,7 +289,8 @@ export class FootprintAnalyzer {
     if (name === 'FileIoCreate') {
       // A new request on an IRP means a create still pending there lost its completion: it stays a possible change, unresolved.
       if (irp !== undefined) { this.retireCreate(irp); }
-      // Another process now owns this object address, so a later System event on it is no longer the tree's flush.
+      // A create from a process outside the traced tree, or without a process id, reuses the address: forget the remembered object
+      // so that later System events on it are no longer attributed to the lazy writer.
       if (treeRole === null || pid === null) { if (fileObject !== undefined) { this.fileObjects.delete(fileObject); } return; }
       this.counters.treeFileEvents! += 1;
       if (fileObject !== undefined) { this.fileObjects.set(fileObject, named); }
@@ -310,8 +311,8 @@ export class FootprintAnalyzer {
       return;
     }
     // Kernel file-object addresses are reused, so a System (pid 4) event is attributed as the lazy writer only through a file object
-    // the analyzer remembers from a tree process's create or open, until a close or another process's create on that address, and only when the event names the
-    // remembered path (or none). That establishes a remembered object and path, not that a tree process still held it open or that
+    // the analyzer remembers from the latest create or open of that address by a tree process, until a close, or a create there from a process outside the
+    // tree or without a process id, forgets it, and only when the event names the remembered path (or none). That establishes a remembered object and path, not that a tree process still held it open or that
     // the provider originated the write.
     const remembered = fileObject === undefined ? undefined : this.fileObjects.get(fileObject);
     const lazy = pid === 4 && remembered !== undefined && (named === '' || normalize(named) === normalize(remembered));
