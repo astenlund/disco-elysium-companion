@@ -86,7 +86,7 @@ Core and adapter tests are grouped PowerShell scripts:
 pwsh -NoProfile -File core/tests/Invoke-StateExtractionTests.ps1 -Group All
 ```
 
-Pass a single group name such as `Diff`, `Adapter` or `TurnContext` to run one slice. The dump tool has ordinary Go tests (`go test ./...` in its directory). The runtime has a type check and a Node test suite:
+Pass a single group name such as `Diff`, `Adapter` or `TurnContext` to run one slice. By default the runner runs each file whole, one after another. Add `-MaxParallel 8`, for example, to run up to 8 test processes at once. The runner then runs each section of the test files whose `-Only` sections divide their work cleanly as a separate process, and it labels each process's output with its exit code and run time. Each other file runs whole, and the scratch cleanup tests run with nothing else running. On 2026-12-04 the `StateEvent` group took between about 6.5 and 11.5 minutes at `-MaxParallel 8`, against between about 18.5 and 30 minutes serially. The slower runs of both kinds came later on the same day, and the group passed in each of its parallel runs. Parallel mode is not the default, because some other test files assert timings that the extra load can break: parallel runs of `-Group All` failed in `Test-ValidatedTurnContext.ps1` and in the `FileWriteStableUnstable` section of `Test-Acquisition.ps1`. The dump tool has ordinary Go tests (`go test ./...` in its directory). The runtime has a type check and a Node test suite:
 
 ```
 npm --prefix runtime run typecheck

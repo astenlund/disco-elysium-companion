@@ -826,6 +826,19 @@ function New-ScratchCompanionRoot {
     return $scratchRoot
 }
 
+# Copies the test runner into <Root>/core/tests and returns the copy's path. The copy derives its
+# companion root two levels above itself, so it runs the test files a fixture places under <Root>.
+function New-TestRunnerCopy {
+    param([Parameter(Mandatory)] [string] $Root)
+
+    $tests = Join-Path $Root 'core/tests'
+    [void] [System.IO.Directory]::CreateDirectory($tests)
+    $runner = Join-Path $tests 'Invoke-StateExtractionTests.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Invoke-StateExtractionTests.ps1') -Destination $runner
+
+    return $runner
+}
+
 # The configuration reason Get-AdapterConfig fails with at $Root, or $null when it resolves. Callers must
 # have DigestDiff imported, because Get-AdapterConfig and its reason mapping are its exports.
 function Get-AdapterConfigReason {
@@ -1084,4 +1097,4 @@ function New-StagedRuntimeContextRoot {
     return [pscustomobject]@{ Root = $root; ScopeSha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($scopeBytes)); SafetySha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($safetyBytes)) }
 }
 
-Export-ModuleMember -Function Assert-True, Assert-False, Assert-Equal, Assert-OrdinalEqual, Assert-ThrowsType, Invoke-BoundedPwsh, Invoke-BoundedPwshBytes, Start-BoundedPwsh, Complete-BoundedPwsh, Stop-BoundedPwsh, Wait-TestSentinel, Copy-CompanionCoreTree, Add-StagedCoreOverride, Add-StagedCoreFault, Install-StubAdapterRelease, New-StubAdapterCommandConfig, New-StagedStubAcquisitionRoot, New-StagedStateEventRoot, New-StagedRuntimeContextRoot, New-StagedRuntimeCoordinatorRoot, New-ScratchCompanionRoot, Remove-ScratchCompanionRoot, Remove-OwnedScratchRoots, Complete-ScratchHarness, Exit-HarnessFailure, Get-ExactLengthPath, Get-AdapterConfigReason, Get-TreeFingerprint, Assert-TreeFingerprintEqual, Invoke-InCompanionModule, New-AdapterFixtureTree, New-ConsumePrivateSuccess, New-RuntimePayloadSample, New-RuntimeAcceptedPayloadSample
+Export-ModuleMember -Function Assert-True, Assert-False, Assert-Equal, Assert-OrdinalEqual, Assert-ThrowsType, Invoke-BoundedPwsh, Invoke-BoundedPwshBytes, Start-BoundedPwsh, Complete-BoundedPwsh, Stop-BoundedPwsh, Wait-TestSentinel, Copy-CompanionCoreTree, Add-StagedCoreOverride, Add-StagedCoreFault, Install-StubAdapterRelease, New-StubAdapterCommandConfig, New-StagedStubAcquisitionRoot, New-StagedStateEventRoot, New-StagedRuntimeContextRoot, New-StagedRuntimeCoordinatorRoot, New-ScratchCompanionRoot, Remove-ScratchCompanionRoot, Remove-OwnedScratchRoots, Complete-ScratchHarness, Exit-HarnessFailure, Get-ExactLengthPath, Get-AdapterConfigReason, Get-TreeFingerprint, Assert-TreeFingerprintEqual, Invoke-InCompanionModule, New-AdapterFixtureTree, New-ConsumePrivateSuccess, New-RuntimePayloadSample, New-RuntimeAcceptedPayloadSample, New-TestRunnerCopy

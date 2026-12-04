@@ -173,11 +173,9 @@ function New-TestSupportProject {
 function New-DispatcherFixture {
     param([Parameter(Mandatory)] [string] $Root)
 
-    $testsRoot = Join-Path $Root 'core/tests'
-    $adapterRoot = Join-Path $Root 'adapters/disco_elysium'
-    [void] [System.IO.Directory]::CreateDirectory($testsRoot)
-    [void] [System.IO.Directory]::CreateDirectory($adapterRoot)
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Invoke-StateExtractionTests.ps1') -Destination (Join-Path $testsRoot 'Invoke-StateExtractionTests.ps1')
+    $dispatcherPath = New-TestRunnerCopy -Root $Root
+    $testsRoot = Split-Path $dispatcherPath -Parent
+    [void] [System.IO.Directory]::CreateDirectory((Join-Path $Root 'adapters/disco_elysium'))
     $mandatoryPaths = @(
         (Join-Path $testsRoot 'Test-EntryFence.ps1')
     )
@@ -186,7 +184,7 @@ function New-DispatcherFixture {
     }
 
     return [pscustomobject]@{
-        DispatcherPath = Join-Path $testsRoot 'Invoke-StateExtractionTests.ps1'
+        DispatcherPath = $dispatcherPath
         MandatoryPaths = $mandatoryPaths
     }
 }
