@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter()]
-    [ValidateSet('All', 'Removal', 'FileSweep', 'HarnessCleanup', 'ConcurrentSweep', 'StaggeredSweep', IgnoreCase = $false)]
+    [ValidateSet('All', 'Removal', 'FileSweep', 'RetainedSweep', 'HarnessCleanup', 'ConcurrentSweep', 'StaggeredSweep', IgnoreCase = $false)]
     [string] $Only = 'All',
 
     # The concurrent races are timing-dependent, so the stress rounds trade run time for the
@@ -415,6 +415,32 @@ if (Test-Selected 'FileSweep') {
     Assert-True -Condition ($survivingFileError -is [IO.IOException] -and $survivingFileError.Message.Contains($survivingFileSeen.target, [StringComparison]::Ordinal) -and $survivingFileError.Message.Contains($survivingFile, [StringComparison]::Ordinal)) -Message "A surviving claimed file is reported, naming the claim and the original file ($survivingFileError)."
     Assert-True -Condition ([IO.File]::Exists($survivingFileSeen.target)) -Message 'A surviving claimed file is left for inspection.'
     [IO.File]::Delete($survivingFileSeen.target)
+}
+
+if (Test-Selected 'RetainedSweep') {
+    # A test that could not prove a root's writers stopped retains the root by writing the marker into it
+    # (runtime/test/support/companion.ts writes the same literal name). The sweep keeps such a root even though its
+    # creator has exited, and still reaps an unmarked root of the same exited creator. As in FileSweep, the real sweep runs
+    # against a private boundary inside this harness's own scratch.
+    $retainedScratch = New-ScratchCompanionRoot -Prefix 'scratch-retained-sweep'
+    $deadProcess = Start-ExitedProcess
+    $deadId = $deadProcess.Id
+    $boundary = Join-Path $retainedScratch 'sweep-boundary'
+    [void] [IO.Directory]::CreateDirectory($boundary)
+    $retainedRoot = Join-Path $boundary "runtime-fixture-$deadId-$([guid]::NewGuid().ToString('N'))"
+    $unmarkedRoot = Join-Path $boundary "runtime-fixture-$deadId-$([guid]::NewGuid().ToString('N'))"
+    foreach ($root in @($retainedRoot, $unmarkedRoot)) { New-ScratchTree -Root $root -Directories 1 -FilesPerDirectory 2 }
+    [IO.File]::WriteAllText((Join-Path $retainedRoot '.retained-unverified-quiescence'), 'retained', $script:Utf8)
+    $projectTmpRoot = & $script:TestSupport { $script:ProjectTmpRoot }
+    try {
+        & $script:TestSupport { param($Boundary) $script:ProjectTmpRoot = $Boundary; $script:StaleScratchSwept = $false; Clear-StaleScratchRoots } $boundary
+    }
+    finally {
+        & $script:TestSupport { param($Root) $script:ProjectTmpRoot = $Root } $projectTmpRoot
+    }
+    Assert-True -Condition ([IO.File]::Exists((Join-Path $retainedRoot 'd0/a/b/c/f1.txt'))) -Message 'A retained root whose creator exited is kept whole.'
+    Assert-False -Condition ([IO.Directory]::Exists($unmarkedRoot)) -Message 'An unmarked root of the same exited creator is reaped.'
+    Assert-Equal -Actual @(Get-ClaimNames -Directory $boundary -ProcessIds @($PID)).Count -Expected 0 -Message 'The sweep leaves no claim of its own behind.'
 }
 
 if (Test-Selected 'HarnessCleanup') {

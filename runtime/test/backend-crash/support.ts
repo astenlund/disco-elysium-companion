@@ -170,11 +170,12 @@ export class CrashFixture {
   }
 
   async close(): Promise<void> {
-    // The helper stops even when the child's quiescence is unproven, but the fixture root is removed only once it is proven.
+    // The helper stops even when the child's quiescence is unproven, but the fixture root is removed only once it is proven;
+    // otherwise the fixture host ends and the root is retained for inspection.
     await releaseAll(
       async () => { if (!this.childQuiescent) { await this.supervisor.verifyQuiescent('core'); this.childQuiescent = true; } },
       () => this.native.close(),
-      async () => { if (this.childQuiescent) { await this.fixture.close(); } });
+      () => (this.childQuiescent ? this.fixture.close() : this.fixture.retain()));
     assert.deepEqual(await sourceManifest(), this.manifest, 'Source changed during crash integration verification.');
   }
 }

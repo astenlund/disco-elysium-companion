@@ -37,7 +37,12 @@ catch {
 }
 [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ root = $root }) -Compress))
 [Console]::Out.Flush()
-$null = [Console]::In.ReadLine()
+$command = [Console]::In.ReadLine()
+# A 'retain' line ends the host with exit 4 and leaves the root standing, because the caller could not prove that the
+# root's writers stopped and has marked the root so the stale sweep keeps it. Any other line, and end of input, remove it.
+if ($command -ceq 'retain') {
+    exit 4
+}
 # Exit 0 means the root is gone. A root that survives removal exits 3 with its path-free
 # residue as the last stderr line, so the caller can tell residue apart from a host failure.
 try {

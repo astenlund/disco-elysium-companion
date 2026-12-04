@@ -4,7 +4,23 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-export interface CompanionFixture { readonly root: string; close(): Promise<void> }
+/**
+ * A companion root owned by a PowerShell host. `close` removes the root. `retain` is for a teardown that cannot prove the
+ * root's writers stopped: it ends the host but keeps the root for inspection. The first of the two to run decides the
+ * fixture's fate, and a later call of either shares its completion.
+ */
+export interface CompanionFixture { readonly root: string; close(): Promise<void>; retain(): Promise<void> }
+
+/** The file that keeps a retained root out of the stale sweep's reach; `Clear-StaleScratchRoots` checks the same name. */
+export const retainedRootMarker = '.retained-unverified-quiescence';
+
+/** The root was kept because its writers were not proven stopped; it stays under `.tmp` until removed by hand. */
+export class FixtureRetainedError extends Error {
+  constructor(root: string) {
+    super(`Fixture root .tmp/${path.basename(root)} was retained because its writers were not proven stopped; inspect it and remove it by hand.`);
+    this.name = 'FixtureRetainedError';
+  }
+}
 
 /**
  * What still stands at a fixture root after removal: a directory, with its entry count (null when unlistable) and a
@@ -39,6 +55,7 @@ export function fixtureCloseFailure(error: unknown): Record<string, unknown> {
 }
 
 const residueExitCode = 3;
+const retainedExitCode = 4;
 const residueSampleLimit = 16;
 
 function reportedResidue(stderr: string): FixtureResidue {
@@ -76,7 +93,8 @@ export async function assertRootRemoved(root: string, hostExitCode: number | nul
   throw new FixtureResidueError({ kind: 'directory', remaining: names.length, sample: names.slice(0, residueSampleLimit) }, hostExitCode);
 }
 
-// The shared PowerShell fixture owns its root until stdin closes, then removes it; close() resolves only once the root is gone.
+// The shared PowerShell fixture owns its root until stdin closes, then removes it; close() resolves only once the root is
+// gone. A 'retain' line ends the host without the removal.
 export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 'context' | 'context-event' | 'runtime' | 'runtime-owned' | 'runtime-owned-empty' = 'empty'): Promise<CompanionFixture> {
   const script = fileURLToPath(new URL('../fixtures/companion-root.ps1', import.meta.url));
   const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -100,21 +118,38 @@ export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 
     const root = value.root;
     transferred = true;
     let completion: Promise<void> | null = null;
+    const endHost = async (command: string | null): Promise<number | null> => {
+      // A host that already exited breaks the pipe; its exit code, not the pipe error, decides the outcome.
+      child.stdin.on('error', () => undefined);
+      if (command !== null) { child.stdin.write(command + '\n'); }
+      child.stdin.end();
+      const timeout = setTimeout(() => child.kill(), 10000);
+      try { return await closed; }
+      finally { clearTimeout(timeout); }
+    };
 
     return {
       root,
       close(): Promise<void> {
         completion ??= (async () => {
-          child.stdin.end();
-          const timeout = setTimeout(() => child.kill(), 10000);
-          let code: number | null;
-          try { code = await closed; }
-          finally { clearTimeout(timeout); }
+          const code = await endHost(null);
           if (code === residueExitCode) { throw new FixtureResidueError(reportedResidue(error), code); }
           // Whatever else ended the host, a root still standing is residue first; only a verifiably gone root leaves a
           // host failure.
           await assertRootRemoved(root, code);
           if (code !== 0) { throw new Error(`Fixture cleanup failed: ${error}`); }
+        })();
+
+        return completion;
+      },
+      retain(): Promise<void> {
+        completion ??= (async () => {
+          // Once the host ends, its root matches the stale sweep, so the marker must stand first. A marker that cannot be
+          // written leaves the host running and its root unreaped, and this rejects with the write failure.
+          await fs.writeFile(path.join(root, retainedRootMarker), 'Writers not proven stopped; inspect, then remove this root by hand.\n');
+          const code = await endHost('retain');
+          if (code !== retainedExitCode) { throw new Error(`Fixture host did not confirm retention (exit ${code}): ${error}`); }
+          throw new FixtureRetainedError(root);
         })();
 
         return completion;

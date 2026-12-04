@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
-import { assertRootRemoved, companionFixture, FixtureResidueError } from './support/companion.ts';
+import { assertRootRemoved, companionFixture, FixtureResidueError, FixtureRetainedError, retainedRootMarker } from './support/companion.ts';
 import { holdExclusively } from './support/exclusive-hold.ts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,6 +109,30 @@ describe('companion fixture cleanup contract', () => {
       await fs.rmdir(fixture.root).catch(() => undefined);
       if (sentinel !== null) { await fs.rm(sentinel, { recursive: true, force: true }); }
     }
+  });
+
+  it('retains a root whose writers are unproven: the host ends, the root stays marked, and the stale sweep keeps it', { timeout: 180000 }, async () => {
+    // Arrange
+    const fixture = await companionFixture();
+    try {
+      await fs.writeFile(path.join(fixture.root, 'plain.txt'), 'x');
+      let failure: unknown = null;
+
+      // Act: retain settles only after its host has ended, so the real sweep that follows sees the root's creator exited.
+      try { await fixture.retain(); }
+      catch (error) { failure = error; }
+      const closeFailure = await fixture.close().then(() => null, (error: unknown) => error);
+      const marker = path.join(fixture.root, retainedRootMarker);
+      await promisify(execFile)('pwsh', ['-NoProfile', '-File', path.join(repository, 'core/tests/Invoke-ScratchSweep.ps1'), '-GoFile', marker], { windowsHide: true, timeout: 120000 });
+
+      // Assert
+      assert.ok(failure instanceof FixtureRetainedError, `expected FixtureRetainedError, got ${String(failure)}`);
+      assert.equal(failure.message.includes(`.tmp/${path.basename(fixture.root)}`), true);
+      assert.equal(closeFailure, failure, 'A close after retain shares its completion and removes nothing.');
+      assert.equal(existsSync(marker), true);
+      assert.equal(existsSync(path.join(fixture.root, 'plain.txt')), true);
+    }
+    finally { await fs.rm(fixture.root, { recursive: true, force: true }); }
   });
 
   it('reports a directory still standing at the root with its entry count and a bounded root-relative sample', async () => {

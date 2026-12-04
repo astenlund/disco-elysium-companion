@@ -44,6 +44,6 @@ it('sends the precomputed redelivery bytes after a blocked sent publication and 
     await releaseAll(
       async () => { if (!quiescent) { await native?.supervisor.verifyQuiescent('core'); quiescent = true; } },
       () => native?.close(),
-      async () => { if (quiescent) { await fixture.close(); } });
+      () => (quiescent ? fixture.close() : fixture.retain()));
   }
 });

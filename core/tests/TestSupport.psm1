@@ -21,6 +21,9 @@ $script:ScratchClaimPauseMilliseconds = 100
 $script:ScratchClaimHeldHResults = @(0x80070005, 0x80070020)
 # The pause between claim attempts; tests replace it to act between attempts.
 $script:PauseScratchClaim = { param($Milliseconds) [System.Threading.Thread]::Sleep($Milliseconds) }
+# A test that cannot prove a scratch root's writers stopped retains the root by writing this file into it, and the stale
+# sweep never reaps a root that holds it; runtime/test/support/companion.ts writes the same name.
+$script:ScratchRetainedMarker = '.retained-unverified-quiescence'
 function Assert-ScratchBoundarySafe {
     if (-not (Test-Path -LiteralPath $script:ProjectRoot -PathType Container)) {
         throw [System.InvalidOperationException]::new('Project root is missing or is not a directory.')
@@ -476,7 +479,8 @@ function Clear-StaleScratchRoots {
     # may still be running), and liveness is decided per entry when it is reached, so a
     # harness or sweeper that started during this sweep is seen as live; migration
     # artifacts, evidence roots, and hand-placed fixtures do not match the shape and are
-    # never considered.
+    # never considered. A root holding the retained marker is never reaped either: its
+    # writers were not proven stopped, so it stays for inspection until removed by hand.
     if ($script:StaleScratchSwept) {
         return
     }
@@ -509,6 +513,9 @@ function Clear-StaleScratchRoots {
             continue
         }
         if ($entryItem -is [System.IO.DirectoryInfo]) {
+            if ([System.IO.File]::Exists((Join-Path $entryItem.FullName $script:ScratchRetainedMarker))) {
+                continue
+            }
             Remove-StaleScratchRoot -Path $entryItem.FullName
         }
         else {
