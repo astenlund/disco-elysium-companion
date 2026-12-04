@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'TestSupport.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '../DigestDiff.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '../DigestDiff.psm1') -Force -DisableNameChecking
 
 function Test-CurrentAdmission {
     $root = New-ScratchCompanionRoot -Prefix 'state-predicate'
@@ -80,11 +80,18 @@ function Test-WorkReaper {
 }
 
 try {
-    switch ($Only) {
-        'CurrentAdmission' { Test-CurrentAdmission }
-        'StateWriter' { Test-StateWriter }
-        'WorkReaper' { Test-WorkReaper }
-        'All' { Test-CurrentAdmission; Test-StateWriter; Test-WorkReaper }
+    $tests = [ordered]@{
+        CurrentAdmission = ${function:Test-CurrentAdmission}
+        StateWriter = ${function:Test-StateWriter}
+        WorkReaper = ${function:Test-WorkReaper}
+    }
+    if ($Only -eq 'All') {
+        foreach ($test in $tests.Values) {
+            & $test
+        }
+    }
+    else {
+        & $tests[$Only]
     }
 
     Write-Output 'PASS: state predicate'
