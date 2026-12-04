@@ -47,12 +47,6 @@ These user-tracked cleanups came from Nightshift run cffcf94d-49be-4cab-afcb-3fa
 - **Final attachment spec paragraph.** In `runtime-startup-execution-30.md`, one paragraph carries not-owner handling, phase D-H faults, the final-check retry, the unobserved-exit wait, degraded attachment, the final-safety block, provider-start refusal and worker invalidation, and its final-check rules are restated in the spec's invalidation paragraph and in `companion-execution-runtime.md`; split the final-attachment rules into their own paragraph so the restatements stay easy to keep in step.
 - **Exhausted-helper cleanup order.** Two acceptance examples for the exhausted helper in `.nightshift/features/runtime-powershell-dependency.md`, a pre-guard start failing after the helper is closed and a close failing after exhaustion at shutdown, cannot occur in the real cleanup order, because earlier cleanup steps already fail through the exhausted helper; the spec also does not say whether the pre-guard close runs after an earlier step fails. Add one sentence stating the cleanup-step order and rewrite the two examples to reachable cases.
 
-## Five Ready bugs follow-ups
-
-These user-tracked cleanups came from Nightshift run df11cced-f1ff-4618-b967-34f6785c1d5b. None was fixed by this tracking edit.
-
-- **Text-client Ctrl+C clause.** The text-client paragraph of `companion-execution-runtime.md` says Ctrl+C "interrupts a running turn and quits when idle", but `runtime/src/text-client.ts` clears `running` on any terminal event, so Ctrl+C also quits while the interaction is still occupied; that is safe because `shutdown` awaits the turn work. Amend the clause to say the key interrupts until the turn's terminal event and quits after it, and add a test that drives the SIGINT branch, which no test exercises.
-
 ## Three Ready items follow-ups
 
 These user-tracked cleanups came from Nightshift run 20cf1b2f-b050-44bd-baec-71479f63b501. None was fixed by this tracking edit.
