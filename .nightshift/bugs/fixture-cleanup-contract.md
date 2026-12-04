@@ -14,7 +14,7 @@ Track investigation of the fixture cleanup contract and reporting, keeping host 
 
 ## Status
 
-The user chose to track this item on 2026-10-12. Fixed on 2026-11-13 in Nightshift run a69edaac-e54c-47ec-ba9c-3e2c5bb3418d and archived in [`BUGS_HISTORY.md`](../BUGS_HISTORY.md); see Resolution.
+The user chose to track this item on 2026-10-12. Fixed on 2026-11-13 in Nightshift run a69edaac-e54c-47ec-ba9c-3e2c5bb3418d and archived in [`BUGS_HISTORY.md`](../BUGS_HISTORY.md); see Resolution. On 2026-12-04 the fixture host gained a `retain` line, which ends it with exit 4 and keeps its root for a teardown that cannot prove the root's writers stopped; `CompanionFixture.retain()` sends it after writing the `.retained-unverified-quiescence` marker, shares one completion with `close()` and rejects with `FixtureRetainedError`, and `Clear-StaleScratchRoots` never reaps a root holding the marker. The Resolution's statement that the host removes its root after stdin closes therefore describes the contract before that date; the "Fixture hosts close on failed quiescence" entry in [`QUICK_WINS_HISTORY.md`](../QUICK_WINS_HISTORY.md) records the change.
 
 ## Resolution
 
