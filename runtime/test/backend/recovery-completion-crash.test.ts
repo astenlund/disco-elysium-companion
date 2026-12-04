@@ -62,6 +62,19 @@ async function reboot(model: ReturnType<typeof authorityModel>) {
   return next;
 }
 
+type PointerForm = 'none' | 'unbound' | 'bound';
+
+async function withPointerForm(phase: 'active' | 'awaitingDisclosure', form: PointerForm) {
+  const model = await crashed('intact', form === 'bound');
+  if (phase === 'awaitingDisclosure') { await new RecoveryCoordinator(model.kernel).reconcileSafety(); }
+  if (form === 'unbound') { await model.kernel.safetyStore.invalidate('contextUncertain'); }
+  const { correction, recoveryWitness } = await model.kernel.safety();
+  assert.equal(recoveryWitness?.phase, phase, `${phase}/${form} witness phase`);
+  if (form === 'none') { assert.equal(correction, null, `${phase}/${form} correction`); }
+  else { assert.equal(correction?.recoveryOperationId, form === 'bound' ? owner.operationId : null, `${phase}/${form} recovery pointer`); }
+  return model;
+}
+
 test('same-identity recovery relocation refreshes the full destination reference', async () => {
   const original = journalEvent(3, { adapter: 'stubgame', type: 'state.resync', coreRepairOperationId: coreAttemptToken(owner.operationId, 0),
     attemptRef: { operationId: owner.operationId, attemptOrdinal: 0 },
@@ -149,9 +162,7 @@ test('finalized witnessed root loss transfers its obligation independently of th
     for (const correction of ['none', 'unbound', 'bound'] as const) {
       for (const damage of ['absent', 'invalid'] as const) {
         for (const route of ['reconcile', 'startup'] as const) {
-          let model = await crashed('intact', correction !== 'none');
-          if (phase === 'awaitingDisclosure') { await new RecoveryCoordinator(model.kernel).reconcileSafety(); }
-          if (correction === 'unbound') { await model.kernel.safetyStore.invalidate('contextUncertain'); }
+          let model = await withPointerForm(phase, correction);
           const beforeGeneration = (await model.kernel.safety()).generation;
           if (damage === 'absent') { model.memory.files.delete(operationPath); }
           else { model.memory.files.set(operationPath, Buffer.from('{')); }
@@ -231,9 +242,7 @@ test('lost-root successor construction resumes every durable transfer boundary',
 test('unreadable finalized witnessed roots stay unavailable across pointer forms and restart', async () => {
   for (const phase of ['active', 'awaitingDisclosure'] as const) {
     for (const correction of ['none', 'unbound', 'bound'] as const) {
-      let model = await crashed('intact', correction !== 'none');
-      if (phase === 'awaitingDisclosure') { await new RecoveryCoordinator(model.kernel).reconcileSafety(); }
-      if (correction === 'unbound') { await model.kernel.safetyStore.invalidate('contextUncertain'); }
+      let model = await withPointerForm(phase, correction);
       model.memory.unreadable.add(operationPath);
       model.memory.writes.length = 0;
       const before = new Map([...model.memory.files].map(([name, bytes]) => [name, Buffer.from(bytes)]));
