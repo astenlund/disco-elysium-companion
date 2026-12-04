@@ -8,7 +8,7 @@ import type { SessionHostV1 } from '../../src/session-host-contract.ts';
 import { initialCapacity, inventoryFailureReasons } from '../../src/capacity.ts';
 import type { DialogAnswer } from '../../src/provider.ts';
 import { credentialSourceLabel, formatCapacity, formatStatus, journalEventsForeignEntryRemedy, runTextClient } from '../../src/text-client.ts';
-import { deferred, FakeBackend, FakeProvider, instructionHash, until } from './support.ts';
+import { deferred, FakeBackend, FakeProvider, flush, instructionHash, until } from './support.ts';
 
 function clientStreams() {
   const input = new PassThrough();
@@ -280,6 +280,73 @@ test('text client gives the same interrupt notice while the provider is still se
   assert.doesNotMatch(read(), /Turn failed: interrupted/);
   input.write('/quit\n');
   await running;
+});
+
+// Readline emits SIGINT only in terminal mode, when it reads the Ctrl+C control character.
+const ctrlC = String.fromCharCode(3);
+
+test('text client Ctrl+C interrupts a running turn without quitting', async () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const provider = new FakeProvider();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
+  assert.equal(await host.start(), true);
+  const settled = deferred<void>();
+  let sent = false;
+  provider.current.interrupt = async () => true;
+  provider.current.action = async () => { sent = true; await settled.promise; return { kind: 'failed', code: 'interrupted', retryable: true }; };
+  const { input, output, read } = clientStreams();
+  let finished = false;
+  const running = runTextClient(host, { input, output, terminal: true }).finally(() => { finished = true; });
+  input.write('Original question.\n');
+  await until(() => sent);
+
+  // Act
+  input.write(ctrlC);
+  await until(() => read().includes('Interrupt: interrupted.'));
+  settled.resolve();
+  await until(() => !host.turnInProgress);
+
+  // Assert
+  assert.equal(finished, false);
+  assert.ok(!backend.events.includes('shutdown'));
+  input.write('/quit\n');
+  await running;
+  assert.equal(backend.events.at(-1), 'shutdown');
+});
+
+test('text client Ctrl+C after the terminal event quits once the turn work finishes', async () => {
+  // Arrange: an interrupt during acquisition fails the turn while the state check still runs.
+  const backend = new FakeBackend();
+  const provider = new FakeProvider();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
+  assert.equal(await host.start(), true);
+  const acquisition = deferred<void>();
+  backend.acquireWait = acquisition.promise;
+  const shutdown = host.shutdown.bind(host);
+  let shutdownCalls = 0;
+  host.shutdown = () => { shutdownCalls += 1; return shutdown(); };
+  const { input, output, read } = clientStreams();
+  let finished = false;
+  const running = runTextClient(host, { input, output, terminal: true }).finally(() => { finished = true; });
+  input.write('Original question.\n');
+  await until(() => backend.acquisitionCount === 1);
+  assert.equal(await host.interrupt(), 'interrupted');
+  await until(() => read().includes('Turn interrupted'));
+
+  // Act
+  input.write(ctrlC);
+  await until(() => shutdownCalls === 1);
+  await flush();
+  const finishedBeforeWork = finished;
+  acquisition.resolve();
+  await running;
+
+  // Assert
+  assert.doesNotMatch(read(), /Interrupt:/);
+  assert.equal(finishedBeforeWork, false);
+  assert.equal(backend.events.at(-1), 'shutdown');
+  assert.equal(provider.current.requests.length, 0);
 });
 
 test('text client shows operational warnings and named-root remediation on every status surface', async () => {
