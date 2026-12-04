@@ -843,7 +843,7 @@ The production text client calls asynchronous `attachVerified` while the public 
 
 ### Text client
 
-`chat` runs a line-oriented terminal client in the runtime's process. It prints streamed text, renders a dialog as numbered options with their previews and a free-text choice, shows status changes and notices as single lines, and accepts `/new` (new agent session), `/status`, `/think <question>` (one question with the configured override), and `/quit`; Ctrl+C interrupts a running turn and quits when idle. It exists to verify the runtime against the live game. It is not the product interface and gains no features beyond what verification needs.
+`chat` runs a line-oriented terminal client in the runtime's process. It prints streamed text, renders a dialog as numbered options with their previews and a free-text choice, shows status changes and notices as single lines, and accepts `/new` (new agent session), `/status`, `/think <question>` (one question with the configured override), and `/quit`; Ctrl+C interrupts a turn until the client receives the turn's terminal event (completed or failed), and quits after that event. Quitting waits for turn work that is still finishing, such as a state check or a provider that is still settling. It exists to verify the runtime against the live game. It is not the product interface and gains no features beyond what verification needs.
 
 ### Cutover and bridge retirement
 
