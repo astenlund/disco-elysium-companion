@@ -5,7 +5,7 @@ The [Native file-tool enablement](../features/companion-execution-runtime.md#nat
 - The first called each native file operation once and exercised the hook branches with `Read`.
 - The second exercised those branches with `Write` creating a file, `Edit`, both `Grep` forms and `Glob`.
 - The third exercised them with `Write` overwriting a file, and made an admitted call of `Write` creating a file, both `Grep` forms and `Glob` fail natively.
-- The fourth made an admitted `Write` overwrite fail natively. It is evidence for enablement, not enablement. The production `FileToolAdapter` still refuses every file tool, and nothing here changes that.
+- The fourth made an admitted `Write` overwrite fail natively. It is evidence for enablement, not enablement. When these runs were made, the production `FileToolAdapter` refused every file tool, and nothing here changed that. Since 2026-12-05 production admits `Read` of the research cache only, as the [cache-read trace](runtime-cache-read-trace-20261205.md) records.
 
 ## Method
 
@@ -14,7 +14,7 @@ The [Native file-tool enablement](../features/companion-execution-runtime.md#nat
 - sentinel files under `memory/`, `state/`, `runtime-data/` and `.tmp/`, and in an `outside/` folder beside the fixture root;
 - a search tree `memory/tree/` with a dot-named file, a nested directory, a `.gitignore`d file and two junctions, one to `outside/` and one to `state/`. The committed probe also adds a file hidden by the Windows Hidden attribute, which the first run did not have and the later runs did. The later runs' phases use further targets under `memory/branch/`.
 
-Since 2026-11-27 production offers no file tool that a slice has not admitted, so the committed probe also replaces the provider's `options.tools` with every hosted tool, a probe-only override that lets it call the file tools it measures; the 2026-11-21 runs predate that change and inherited the production list, which then offered all eight tools.
+Since 2026-11-27 production offers no file tool that a slice has not admitted, so the committed probe's `basic`, `branches`, `gaps` and `overwrite-fail` phase sets also replace the provider's `options.tools` with every hosted tool (its later `cache-read` phase set keeps the production tool list and registration, as the [cache-read trace](runtime-cache-read-trace-20261205.md) describes), a probe-only override that lets it call the file tools it measures; the 2026-11-21 runs predate that change and inherited the production list, which then offered all eight tools.
 
 The probe replaces the provider's hooks with its own:
 
