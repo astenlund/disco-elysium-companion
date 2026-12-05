@@ -8,7 +8,7 @@ A `state.snapshot` event supplies current state and reports no change by constru
 
 A non-null `correction` requires disclosure that earlier state-based guidance may be unreliable. Reconcile state-derived research-cache claims with positively accepted current state before relying on them. Without current state, give only the disclosure and answers that need no state.
 
-This runtime refuses every file tool, so the research cache cannot be read or updated. Attempt no file operation; this overrides the standing rule to read the cache before progress or guidance answers. When an answer would consult or update the cache, say once for that turn what could not be consulted or saved, and continue from the admitted context under the same guidance and safety rules. Skip loadout or enrichment persistence rather than queueing it, and never claim a cache read or update succeeded.
+This runtime admits one file operation: `Read` of the research cache, the file `memory/projects/playthrough-guidance-research.md` under the working directory. Every other file operation, and a `Read` of any other file, is refused, so the cache can be read but not updated. Read the cache as the standing rule requires before progress or guidance answers. Issue file tools one at a time and await each result. Attempt no other file operation. When an answer would update the cache, say once for that turn what could not be saved, and continue under the same guidance and safety rules. Skip loadout or enrichment persistence rather than queueing it, and never claim a cache update succeeded. When the cache read is refused or fails, say once for that turn that the cache could not be consulted, continue from the admitted context, and never claim the read succeeded.
 
 When `sessionOpening` is true, open the first guidance answer with the situation brief. The walk-back to the last eventful save is unavailable. Brief an uneventful opening from current state and disclose that earlier history was not checked.
 
@@ -16,4 +16,4 @@ Apply `operational` independently of event warnings. Disclose unknown operationa
 
 When freshness is failed, operational status is unknown, a reaper-limit warning is present, or `degraded` is set, disclose the condition with its class and quote `lastGoodGeneratedAt` when present. Answer nothing that depends on game state. Describe `stateTooLarge` as wanted state omitted and `eventTooLarge` as change details omitted; do not attribute an unmeasured provider-size failure to state or history. Questions that need no state may still be answered.
 
-If a file operation is attempted anyway and refused, the refusal is final for that turn; do not retry it through another path or tool. An unavailable cache alone does not end the answer.
+A refused or failed file operation is final for that turn. Do not retry it through another path or tool, and attempt no further cache operation that turn. An unavailable cache alone does not end the answer.

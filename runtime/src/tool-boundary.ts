@@ -7,9 +7,13 @@ export type FileTool = 'Read' | 'Glob' | 'Grep' | 'Edit' | 'Write';
 const fileTools = new Set<string>(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
 // A file tool is offered to the model only once a slice admits it: a refused tool that is offered can still read its target
 // before PreToolUse runs (Edit), or run unchecked when the hook throws (Read, Grep, Glob). The hook keeps governing admission.
-const admittedFileTools: ReadonlySet<FileTool> = new Set();
+// Read is admitted for the playthrough research cache only (Research cache read access); FileToolAdapter enforces the cache condition.
+const admittedFileTools: ReadonlySet<FileTool> = new Set(['Read']);
 export const offeredTools: readonly string[] = Object.freeze(hostedTools.filter(tool => !fileTools.has(tool) || admittedFileTools.has(tool as FileTool)));
 export const toolDenial = 'This tool is unavailable for this turn.';
+// The SDK refuses a PreToolUse call whose callback misses this deadline. It lies above the operation guard's five-second
+// admission bound, so a slow admission ends in the guard's own denial rather than in a refusal of a call the guard permitted.
+export const preToolUseTimeoutSeconds = 30;
 
 export interface ToolBoundaryOptions {
   readonly providerInstance: string;
@@ -22,8 +26,23 @@ export interface ToolBoundaryOptions {
   readonly verifyFileCompletion: (tool: FileTool, admission: FileAdmission, observedInput: unknown, succeeded: boolean, signal: AbortSignal) => Promise<boolean>;
 }
 
-function deny(): HookJSONOutput {
+export function toolRefusal(): HookJSONOutput {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: toolDenial } };
+}
+
+const deny = toolRefusal;
+
+/**
+ * Makes a PreToolUse callback total: any exception or rejection becomes the fixed denial. An escaping exception, like a
+ * callback that returns no decision, hands the call to the permission mode, which runs Read without consulting canUseTool.
+ */
+export function totalPreToolUse(callback: () => Promise<HookJSONOutput>): Promise<HookJSONOutput> {
+  const decided = (output: HookJSONOutput): HookJSONOutput => {
+    const decision = 'hookSpecificOutput' in output ? output.hookSpecificOutput : undefined;
+    return decision?.hookEventName === 'PreToolUse' && (decision.permissionDecision === 'allow' || decision.permissionDecision === 'deny') ? output : toolRefusal();
+  };
+  try { return Promise.resolve(callback()).then(decided, () => toolRefusal()); }
+  catch { return Promise.resolve(toolRefusal()); }
 }
 
 function allow(input?: Readonly<Record<string, unknown>>): HookJSONOutput {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
-import type { Options, SDKControlInitializeResponse, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Options, PreToolUseHookInput, SDKControlInitializeResponse, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import { PendingStateCheckError } from '../src/backend/api.ts';
 import { RuntimeCapacityError } from '../src/capacity.ts';
@@ -12,7 +12,7 @@ import type { RuntimeConfig } from '../src/config.ts';
 import { FileOperationGuard } from '../src/file-operation.ts';
 import type { OwnedExit } from '../src/process.ts';
 import { UnsentTurnRefusal, type ProviderTurn } from '../src/provider.ts';
-import { ToolBoundary } from '../src/tool-boundary.ts';
+import { preToolUseTimeoutSeconds, ToolBoundary, toolDenial } from '../src/tool-boundary.ts';
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -409,12 +409,31 @@ describe('Claude provider state machine', () => {
     } finally { await session.close(); }
   });
 
-  it('offers the model the web and dialog tools and none of the refused file tools', async () => {
+  it('offers the model Read with the web and dialog tools and none of the refused file tools', async () => {
     const fixture = setup();
     const session = await fixture.provider.start(null);
     try {
-      assert.deepEqual(fixture.query.options.tools, ['WebSearch', 'WebFetch', 'AskUserQuestion']);
+      assert.deepEqual(fixture.query.options.tools, ['Read', 'WebSearch', 'WebFetch', 'AskUserQuestion']);
       assert.equal(fixture.query.options.permissionMode, 'default');
+    } finally { await session.close(); }
+  });
+
+  it('registers a deadline-bounded PreToolUse callback that denies when its own signal wrapper throws', async () => {
+    // Arrange
+    const fixture = setup();
+    const session = await fixture.provider.start(null);
+    try {
+      const matcher = fixture.query.options.hooks!.PreToolUse![0]!;
+      const input = { hook_event_name: 'PreToolUse', session_id: session.providerSessionId, transcript_path: '', cwd: 'C:/fixture', tool_name: 'Read',
+        tool_use_id: 'tool', tool_input: { file_path: 'C:/fixture/memory/projects/playthrough-guidance-research.md' } } as PreToolUseHookInput;
+
+      // Act
+      const output = await matcher.hooks[0]!(input, 'tool', {} as { signal: AbortSignal });
+
+      // Assert
+      assert.equal(matcher.timeout, preToolUseTimeoutSeconds);
+      assert.ok(preToolUseTimeoutSeconds > 5);
+      assert.deepEqual(output, { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: toolDenial } });
     } finally { await session.close(); }
   });
 

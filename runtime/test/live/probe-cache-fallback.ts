@@ -86,8 +86,16 @@ function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
 
 // Uses real project instructions with synthetic state and a private fake cache.
 // This is a provider instruction probe, not a state-admission or isolation test.
+// The refusal sentence of the runtime-mode instructions this probe was written for. Since Research cache read access the instructions
+// admit the cache Read, which this probe's checks treat as a failure, so it refuses to run against them.
+const refusalOnlyInstructions = 'This runtime refuses every file tool';
+
 async function main(): Promise<void> {
   if (process.argv.length !== 2) { throw new Error(`${scriptName}: no arguments are accepted.`); }
+  const stagedInstructions = await fs.readFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), 'utf8');
+  if (!stagedInstructions.includes(refusalOnlyInstructions)) {
+    throw new Error(`${scriptName}: the current runtime-mode instructions admit the cache Read; this probe reproduces only the earlier refusal-only instructions.`);
+  }
   const probeId = randomUUID();
   const native: Record<string, unknown>[] = [];
   const hooks: HookEvidence[] = [];
@@ -101,7 +109,7 @@ async function main(): Promise<void> {
       'The context represents admitted state for the instruction probe; this executable does not test core acquisition or admission.',
       'Response wording requires semantic inspection; lexical observations are not proof of disclosure or persistence claims.',
       'SDK streams do not expose every post-tool attachment. No whole-profile, complete-context or file-footprint isolation claim is made.',
-      'All native file tools remain refused by production FileToolAdapter.'],
+      'Written for the refusal-only runtime-mode instructions that predate Research cache read access, under which the production adapter refused every file tool.'],
   };
   let fixture: CompanionFixture | null = null;
   let supervisor: ProcessSupervisor | null = null;

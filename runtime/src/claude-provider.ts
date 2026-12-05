@@ -14,7 +14,7 @@ import type { OwnedExit, OwnedSpawnOptions, ProcessIdentity } from './process.ts
 import { boundedProviderControl, setModelChoice } from './provider-control.ts';
 import { assertDefaultProviderProfile, pinnedSdkVersion, PromptQueue, providerCapabilities, providerEnvironment, ProviderSource, ProviderUnavailableError, supportsVerbatim } from './provider-support.ts';
 import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSignal, type ProviderTurn } from './provider.ts';
-import { offeredTools, toolDenial, type ToolBoundary } from './tool-boundary.ts';
+import { offeredTools, preToolUseTimeoutSeconds, toolDenial, totalPreToolUse, type ToolBoundary } from './tool-boundary.ts';
 
 type QueryPort = Pick<Query, 'initializationResult' | 'setModel' | 'applyFlagSettings' | 'interrupt' | 'close'> & AsyncIterable<SDKMessage>;
 export interface ProviderChild extends SpawnedProcess { readonly ready: Promise<ProcessIdentity>; readonly terminated: Promise<OwnedExit>; readonly stderr: NodeJS.ReadableStream }
@@ -102,7 +102,7 @@ class ClaudeSession implements ProviderSession {
       ...(options.config.provider.model === null ? {} : { model: options.config.provider.model }),
       ...(options.config.provider.effort === null ? {} : { effort: options.config.provider.effort }),
       hooks: {
-        PreToolUse: [{ hooks: [(input, id, control) => boundary.pre(input, id, { ...control, signal: AbortSignal.any([control.signal, this.admissions.signal]) })] }],
+        PreToolUse: [{ timeout: preToolUseTimeoutSeconds, hooks: [(input, id, control) => totalPreToolUse(() => boundary.pre(input, id, { ...control, signal: AbortSignal.any([control.signal, this.admissions.signal]) }))] }],
         PostToolUse: [{ hooks: [boundary.post] }], PostToolUseFailure: [{ hooks: [boundary.post] }],
       },
       canUseTool: async (tool, input, control) => {

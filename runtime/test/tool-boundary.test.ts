@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { PostToolUseHookInput, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
+import type { HookJSONOutput, PostToolUseHookInput, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 
 import { FileOperationGuard, type FileAdmission } from '../src/file-operation.ts';
-import { ToolBoundary } from '../src/tool-boundary.ts';
+import { offeredTools, ToolBoundary, toolDenial, totalPreToolUse } from '../src/tool-boundary.ts';
 
 function fixture(pendingAdmission?: Promise<FileAdmission | null>) {
   const guard = new FileOperationGuard({ held: true });
@@ -25,6 +25,40 @@ function post(): PostToolUseHookInput {
   return { ...pre('Read'), hook_event_name: 'PostToolUse', tool_response: {} };
 }
 const options = () => ({ signal: new AbortController().signal });
+
+describe('total PreToolUse registration', () => {
+  it('offers Read as the only file tool', () => {
+    // Arrange
+    const expected = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch'];
+
+    // Act
+    const offered = [...offeredTools].sort();
+
+    // Assert
+    assert.deepEqual(offered, expected);
+  });
+
+  it('turns a throw, a rejection and a missing decision into the fixed denial and passes explicit decisions through', async () => {
+    // Arrange
+    const allow = { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const } };
+    const callbacks: (() => Promise<HookJSONOutput>)[] = [
+      () => { throw new Error('synchronous'); },
+      async () => { throw new Error('asynchronous'); },
+      async () => ({}),
+      async () => ({ continue: true }),
+      async () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse' as const } }),
+      async () => allow,
+    ];
+
+    // Act
+    const outputs = await Promise.all(callbacks.map(callback => totalPreToolUse(callback)));
+
+    // Assert
+    const decisions = outputs.map(output => 'hookSpecificOutput' in output && output.hookSpecificOutput?.hookEventName === 'PreToolUse' ? output.hookSpecificOutput : null);
+    assert.deepEqual(decisions.slice(0, 5).map(decision => [decision?.permissionDecision, decision?.permissionDecisionReason]), Array(5).fill(['deny', toolDenial]));
+    assert.equal(outputs[5], allow);
+  });
+});
 
 describe('pinned SDK mandatory tool boundary', () => {
   it('denies unknown tools, mismatched identities and invalidated provider activity', async () => {
@@ -58,6 +92,24 @@ describe('pinned SDK mandatory tool boundary', () => {
     await boundary.post({ ...post(), tool_name: 'Edit' }, 'tool', options());
     assert.equal(guard.state, 'uncertain');
     await boundary.post(post(), 'tool', options());
+    assert.equal(guard.state, 'idle');
+  });
+
+  it('denies a file call whose hook signal the SDK aborts at its deadline during preflight, which permits nothing to hold', async () => {
+    // Arrange
+    let finish: (value: FileAdmission) => void = () => {};
+    const pendingAdmission = new Promise<FileAdmission>(resolve => { finish = resolve; });
+    const { boundary, guard } = fixture(pendingAdmission);
+    const deadline = new AbortController();
+
+    // Act
+    const request = boundary.pre(pre('Read'), 'tool', { signal: deadline.signal });
+    deadline.abort();
+    finish({ canonicalInput: { file_path: 'C:/admitted/cache.md' }, evidence: {} });
+    const decision = await request as { hookSpecificOutput: { permissionDecision: string } };
+
+    // Assert
+    assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny');
     assert.equal(guard.state, 'idle');
   });
 
