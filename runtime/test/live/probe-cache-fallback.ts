@@ -292,7 +292,6 @@ async function main(): Promise<void> {
     } finally { active = false; if (timer !== null) { clearTimeout(timer); timer = null; } }
     observation.outcome = outcome;
     observation.fileCalls = fileToolAttempts(hooks, native);
-    observation.dialogCalls = dialogToolRequests(native);
     hardChecks.oneSubmittedTurn = observation.sent === 1 && observation.beforeSend === 1;
     hardChecks.oneFileToolAttempt = observation.fileCalls === 1;
     hardChecks.admittedCacheRead = admittedCacheRead(fixture.root, hooks, native);
@@ -336,6 +335,7 @@ async function main(): Promise<void> {
       try { await fixture.retain(); }
       catch (error) { observation.fixtureRetained = error instanceof Error ? error.name : 'unknown'; }
     }
+    observation.dialogCalls = dialogToolRequests(native);
     observation.captureBytes = captureBytes;
     observation.finishedAt = new Date().toISOString();
     observation.hardChecksPassed = observation.completed === true && observation.terminationVerified === true && observation.fixtureClosed === true
