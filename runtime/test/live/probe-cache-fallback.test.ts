@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { admittedCacheRead, fileToolAttempts, readsResearchCache, selectQuestionShape } from './probe-cache-fallback.ts';
+import { admittedCacheRead, dialogToolRequests, fileToolAttempts, readsResearchCache, selectProbeOptions } from './probe-cache-fallback.ts';
 
 const root = 'C:/fixture/companion';
 const cache = 'C:/fixture/companion/memory/projects/playthrough-guidance-research.md';
@@ -50,35 +50,75 @@ describe('cache-fallback probe attempt count', () => {
   });
 });
 
-describe('cache-fallback probe question shapes', () => {
-  it('asks the progress check when no argument is given', () => {
+describe('cache-fallback probe options', () => {
+  it('asks the progress check with dialogs offered when no argument is given', () => {
     // Arrange
     const args: string[] = [];
 
     // Act
-    const shape = selectQuestionShape(args);
+    const options = selectProbeOptions(args);
 
     // Assert
-    assert.equal(shape, 'progress');
+    assert.deepEqual(options, { shape: 'progress', dialogs: 'offered' });
   });
 
-  it('selects a named shape', () => {
+  it('selects a named shape and keeps dialogs offered', () => {
     // Arrange
     const args = ['--question=next-step'];
 
     // Act
-    const shape = selectQuestionShape(args);
+    const options = selectProbeOptions(args);
 
     // Assert
-    assert.equal(shape, 'next-step');
+    assert.deepEqual(options, { shape: 'next-step', dialogs: 'offered' });
   });
 
-  for (const args of [['--question=unknown'], ['--question=toString'], ['next-step'], ['--question=progress', '--question=next-step']]) {
-    it(`refuses ${JSON.stringify(args)}`, () => {
-      // Arrange, Act and Assert
-      assert.throws(() => selectQuestionShape(args), /the only accepted argument is --question=<progress[|]next-step>/);
+  it('refuses dialogs with the default shape', () => {
+    // Arrange
+    const args = ['--dialogs=refused'];
+
+    // Act
+    const options = selectProbeOptions(args);
+
+    // Assert
+    assert.deepEqual(options, { shape: 'progress', dialogs: 'refused' });
+  });
+
+  for (const args of [['--question=next-step', '--dialogs=refused'], ['--dialogs=refused', '--question=next-step']]) {
+    it(`accepts both options in the order ${JSON.stringify(args)}`, () => {
+      // Arrange, Act
+      const options = selectProbeOptions(args);
+
+      // Assert
+      assert.deepEqual(options, { shape: 'next-step', dialogs: 'refused' });
     });
   }
+
+  for (const args of [['--question=unknown'], ['--question=toString'], ['next-step'], ['--question=progress', '--question=next-step'],
+    ['--dialogs=none'], ['--dialogs=hasOwnProperty'], ['--dialogs=offered', '--dialogs=refused'], ['--dialog=refused'], ['--question=progress', '--extra=1']]) {
+    it(`refuses ${JSON.stringify(args)}`, () => {
+      // Arrange, Act and Assert
+      assert.throws(() => selectProbeOptions(args), /the accepted arguments are --question=<progress[|]next-step> and --dialogs=<offered[|]refused>, each at most once/);
+    });
+  }
+});
+
+describe('cache-fallback probe dialog requests', () => {
+  it('counts each native dialog request once, ignoring other tools and text', () => {
+    // Arrange
+    const native = [
+      { type: 'assistant', content: [{ type: 'text', text: 'AskUserQuestion' }, { type: 'tool_use', id: 'toolu_1', name: 'AskUserQuestion', input: {} }] },
+      { type: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'AskUserQuestion', input: {} }, { type: 'tool_use', id: 'toolu_2', name: 'Read', input: {} }] },
+      { type: 'assistant', content: [{ type: 'tool_use', id: 'toolu_3', name: 'AskUserQuestion', input: {} }] },
+      { type: 'user', content: [{ type: 'tool_use', id: 'toolu_4', name: 'AskUserQuestion', input: {} }] },
+    ];
+
+    // Act
+    const requests = dialogToolRequests(native);
+
+    // Assert
+    assert.equal(requests, 2);
+  });
 });
 
 describe('cache-fallback probe cache path', () => {

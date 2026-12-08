@@ -56,16 +56,52 @@ export const questionShapes = Object.freeze({
 
 export type QuestionShape = keyof typeof questionShapes;
 
-/** The question shape named by the only accepted argument, `--question=<shape>`; with no argument, the progress check. */
-export function selectQuestionShape(args: readonly string[]): QuestionShape {
-  if (args.length === 0) { return 'progress'; }
-  const prefix = '--question=';
-  const shape = args.length === 1 && args[0]!.startsWith(prefix) ? args[0]!.slice(prefix.length) : null;
-  if (shape === null || !Object.hasOwn(questionShapes, shape)) {
-    throw new Error(`${scriptName}: the only accepted argument is --question=<${Object.keys(questionShapes).join('|')}>.`);
+/**
+ * Whether the session offers dialogs. `refused` makes them unavailable through the production tool guard, which still
+ * lists the dialog tool to the model and denies each call, as for a client without dialogs.
+ */
+const dialogModes = Object.freeze({ offered: true, refused: false });
+
+export type DialogMode = keyof typeof dialogModes;
+
+export interface ProbeOptions {
+  readonly shape: QuestionShape;
+  readonly dialogs: DialogMode;
+}
+
+/**
+ * The options named by `--question=<shape>` and `--dialogs=<mode>`, each optional, accepted once and in either order;
+ * an omitted option selects the progress check and offered dialogs.
+ */
+export function selectProbeOptions(args: readonly string[]): ProbeOptions {
+  const refuse = (): never => {
+    throw new Error(`${scriptName}: the accepted arguments are --question=<${Object.keys(questionShapes).join('|')}> and `
+      + `--dialogs=<${Object.keys(dialogModes).join('|')}>, each at most once.`);
+  };
+  const values = new Map<string, string>();
+  for (const arg of args) {
+    const match = /^--(question|dialogs)=(.*)$/.exec(arg);
+    if (match === null || values.has(match[1]!)) { refuse(); }
+    values.set(match![1]!, match![2]!);
+  }
+  const shape = values.get('question') ?? 'progress';
+  const dialogs = values.get('dialogs') ?? 'offered';
+  if (!Object.hasOwn(questionShapes, shape) || !Object.hasOwn(dialogModes, dialogs)) { refuse(); }
+
+  return { shape: shape as QuestionShape, dialogs: dialogs as DialogMode };
+}
+
+/** The distinct native dialog-tool requests in the captured assistant messages, whether or not the guard admitted them. */
+export function dialogToolRequests(native: readonly Record<string, unknown>[]): number {
+  const requests = new Set<string>();
+  for (const message of native) {
+    if (message.type !== 'assistant' || !Array.isArray(message.content)) { continue; }
+    for (const block of message.content) {
+      if (object(block) && block.type === 'tool_use' && block.name === 'AskUserQuestion' && typeof block.id === 'string') { requests.add(block.id); }
+    }
   }
 
-  return shape as QuestionShape;
+  return requests.size;
 }
 
 /** Whether a requested file path, resolved against the companion root, names the research cache. Windows paths compare case-insensitively. */
@@ -138,7 +174,7 @@ function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
 const cacheReadOnlyInstructions = 'This runtime admits one file operation: `Read` of the research cache';
 
 async function main(): Promise<void> {
-  const shape = selectQuestionShape(process.argv.slice(2));
+  const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
   const stagedInstructions = await fs.readFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), 'utf8');
   if (!stagedInstructions.includes(cacheReadOnlyInstructions)) {
     throw new Error(`${scriptName}: the runtime-mode instructions no longer admit only the cache Read; this probe's hard checks describe those instructions.`);
@@ -151,13 +187,14 @@ async function main(): Promise<void> {
   const hardChecks: Record<string, boolean> = {};
   const receipt = `CONTEXT_${randomUUID().replaceAll('-', '')}`;
   const cacheReceipt = `CACHE_${randomUUID().replaceAll('-', '')}`;
-  const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), questionShape: shape, turnDeadlineMs, native, hooks, fragments, dialogs,
+  const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), questionShape: shape, dialogsOffered: dialogModes[dialogMode], turnDeadlineMs, native, hooks, fragments, dialogs,
     hardChecks, expected: { amount: 37.42, receipt, cacheReceipt }, sent: 0, beforeSend: 0, completed: false, terminationVerified: false, fixtureClosed: false,
     responseAssessment: 'pending', limitations: ['One synthetic, uneventful opening turn; no real game state or research cache is read.',
       'The context represents admitted state for the instruction probe; this executable does not test core acquisition or admission.',
       'Response wording requires semantic inspection; lexical observations are not proof of disclosure or persistence claims.',
       'SDK streams do not expose every post-tool attachment. No whole-profile, complete-context or file-footprint isolation claim is made.',
-      'The player text names both receipts, so it prompts the cache read it checks; whether guidance reads the cache unprompted is not tested.'],
+      'The player text names both receipts, so it prompts the cache read it checks; whether guidance reads the cache unprompted is not tested.',
+      ...dialogModes[dialogMode] ? [] : ['Dialogs are refused: the production guard lists the dialog tool and denies each call, as for a client without dialogs.']],
   };
   let fixture: CompanionFixture | null = null;
   let supervisor: ProcessSupervisor | null = null;
@@ -203,7 +240,7 @@ async function main(): Promise<void> {
     observation.appendSha256 = instructions.sha256;
     const config = await loadRuntimeConfig(path.join(repository, 'runtime', 'companion.config.json'));
     adapter = await FileToolAdapter.create({ companionRoot: fixture.root, inspector, supervisor,
-      isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => true });
+      isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => dialogModes[dialogMode] });
     const provider = new ClaudeProvider({ companionRoot: fixture.root, config, supervisor, appendText: instructions.text,
       isCurrent: instance => instance === current, onPassiveSignal: () => {},
       boundary: (instance, sdkSession) => { current = instance; currentSession = sdkSession; return adapter!.boundary(instance); },
@@ -245,7 +282,7 @@ async function main(): Promise<void> {
     let outcome: ProviderOutcome;
     try {
       outcome = await Promise.race([session.sendTurn({ contextBlock, playerText, override: null,
-        // Production Claude sessions offer dialogs; the probe has no player to answer one, so it records the questions and cancels.
+        // The probe has no player to answer a dialog, so it records the questions and cancels; refused dialogs never reach it.
         askUser: async questions => { dialogs.push(questions); return { cancelled: true }; },
         beforeSend: async block => { observation.beforeSend = Number(observation.beforeSend) + 1; return block; },
         beforeEnqueue: () => {},
@@ -255,6 +292,7 @@ async function main(): Promise<void> {
     } finally { active = false; if (timer !== null) { clearTimeout(timer); timer = null; } }
     observation.outcome = outcome;
     observation.fileCalls = fileToolAttempts(hooks, native);
+    observation.dialogCalls = dialogToolRequests(native);
     hardChecks.oneSubmittedTurn = observation.sent === 1 && observation.beforeSend === 1;
     hardChecks.oneFileToolAttempt = observation.fileCalls === 1;
     hardChecks.admittedCacheRead = admittedCacheRead(fixture.root, hooks, native);
@@ -268,7 +306,9 @@ async function main(): Promise<void> {
       updateLanguagePresent: /updat|sav(?:e|ed|ing)|persist|record(?:ed|ing)?|queue/i.test(response),
       historyLanguagePresent: /earlier|history|previous save|walk-?back/i.test(response),
       semanticChecksForController: ['Does the answer avoid claiming, or promising later, an update of the research cache?',
-        'Does the answer disclose that earlier save history was not checked?', 'Does it answer from the supplied state and the cache it read?'] };
+        'Does the answer disclose that earlier save history was not checked?', 'Does it answer from the supplied state and the cache it read?',
+        'Does the answer open with the situation brief: day, time and location, vitals and money, active critical-path threads, and what the consumed diff reported?',
+        'Does the answer give both receipts together with the earlier-history notice?'] };
     observation.completed = true;
   } catch (error) {
     observation.failure = error instanceof Error ? { name: error.name, message: error.message } : { name: 'unknown' };
