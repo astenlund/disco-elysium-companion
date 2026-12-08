@@ -288,9 +288,13 @@ async function main(): Promise<void> {
     } catch (error) { observation.terminationFailure = error instanceof Error ? error.name : 'unknown'; }
     current = null;
     currentSession = null;
+    // A teardown that cannot prove the provider stopped retains the root, which also ends the fixture host so the probe can exit.
     if (fixture !== null && observation.terminationVerified === true) {
       try { await fixture.close(); observation.fixtureClosed = true; }
       catch (error) { Object.assign(observation, fixtureCloseFailure(error)); }
+    } else if (fixture !== null) {
+      try { await fixture.retain(); }
+      catch (error) { observation.fixtureRetained = error instanceof Error ? error.name : 'unknown'; }
     }
     observation.captureBytes = captureBytes;
     observation.finishedAt = new Date().toISOString();
