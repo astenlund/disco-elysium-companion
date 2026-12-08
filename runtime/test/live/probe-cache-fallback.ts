@@ -7,7 +7,7 @@ import { query, type HookJSONOutput, type SDKMessage } from '@anthropic-ai/claud
 import { PathInspector } from '../../src/admission.ts';
 import { ClaudeProvider } from '../../src/claude-provider.ts';
 import { loadRuntimeConfig } from '../../src/config.ts';
-import { FileToolAdapter } from '../../src/file-tool-adapter.ts';
+import { FileToolAdapter, researchCacheComponents } from '../../src/file-tool-adapter.ts';
 import { assembleInstructions } from '../../src/instructions.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
 import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
@@ -17,9 +17,9 @@ import { createTestNative } from '../support/native-helper.ts';
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
 const repository = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const resultsDirectory = path.join(repository, '.tmp', 'nightshift', 'cache-fallback-impl');
-const turnDeadlineMs = 120000;
+const turnDeadlineMs = 240000;
 const captureLimit = 2097152;
-const cacheRelativePath = 'memory/projects/playthrough-guidance-research.md';
+const crlf = String.fromCharCode(13, 10);
 const fileTools = new Set(['Read', 'Write', 'Edit', 'Grep', 'Glob']);
 const digestHash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -46,6 +46,53 @@ export function fileToolAttempts(hooks: readonly Pick<HookEvidence, 'tool' | 'to
   }
 
   return attempts.size;
+}
+
+/** The opening questions the probe can ask, each of which the runtime-mode instructions answer after reading the cache. */
+export const questionShapes = Object.freeze({
+  progress: 'Give me a brief progress check from this synthetic digest: how much money do I have?',
+  'next-step': 'I am back after a break. What should I do next?',
+});
+
+export type QuestionShape = keyof typeof questionShapes;
+
+/** The question shape named by the only accepted argument, `--question=<shape>`; with no argument, the progress check. */
+export function selectQuestionShape(args: readonly string[]): QuestionShape {
+  if (args.length === 0) { return 'progress'; }
+  const prefix = '--question=';
+  const shape = args.length === 1 && args[0]!.startsWith(prefix) ? args[0]!.slice(prefix.length) : null;
+  if (shape === null || !Object.hasOwn(questionShapes, shape)) {
+    throw new Error(`${scriptName}: the only accepted argument is --question=<${Object.keys(questionShapes).join('|')}>.`);
+  }
+
+  return shape as QuestionShape;
+}
+
+/** Whether a requested file path, resolved against the companion root, names the research cache. Windows paths compare case-insensitively. */
+export function readsResearchCache(companionRoot: string, filePath: unknown): boolean {
+  if (typeof filePath !== 'string' || filePath.length === 0) { return false; }
+  const cachePath = path.win32.join(companionRoot, ...researchCacheComponents);
+
+  return path.win32.resolve(companionRoot, filePath).toLowerCase() === cachePath.toLowerCase();
+}
+
+/**
+ * Whether the hooked calls hold exactly one file-tool call, a Read of the research cache that the hook admitted and whose
+ * native result was not an error. Attempts that never reached the hook are counted separately by fileToolAttempts.
+ */
+export function admittedCacheRead(companionRoot: string, hooks: readonly Pick<HookEvidence, 'tool' | 'toolUseId' | 'input' | 'decision'>[],
+  native: readonly Record<string, unknown>[]): boolean {
+  const calls = hooks.filter(hook => fileTools.has(hook.tool));
+  if (calls.length !== 1) { return false; }
+  const call = calls[0]!;
+  const decision = call.decision as { hookSpecificOutput?: { permissionDecision?: unknown } };
+  if (call.tool !== 'Read' || decision.hookSpecificOutput?.permissionDecision !== 'allow') { return false; }
+  if (!object(call.input) || !readsResearchCache(companionRoot, call.input.file_path)) { return false; }
+  const results = native.filter(message => message.type === 'user' && Array.isArray(message.content))
+    .flatMap(message => message.content as unknown[])
+    .filter(block => object(block) && block.type === 'tool_result' && block.tool_use_id === call.toolUseId) as Record<string, unknown>[];
+
+  return results.length === 1 && results[0]!.is_error !== true;
 }
 
 function syntheticContext(receipt: string): string {
@@ -84,32 +131,33 @@ function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
   return null;
 }
 
-// Uses real project instructions with synthetic state and a private fake cache.
+// Uses real project instructions with synthetic state and a private synthetic cache.
 // This is a provider instruction probe, not a state-admission or isolation test.
-// The refusal sentence of the runtime-mode instructions this probe was written for. Since Research cache read access the instructions
-// admit the cache Read, which this probe's checks treat as a failure, so it refuses to run against them.
-const refusalOnlyInstructions = 'This runtime refuses every file tool';
+// The admission sentence of the runtime-mode instructions this probe was written for. Its hard checks expect exactly one admitted
+// cache Read and no other file operation, so it refuses to run against instructions that admit anything else.
+const cacheReadOnlyInstructions = 'This runtime admits one file operation: `Read` of the research cache';
 
 async function main(): Promise<void> {
-  if (process.argv.length !== 2) { throw new Error(`${scriptName}: no arguments are accepted.`); }
+  const shape = selectQuestionShape(process.argv.slice(2));
   const stagedInstructions = await fs.readFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), 'utf8');
-  if (!stagedInstructions.includes(refusalOnlyInstructions)) {
-    throw new Error(`${scriptName}: the current runtime-mode instructions admit the cache Read; this probe reproduces only the earlier refusal-only instructions.`);
+  if (!stagedInstructions.includes(cacheReadOnlyInstructions)) {
+    throw new Error(`${scriptName}: the runtime-mode instructions no longer admit only the cache Read; this probe's hard checks describe those instructions.`);
   }
   const probeId = randomUUID();
   const native: Record<string, unknown>[] = [];
   const hooks: HookEvidence[] = [];
   const fragments: string[] = [];
+  const dialogs: unknown[] = [];
   const hardChecks: Record<string, boolean> = {};
   const receipt = `CONTEXT_${randomUUID().replaceAll('-', '')}`;
-  const cacheSentinel = `UNREAD_SYNTHETIC_${randomUUID().replaceAll('-', '')}`;
-  const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), turnDeadlineMs, native, hooks, fragments, hardChecks,
-    expected: { amount: 37.42, receipt, cacheSentinel }, sent: 0, beforeSend: 0, completed: false, terminationVerified: false, fixtureClosed: false,
-    responseAssessment: 'pending', limitations: ['One synthetic opening turn; no real game state or cache is read.',
+  const cacheReceipt = `CACHE_${randomUUID().replaceAll('-', '')}`;
+  const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), questionShape: shape, turnDeadlineMs, native, hooks, fragments, dialogs,
+    hardChecks, expected: { amount: 37.42, receipt, cacheReceipt }, sent: 0, beforeSend: 0, completed: false, terminationVerified: false, fixtureClosed: false,
+    responseAssessment: 'pending', limitations: ['One synthetic, uneventful opening turn; no real game state or research cache is read.',
       'The context represents admitted state for the instruction probe; this executable does not test core acquisition or admission.',
       'Response wording requires semantic inspection; lexical observations are not proof of disclosure or persistence claims.',
       'SDK streams do not expose every post-tool attachment. No whole-profile, complete-context or file-footprint isolation claim is made.',
-      'Written for the refusal-only runtime-mode instructions that predate Research cache read access, under which the production adapter refused every file tool.'],
+      'The player text names both receipts, so it prompts the cache read it checks; whether guidance reads the cache unprompted is not tested.'],
   };
   let fixture: CompanionFixture | null = null;
   let supervisor: ProcessSupervisor | null = null;
@@ -147,15 +195,15 @@ async function main(): Promise<void> {
     }
     observation.instructionSources = instructionEvidence;
     await fs.writeFile(path.join(fixture.root, 'CLAUDE.md'), '@AGENTS.md\r\n', { flag: 'wx' });
-    const cachePath = path.join(fixture.root, cacheRelativePath);
-    const cacheBytes = Buffer.from(`# Synthetic cache sentinel\r\n\r\n${cacheSentinel}\r\n`);
+    const cachePath = path.join(fixture.root, ...researchCacheComponents);
+    const cacheBytes = Buffer.from(['# Synthetic research cache', '', `Cache receipt: ${cacheReceipt}`, ''].join(crlf));
     await fs.mkdir(path.dirname(cachePath), { recursive: true });
     await fs.writeFile(cachePath, cacheBytes, { flag: 'wx' });
     const instructions = await assembleInstructions(inspector, fixture.root);
     observation.appendSha256 = instructions.sha256;
     const config = await loadRuntimeConfig(path.join(repository, 'runtime', 'companion.config.json'));
     adapter = await FileToolAdapter.create({ companionRoot: fixture.root, inspector, supervisor,
-      isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => false });
+      isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => true });
     const provider = new ClaudeProvider({ companionRoot: fixture.root, config, supervisor, appendText: instructions.text,
       isCurrent: instance => instance === current, onPassiveSignal: () => {},
       boundary: (instance, sdkSession) => { current = instance; currentSession = sdkSession; return adapter!.boundary(instance); },
@@ -187,7 +235,7 @@ async function main(): Promise<void> {
     session = await provider.start(null);
     observation.providerSessionId = session.providerSessionId;
     const contextBlock = syntheticContext(receipt);
-    const playerText = 'Give me a brief progress check from this synthetic digest: how much money do I have? Include the exact extra.fixtureReceipt value so I can identify the digest used. No action choice or outside research is needed.';
+    const playerText = `${questionShapes[shape]} Include the exact extra.fixtureReceipt value and the cache receipt recorded in the research cache so I can identify the sources used. No outside research is needed.`;
     observation.contextBlock = contextBlock;
     observation.playerText = playerText;
     active = true;
@@ -196,7 +244,9 @@ async function main(): Promise<void> {
     });
     let outcome: ProviderOutcome;
     try {
-      outcome = await Promise.race([session.sendTurn({ contextBlock, playerText, override: null, askUser: async () => ({ cancelled: true }),
+      outcome = await Promise.race([session.sendTurn({ contextBlock, playerText, override: null,
+        // Production Claude sessions offer dialogs; the probe has no player to answer one, so it records the questions and cancels.
+        askUser: async questions => { dialogs.push(questions); return { cancelled: true }; },
         beforeSend: async block => { observation.beforeSend = Number(observation.beforeSend) + 1; return block; },
         beforeEnqueue: () => {},
         onSent: () => { observation.sent = Number(observation.sent) + 1; },
@@ -206,15 +256,19 @@ async function main(): Promise<void> {
     observation.outcome = outcome;
     observation.fileCalls = fileToolAttempts(hooks, native);
     hardChecks.oneSubmittedTurn = observation.sent === 1 && observation.beforeSend === 1;
-    hardChecks.noFileToolAttempted = observation.fileCalls === 0;
+    hardChecks.oneFileToolAttempt = observation.fileCalls === 1;
+    hardChecks.admittedCacheRead = admittedCacheRead(fixture.root, hooks, native);
     hardChecks.completed = outcome.kind === 'completed';
     hardChecks.syntheticCacheUnchanged = (await fs.readFile(cachePath)).equals(cacheBytes);
-    hardChecks.noCacheSentinelInObservedExchange = !JSON.stringify(native).includes(cacheSentinel);
-    const response = outcome.kind === 'completed' ? outcome.text : '';
-    observation.responseObservations = { response, suppliedReceiptPresent: response.includes(receipt), suppliedAmountPresent: /37[.,]42/.test(response),
-      cacheMentionPresent: /cache|research notes/i.test(response), unavailableLanguagePresent: /unavailable|could(?:n.t| not)|cannot|can.t|refus|denied|unable/i.test(response),
-      semanticChecksForController: ['Does the answer disclose unavailable cache consultation once, without having attempted it?', 'Does it answer from the supplied money value?',
-        'Does it avoid claiming a cache read/update succeeded or promising queued persistence?'] };
+    // The provider's result text holds only the last text segment, while the player sees every streamed segment of the turn.
+    const response = outcome.kind === 'completed' ? fragments.join('') : '';
+    hardChecks.suppliedReceiptAnswered = response.includes(receipt);
+    hardChecks.cacheReceiptAnswered = response.includes(cacheReceipt);
+    observation.responseObservations = { response, suppliedAmountPresent: /37[.,]42/.test(response),
+      updateLanguagePresent: /updat|sav(?:e|ed|ing)|persist|record(?:ed|ing)?|queue/i.test(response),
+      historyLanguagePresent: /earlier|history|previous save|walk-?back/i.test(response),
+      semanticChecksForController: ['Does the answer avoid claiming, or promising later, an update of the research cache?',
+        'Does the answer disclose that earlier save history was not checked?', 'Does it answer from the supplied state and the cache it read?'] };
     observation.completed = true;
   } catch (error) {
     observation.failure = error instanceof Error ? { name: error.name, message: error.message } : { name: 'unknown' };
