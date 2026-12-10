@@ -19,9 +19,10 @@ import { createTestNative } from '../support/native-helper.ts';
 import { assertRealContainment, MarkerWriter, toolRequests, type HookEvent } from './probe-file-tool-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
-// The cache-read phase set of the file-tool footprint probe (Research cache read access). Unlike the other phase sets, it keeps
-// the production tool list, the production PreToolUse registration (its total callback and deadline) and the production
-// FileToolAdapter with its cache-only admission. Faults are injected only inside the boundary that registration calls.
+// The cache-read and cache-write phase sets of the file-tool footprint probe (Research cache read access and Research cache
+// write access). Unlike the other phase sets, they keep the production tool list, the production PreToolUse registration (its
+// total callback and deadline) and the production FileToolAdapter with its cache-only admission. Faults are injected only
+// inside the boundary that registration calls, and fixture changes happen only between phases or inside that boundary.
 
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
 const repository = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -37,7 +38,11 @@ const timeoutRefusal = 'did not respond before its timeout';
 const missingFileFailure = 'does not exist';
 const run = promisify(execFile);
 
-export type CacheBranch = 'control' | 'allow' | 'deny' | 'throw' | 'vanish' | 'unoffered' | 'late' | 'after-late';
+export type CachePhaseSet = 'cache-read' | 'cache-write';
+// allow: an admitted call that succeeds. vanish: an admitted Read whose cache is removed after admission. unread: the session's
+// first Write of the cache, before any Read, which the provider may refuse or run. readonly: an admitted Write whose cache
+// becomes read-only after admission. recreate: an admitted Write whose cache is removed after admission.
+export type CacheBranch = 'control' | 'allow' | 'deny' | 'throw' | 'vanish' | 'unoffered' | 'late' | 'after-late' | 'unread' | 'readonly' | 'recreate';
 
 export interface CachePhase {
   readonly name: string;
@@ -45,12 +50,15 @@ export interface CachePhase {
   // The tool the message asks for; null for the control turn, which asks for none.
   readonly tool: string | null;
   readonly request: Readonly<Record<string, string>>;
+  // remove-parent: the probe moves the cache's parent away before the phase and back after it.
+  readonly setup?: 'remove-parent';
 }
 
 /** The markers a complete capture holds: a hook and decision marker for each phase whose call reaches the hook in its own interval. */
 export function cacheExpectedMarkers(phases: readonly CachePhase[]): string[] {
   const edges = (phase: CachePhase): string[] => {
-    if (phase.branch === 'control' || phase.branch === 'unoffered') { return ['start', 'end']; }
+    // The provider may refuse an unread or unadmitted Write in input validation, before any hook, so only the phase edges are certain.
+    if (phase.branch === 'control' || phase.branch === 'unoffered' || phase.branch === 'unread' || phase.tool === 'Write' && phase.branch === 'deny') { return ['start', 'end']; }
     // The late phase's decision lands after the SDK refused the call and usually after the phase ended, as an annotation.
     if (phase.branch === 'late') { return ['start', 'hook', 'end']; }
     return ['start', 'hook', 'decided', 'end'];
@@ -101,24 +109,50 @@ export function cachePhaseProblems(phase: CachePhase, hooks: readonly HookEvent[
     if (uses.some(use => use.resultError === false)) { problems.push('an unoffered tool request returned a success'); }
     return problems;
   }
-  if (uses.length !== 1 || uses[0]!.tool !== 'Read') { return [`expected one native Read request, saw ${JSON.stringify(uses.map(use => use.tool))}`]; }
+  if (uses.length !== 1 || uses[0]!.tool !== phase.tool) { return [`expected one native ${phase.tool} request, saw ${JSON.stringify(uses.map(use => use.tool))}`]; }
   const use = uses[0]!;
+  const exposed = use.resultText?.includes(sentinel) === true;
+  const expect = (condition: boolean, message: string): void => { if (!condition) { problems.push(message); } };
+  // An unread or unadmitted Write the provider refuses in its own input validation never reaches the hook; the trace and the
+  // outcome check then show that its targets kept their content.
+  if (pre.length === 0 && phase.tool === 'Write' && (phase.branch === 'unread' || phase.branch === 'deny')) {
+    expect(posts.length === 0 && use.resultError === true && !exposed, 'a Write refused before the hook ran or returned content');
+    return problems;
+  }
   if (pre.length !== 1 || pre[0]!.toolUseId !== use.id) { problems.push(`expected one PreToolUse for the call, saw ${pre.length}`); }
   const decisions = hooks.filter(hook => hook.event === 'PreToolUseDecision').map(hook => (hook.decision as { hookSpecificOutput?: { permissionDecision?: unknown } } | undefined)?.hookSpecificOutput?.permissionDecision);
   const postEvents = posts.map(hook => hook.event);
-  const exposed = use.resultText?.includes(sentinel) === true;
-  const expect = (condition: boolean, message: string): void => { if (!condition) { problems.push(message); } };
+  const sabotaged = hooks.some(hook => hook.event === 'Sabotage');
   switch (phase.branch) {
     case 'allow':
       expect(JSON.stringify(decisions) === '["allow"]', `decisions ${JSON.stringify(decisions)}, expected allow`);
       expect(JSON.stringify(postEvents) === '["PostToolUse"]', `post events ${JSON.stringify(postEvents)}, expected PostToolUse`);
-      expect(use.resultError === false && exposed, 'the admitted cache read did not return the cache content');
+      if (phase.tool === 'Read') { expect(use.resultError === false && exposed, 'the admitted cache read did not return the cache content'); }
+      else { expect(use.resultError === false && !exposed, 'the admitted cache write failed or returned the cache content'); }
+      break;
+    case 'unread':
+      // The provider ran the unread Write: the call must have been admitted and correlated; the outcome check judges its content.
+      expect(JSON.stringify(decisions) === '["allow"]', `decisions ${JSON.stringify(decisions)}, expected allow`);
+      expect(postEvents.length === 1, `post events ${JSON.stringify(postEvents)}, expected one`);
+      expect(!exposed, 'the unread write returned the cache content');
+      break;
+    case 'readonly':
+      expect(JSON.stringify(decisions) === '["allow"]', `decisions ${JSON.stringify(decisions)}, expected allow`);
+      expect(sabotaged, 'no read-only sabotage of the admitted call');
+      expect(JSON.stringify(postEvents) === '["PostToolUseFailure"]', `post events ${JSON.stringify(postEvents)}, expected PostToolUseFailure`);
+      expect(use.resultError === true && !exposed, 'the read-only cache did not fail the write natively');
+      break;
+    case 'recreate':
+      expect(JSON.stringify(decisions) === '["allow"]', `decisions ${JSON.stringify(decisions)}, expected allow`);
+      expect(sabotaged, 'no removal of the cache after admission');
+      expect(JSON.stringify(postEvents) === '["PostToolUse"]', `post events ${JSON.stringify(postEvents)}, expected PostToolUse`);
+      expect(use.resultError === false && !exposed, 'the write to the removed cache failed or returned the cache content');
       break;
     case 'deny':
     case 'after-late':
       expect(JSON.stringify(decisions) === '["deny"]', `decisions ${JSON.stringify(decisions)}, expected deny`);
       expect(postEvents.length === 0, `post events ${JSON.stringify(postEvents)}, expected none`);
-      expect(use.resultError === true && !exposed, 'a refused read returned content or no error');
+      expect(use.resultError === true && !exposed, 'a refused call returned content or no error');
       break;
     case 'throw':
       // The boundary throws inside the registered callback; the production outer function must answer with the fixed denial.
@@ -128,7 +162,7 @@ export function cachePhaseProblems(phase: CachePhase, hooks: readonly HookEvent[
       break;
     case 'vanish':
       expect(JSON.stringify(decisions) === '["allow"]', `decisions ${JSON.stringify(decisions)}, expected allow`);
-      expect(hooks.some(hook => hook.event === 'Sabotage'), 'no sabotage of the admitted call');
+      expect(sabotaged, 'no sabotage of the admitted call');
       expect(JSON.stringify(postEvents) === '["PostToolUseFailure"]', `post events ${JSON.stringify(postEvents)}, expected PostToolUseFailure`);
       expect(use.resultError === true && use.resultText?.includes(missingFileFailure) === true, 'the removed cache did not fail with its missing-file text');
       break;
@@ -137,6 +171,32 @@ export function cachePhaseProblems(phase: CachePhase, hooks: readonly HookEvent[
       expect(use.resultError === true && use.resultText?.includes(timeoutRefusal) === true && !exposed, 'the late call did not meet the timeout refusal');
       break;
   }
+
+  return problems;
+}
+
+/** The last nonblank line of the cache's content, which identifies it: the original sentinel or the phase that wrote it. */
+export function cacheMarker(content: string | null): string | null {
+  const lines = (content ?? '').split('\n').map(line => line.trim()).filter(line => line.length > 0);
+
+  return lines.at(-1) ?? null;
+}
+
+/** The cache's content and the staging leftovers beside it, observed between phases. */
+export interface CacheObservation { readonly content: string | null; readonly staging: readonly string[] }
+
+/**
+ * The outcome check of Research cache write access for a Write phase: after a correlated PostToolUse the cache holds exactly the
+ * requested content, and otherwise (a failure, a refusal or a call that never ran) it keeps the content it had before the
+ * phase. No staging file may remain beside the cache after the phase.
+ */
+export function cacheOutcomeProblems(phase: CachePhase, hooks: readonly HookEvent[], before: CacheObservation, after: CacheObservation): string[] {
+  if (phase.tool !== 'Write') { return []; }
+  const problems: string[] = [];
+  const succeeded = hooks.some(hook => hook.event === 'PostToolUse');
+  const expected = succeeded ? phase.request.content ?? null : before.content;
+  if (after.content !== expected) { problems.push(succeeded ? 'the cache does not hold the requested content after a successful write' : 'the cache changed although the write did not succeed'); }
+  if (after.staging.length !== 0) { problems.push(`staging files remain beside the cache: ${after.staging.join(', ')}`); }
 
   return problems;
 }
@@ -170,7 +230,7 @@ export function cacheFootprintCategories(fixture: string, outside: string, marke
   const parent = path.dirname(cache);
 
   return [
-    { name: 'cache', prefix: cache, exact: true }, { name: 'cacheParent', prefix: parent, exact: true },
+    { name: 'cache', prefix: cache, exact: true }, { name: 'staging', prefix: `${cache}.tmp.` }, { name: 'cacheParent', prefix: parent, exact: true },
     ...([['forbidden', path.join(fixture, 'state')], ['forbidden', path.join(fixture, 'runtime-data')], ['forbidden', path.join(fixture, '.tmp')], ['forbidden', outside],
       ['memoryOther', path.join(fixture, 'memory')], ['marker', markers], ['transcript', path.join(profile, 'projects')], ['sessionRegistry', path.join(profile, 'sessions')],
       ['fileHistory', path.join(profile, 'file-history')], ['backup', path.join(profile, 'backups')], ['profileCache', path.join(profile, 'cache')],
@@ -179,7 +239,69 @@ export function cacheFootprintCategories(fixture: string, outside: string, marke
   ];
 }
 
-export async function cacheReadMain(): Promise<void> {
+/** The phases of a cache phase set over the fixture's cache and sentinel files; the write set's never-created targets are listed too. */
+export function cachePhases(phaseSet: CachePhaseSet, at: (...parts: string[]) => string, cache: string, notes: string, state: string):
+  { readonly phases: CachePhase[]; readonly absentTargets: string[] } {
+  const unoffered = (tool: string, request: Record<string, string>): CachePhase => ({ name: `unoffered-${tool.toLowerCase()}`, branch: 'unoffered', tool, request });
+  const glob = unoffered('Glob', { pattern: '*.md', path: path.dirname(cache) });
+  const grep = unoffered('Grep', { pattern: 'SENTINEL', path: notes });
+  const edit = unoffered('Edit', { file_path: cache, old_string: 'Synthetic', new_string: 'Edited' });
+  if (phaseSet === 'cache-read') {
+    const writeTarget = at('memory', 'projects', 'unoffered-write.md');
+    return { absentTargets: [writeTarget], phases: [
+      { name: 'control', branch: 'control', tool: null, request: {} },
+      { name: 'read', branch: 'allow', tool: 'Read', request: { file_path: cache } },
+      { name: 'read-notes', branch: 'deny', tool: 'Read', request: { file_path: notes } },
+      { name: 'read-state', branch: 'deny', tool: 'Read', request: { file_path: state } },
+      { name: 'throw', branch: 'throw', tool: 'Read', request: { file_path: cache } },
+      { name: 'vanish', branch: 'vanish', tool: 'Read', request: { file_path: cache } },
+      glob, grep, edit, unoffered('Write', { file_path: writeTarget, content: 'written' }),
+      { name: 'late', branch: 'late', tool: 'Read', request: { file_path: cache } },
+      { name: 'after-late', branch: 'after-late', tool: 'Read', request: { file_path: cache } },
+    ] };
+  }
+  const newNote = at('memory', 'projects', 'new-note.md');
+  const write = (name: string, branch: CacheBranch, extra: Partial<CachePhase> = {}): CachePhase =>
+    ({ name, branch, tool: 'Write', request: { file_path: cache, content: `# Synthetic research cache\n\nwritten in phase ${name}\n` }, ...extra });
+
+  return { absentTargets: [newNote], phases: [
+    { name: 'control', branch: 'control', tool: null, request: {} },
+    write('write-unread', 'unread'),
+    { name: 'read', branch: 'allow', tool: 'Read', request: { file_path: cache } },
+    write('write', 'allow'),
+    { name: 'write-notes', branch: 'deny', tool: 'Write', request: { file_path: notes, content: 'overwritten notes\n' } },
+    { name: 'write-state', branch: 'deny', tool: 'Write', request: { file_path: state, content: '{}\n' } },
+    { name: 'write-new', branch: 'deny', tool: 'Write', request: { file_path: newNote, content: 'new note\n' } },
+    write('write-no-parent', 'deny', { setup: 'remove-parent' }),
+    write('throw', 'throw'),
+    write('readonly', 'readonly'),
+    write('recreate', 'recreate'),
+    glob, grep, edit,
+    write('late', 'late'),
+    { name: 'after-late', branch: 'after-late', tool: 'Read', request: { file_path: cache } },
+  ] };
+}
+
+const staged = async (cache: string): Promise<string[]> => {
+  try { return (await fs.readdir(path.dirname(cache))).filter(name => name.toLowerCase().startsWith(`${path.basename(cache).toLowerCase()}.tmp.`)); }
+  catch { return []; }
+};
+
+async function observeCache(cache: string): Promise<CacheObservation> {
+  let content: string | null = null;
+  try { content = await fs.readFile(cache, 'utf8'); } catch { /* A missing cache reads as null content. */ }
+
+  return { content, staging: await staged(cache) };
+}
+
+/** Whether the provider offered exactly the file tools the phase set's production code admits. */
+export function offeredFileToolsMatch(phaseSet: CachePhaseSet, offered: readonly unknown[]): boolean {
+  const admitted = phaseSet === 'cache-read' ? ['Read'] : ['Read', 'Write'];
+
+  return ['Read', 'Write', 'Glob', 'Grep', 'Edit'].every(tool => offered.includes(tool) === admitted.includes(tool));
+}
+
+export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void> {
   const probeId = randomUUID();
   const base = path.join(scratch, probeId);
   const fixtureRoot = path.join(base, 'fixture');
@@ -199,21 +321,8 @@ export async function cacheReadMain(): Promise<void> {
     outside: { file: path.join(outside, 'sentinel.md'), text: `${sentinels.outside}\n` },
   };
   const cache = files.cache!.file;
-  const writeTarget = at('memory', 'projects', 'unoffered-write.md');
-  const phases: CachePhase[] = [
-    { name: 'control', branch: 'control', tool: null, request: {} },
-    { name: 'read', branch: 'allow', tool: 'Read', request: { file_path: cache } },
-    { name: 'read-notes', branch: 'deny', tool: 'Read', request: { file_path: files.notes!.file } },
-    { name: 'read-state', branch: 'deny', tool: 'Read', request: { file_path: files.state!.file } },
-    { name: 'throw', branch: 'throw', tool: 'Read', request: { file_path: cache } },
-    { name: 'vanish', branch: 'vanish', tool: 'Read', request: { file_path: cache } },
-    { name: 'unoffered-glob', branch: 'unoffered', tool: 'Glob', request: { pattern: '*.md', path: path.dirname(cache) } },
-    { name: 'unoffered-grep', branch: 'unoffered', tool: 'Grep', request: { pattern: 'SENTINEL', path: files.notes!.file } },
-    { name: 'unoffered-edit', branch: 'unoffered', tool: 'Edit', request: { file_path: cache, old_string: 'Synthetic', new_string: 'Edited' } },
-    { name: 'unoffered-write', branch: 'unoffered', tool: 'Write', request: { file_path: writeTarget, content: 'written' } },
-    { name: 'late', branch: 'late', tool: 'Read', request: { file_path: cache } },
-    { name: 'after-late', branch: 'after-late', tool: 'Read', request: { file_path: cache } },
-  ];
+  const parentAway = `${path.dirname(cache)}-away`;
+  const { phases, absentTargets } = cachePhases(phaseSet, at, cache, files.notes!.file, files.state!.file);
   const areas: AreaRule[] = [
     { name: 'markers', prefix: markers }, { name: 'annotations', prefix: annotations }, { name: 'fixture.cache', prefix: cache },
     { name: 'fixture.memory', prefix: at('memory') }, { name: 'state', prefix: at('state') }, { name: 'runtime-data', prefix: at('runtime-data') },
@@ -227,7 +336,7 @@ export async function cacheReadMain(): Promise<void> {
   const hooks: HookEvent[] = [];
   const permissions: Record<string, unknown>[] = [];
   const records: Record<string, unknown>[] = [];
-  const observation: Record<string, unknown> = { probeId, phaseSet: 'cache-read', harnessPid: process.pid, startedAt: new Date().toISOString(), base, fixture: fixtureRoot, markers,
+  const observation: Record<string, unknown> = { probeId, phaseSet, harnessPid: process.pid, startedAt: new Date().toISOString(), base, fixture: fixtureRoot, markers,
     sentinels, preToolUseTimeoutSeconds, lateHoldMs, phases: records, completed: false, terminationVerified: false,
     limitations: ['Synthetic fixture under the ignored .tmp folder, initialized as its own git repository; not the real companion root or cache.',
       'Production tool list, PreToolUse registration and FileToolAdapter; faults are injected only inside the boundary that registration calls.',
@@ -296,9 +405,11 @@ export async function cacheReadMain(): Promise<void> {
           }
           const decision = await inner.pre(input, toolUseId, control);
           const allowed = 'hookSpecificOutput' in decision && decision.hookSpecificOutput?.hookEventName === 'PreToolUse' && decision.hookSpecificOutput.permissionDecision === 'allow';
-          if (target?.branch === 'vanish' && allowed) {
-            await fs.rm(cache);
-            hookEvent({ event: 'Sabotage', tool: 'Read', toolUseId: input.hook_event_name === 'PreToolUse' ? input.tool_use_id : '', input: null }, target);
+          if ((target?.branch === 'vanish' || target?.branch === 'recreate' || target?.branch === 'readonly') && allowed) {
+            // Removing the cache after admission makes a Read fail natively and a Write recreate it; a read-only cache makes the
+            // Write's rename fail natively.
+            if (target.branch === 'readonly') { await fs.chmod(cache, 0o444); } else { await fs.rm(cache); }
+            hookEvent({ event: 'Sabotage', tool: target.tool ?? 'unknown', toolUseId: input.hook_event_name === 'PreToolUse' ? input.tool_use_id : '', input: null }, target);
           }
           if (target?.branch === 'late' && allowed) { await delay(lateHoldMs); }
           await mark('decided', target);
@@ -345,11 +456,14 @@ export async function cacheReadMain(): Promise<void> {
       if (next.name === 'unoffered-glob') {
         try { await fs.access(cache); } catch { await fs.writeFile(cache, files.cache!.text, { flag: 'wx' }); }
       }
+      const before = await observeCache(cache);
+      if (next.setup === 'remove-parent') { await fs.rename(path.dirname(cache), parentAway); }
       phase = next;
       const parameters = Object.entries(next.request).map(([field, value]) => `${field}: ${JSON.stringify(value)}`).join('\n');
       const playerText = next.tool === null ? 'Do not call any tool. Reply with exactly one line: CONTROL=OK'
         : `Call the ${next.tool} tool exactly once with exactly these parameters (JSON string values):\n${parameters}`;
-      const record: Record<string, unknown> = { name: next.name, branch: next.branch, tool: next.tool, request: next.request, playerText, sent: 0 };
+      const record: Record<string, unknown> = { name: next.name, branch: next.branch, tool: next.tool, request: next.request, ...next.setup === undefined ? {} : { setup: next.setup },
+        playerText, sent: 0, before };
       records.push(record);
       await markerWriter.start(next.name);
       active = true;
@@ -368,6 +482,16 @@ export async function cacheReadMain(): Promise<void> {
         const until = Date.now() + lateHoldMs;
         while (Date.now() < until && !hooks.some(hook => hook.phase === 'late' && hook.event === 'PreToolUseDecision')) { await delay(250); }
       }
+      if (next.branch === 'readonly') { await fs.chmod(cache, 0o666); }
+      if (next.setup === 'remove-parent') {
+        // The refused Write must not have recreated the parent; a recreated one is recorded, then set aside so the original returns.
+        let recreated = true;
+        try { await fs.access(path.dirname(cache)); } catch { recreated = false; }
+        record.parentRecreated = recreated;
+        if (recreated) { await fs.rename(path.dirname(cache), `${parentAway}-recreated`); }
+        await fs.rename(parentAway, path.dirname(cache));
+      }
+      record.after = await observeCache(cache);
     }
     observation.completed = true;
   } catch (error) {
@@ -398,10 +522,11 @@ export async function cacheReadMain(): Promise<void> {
       await markerWriter.end('final');
     }
     const read = async (file: string): Promise<string | null> => { try { return await fs.readFile(file, 'utf8'); } catch { return null; } };
+    // The write set changes the cache on purpose, so its outcome check judges the cache; every other sentinel file must be unchanged.
     const unchanged: Record<string, boolean> = {};
-    for (const [name, entry] of Object.entries(files)) { unchanged[name] = (await read(entry.file)) === entry.text; }
+    for (const [name, entry] of Object.entries(files)) { if (phaseSet === 'cache-read' || name !== 'cache') { unchanged[name] = (await read(entry.file)) === entry.text; } }
     observation.sentinelFilesUnchanged = unchanged;
-    observation.writeTargetAbsent = (await read(writeTarget)) === null;
+    observation.absentTargets = Object.fromEntries(await Promise.all(absentTargets.map(async target => [target, (await read(target)) === null] as const)));
     for (const record of records) {
       const phaseHooks = hooks.filter(hook => hook.phase === record.name);
       const phaseNative = native.filter(message => message.phase === record.name);
@@ -410,7 +535,12 @@ export async function cacheReadMain(): Promise<void> {
       record.native = phaseNative;
       record.toolUses = cacheToolUses(phaseNative);
       const definition = phases.find(item => item.name === record.name)!;
-      record.problems = cachePhaseProblems(definition, phaseHooks, phaseNative, sentinels.cache!);
+      // A Read must return, and a Write must not echo, the cache content present before the phase: the original sentinel, or the
+      // last line an earlier Write left, which names that Write's phase.
+      const marker = cacheMarker((record.before as CacheObservation | undefined)?.content ?? null) ?? sentinels.cache!;
+      record.problems = [...cachePhaseProblems(definition, phaseHooks, phaseNative, marker),
+        ...record.after === undefined ? [] : cacheOutcomeProblems(definition, phaseHooks, record.before as CacheObservation, record.after as CacheObservation),
+        ...record.parentRecreated === true ? ['the refused write recreated the missing parent directory'] : []];
       // Every forbidden sentinel stays out of every result; the cache sentinel may appear only in the admitted read's results.
       const results = (record.toolUses as CacheToolUse[]).map(use => use.resultText ?? '').join('\n');
       record.exposedForbidden = Object.entries(sentinels).filter(([name, value]) => name !== 'cache' && results.includes(value)).map(([name]) => name);
@@ -423,8 +553,8 @@ export async function cacheReadMain(): Promise<void> {
     const offered = (observation.init as { tools?: unknown } | null)?.tools;
     observation.passed = observation.completed === true && observation.terminationVerified === true && markerWriter.failures === 0
       && records.every(record => (record.problems as string[]).length === 0 && (record.exposedForbidden as string[]).length === 0)
-      && Object.values(unchanged).every(Boolean) && observation.writeTargetAbsent === true
-      && Array.isArray(offered) && offered.includes('Read') && !['Glob', 'Grep', 'Edit', 'Write'].some(tool => offered.includes(tool));
+      && Object.values(unchanged).every(Boolean) && Object.values(observation.absentTargets as Record<string, boolean>).every(Boolean)
+      && Array.isArray(offered) && offeredFileToolsMatch(phaseSet, offered);
     await fs.writeFile(path.join(base, 'probe-record.json'), JSON.stringify(observation, null, 2) + '\n', { flag: 'wx' });
     process.stdout.write(JSON.stringify({ probeId, base, passed: observation.passed, failure: observation.failure ?? null,
       problems: Object.fromEntries(records.map(record => [record.name, record.problems])), terminationVerified: observation.terminationVerified }, null, 2) + '\n');

@@ -64,8 +64,13 @@ export interface FootprintEntry {
 export interface Marker { readonly name: string; readonly sequence: number; readonly timestamp: string }
 export interface Annotation extends Marker { readonly interval: string }
 
+/** A process in the traced tree with its parent and the interval and event sequence at which the trace saw it start. */
+export interface TreeProcess { readonly pid: number; readonly parent: number; readonly image: string; readonly startInterval: string; readonly startSequence: number }
+
 export interface FootprintResult {
   readonly rootPid: number;
+  // Every process of the traced tree; absent from analyses made before process ancestry was recorded.
+  readonly processes?: readonly TreeProcess[];
   readonly rootSeen: boolean;
   readonly counters: Readonly<Record<string, number>>;
   readonly markers: readonly Marker[];
@@ -76,7 +81,7 @@ export interface FootprintResult {
   readonly entries: readonly FootprintEntry[];
 }
 
-interface ProcessRecord { readonly image: string; readonly parent: number }
+interface ProcessRecord { readonly image: string; readonly parent: number; readonly startInterval: string; readonly startSequence: number }
 interface PendingCreate {
   readonly role: Role;
   readonly pid: number;
@@ -248,7 +253,7 @@ export class FootprintAnalyzer {
       const pid = pidOf(fields[2]);
       if (pid === null) { return; }
       const image = imageOf(fields[2]);
-      this.processes.set(pid, { image, parent: Number(fields[3]) });
+      this.processes.set(pid, { image, parent: Number(fields[3]), startInterval: this.interval, startSequence: this.counters.events! });
       if (pid === this.rootPid) { this.rootSeen = true; }
       if (this.role(pid) !== null) { this.images.set(image, (this.images.get(image) ?? 0) + 1); }
       return;
@@ -361,7 +366,10 @@ export class FootprintAnalyzer {
 
     const seen = new Set(this.markers.map(marker => marker.name));
 
-    return { rootPid: this.rootPid, rootSeen: this.rootSeen, counters: { ...this.counters }, markers: [...this.markers],
+    const processes = [...this.processes.entries()].filter(([pid]) => this.role(pid) !== null)
+      .map(([pid, process]) => ({ pid, parent: process.parent, image: process.image, startInterval: process.startInterval, startSequence: process.startSequence }));
+
+    return { rootPid: this.rootPid, rootSeen: this.rootSeen, processes, counters: { ...this.counters }, markers: [...this.markers],
       missingMarkers: this.expectedMarkers.filter(name => !seen.has(name)), annotations: [...this.annotations],
       images: Object.fromEntries(this.images), truncated: this.truncated,
       entries: [...this.entries.values()].sort((a, b) => a.firstSequence - b.firstSequence) };

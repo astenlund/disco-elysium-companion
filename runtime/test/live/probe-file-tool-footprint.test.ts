@@ -55,14 +55,14 @@ test('admits an unrequested field only when it is the tool\'s default at its def
 
 test('selects the basic phase set by default and a named set from --phases', () => {
   // Arrange
-  const valid = [[], ['--phases=basic'], ['--phases=branches'], ['--phases=gaps'], ['--phases=overwrite-fail']];
+  const valid = [[], ['--phases=basic'], ['--phases=branches'], ['--phases=gaps'], ['--phases=overwrite-fail'], ['--phases=cache-read'], ['--phases=cache-write']];
   const invalid = [['--phases=all'], ['--phases'], ['branches'], ['--phases=basic', '--phases=branches']];
 
   // Act
   const selected = valid.map(args => selectedPhaseSet(args));
 
   // Assert
-  assert.deepEqual(selected, ['basic', 'basic', 'branches', 'gaps', 'overwrite-fail']);
+  assert.deepEqual(selected, ['basic', 'basic', 'branches', 'gaps', 'overwrite-fail', 'cache-read', 'cache-write']);
   for (const args of invalid) { assert.throws(() => selectedPhaseSet(args), /usage/); }
 });
 

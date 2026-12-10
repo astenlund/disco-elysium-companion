@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 
-import { cachePhaseProblems, type CachePhase } from './probe-cache-read-footprint.ts';
-import { configurationLookup, judgeCall, preDecisionTouches, startupMissingPaths } from './judge-cache-read-footprint.ts';
+import { cacheMarker, cacheOutcomeProblems, cachePhaseProblems, offeredFileToolsMatch, type CachePhase } from './probe-cache-read-footprint.ts';
+import { backgroundTreeAccess, configurationLookup, isFileSystemMetadata, judgeCall, preDecisionTouches, stagingLeftovers, startupMissingPaths, touchedTargets } from './judge-cache-read-footprint.ts';
 import type { FootprintEntry } from './trace-footprint.ts';
 
 const root = path.win32.join('C:', 'companion');
 const cache = path.win32.join(root, 'memory', 'projects', 'playthrough-guidance-research.md');
 const config = path.win32.join('C:', 'Users', 'player', 'AppData', 'Roaming', 'Anthropic');
-const layout = { companionRoot: root, executableRoot: path.win32.join('C:', 'sdk'), targets: {} };
+const layout = { companionRoot: root, executableRoot: path.win32.join('C:', 'sdk') };
 
 function entry(fields: Partial<FootprintEntry> & Pick<FootprintEntry, 'kind' | 'path'>): FootprintEntry {
   return { interval: 'read.decided', role: 'provider', image: 'claude.exe', area: 'other', category: 'other', detail: '', count: 1, firstSequence: 1, statuses: ['0x00000000'], pids: [1], ...fields };
@@ -134,4 +134,172 @@ test('cache-read phase checks require the branch outcome the design names', () =
   assert.ok(refusedRead.length > 0);
   assert.deepEqual(unofferedQuiet, []);
   assert.ok(unofferedHooked.length > 0);
+});
+
+test('an admitted Write may read the cache and stage, rename and delete beside it, but no other change passes', () => {
+  // Arrange
+  const staging = `${cache}.tmp.4242.0123456789ab`;
+  const entries = [
+    entry({ interval: 'write.decided', kind: 'read', path: cache }),
+    entry({ interval: 'write.decided', kind: 'create', path: staging }),
+    entry({ interval: 'write.decided', kind: 'write', path: staging }),
+    entry({ interval: 'write.decided', kind: 'rename', path: staging }),
+    entry({ interval: 'write.decided', kind: 'renameTarget', path: cache, detail: `from=${staging}` }),
+    entry({ interval: 'write.decided', kind: 'open', path: path.win32.dirname(cache) }),
+    entry({ interval: 'write.decided', kind: 'write', path: cache }),
+    entry({ interval: 'write.decided', kind: 'renameTarget', path: cache, detail: `from=${path.win32.join(root, 'state', 'x.tmp')}` }),
+    entry({ interval: 'write.decided', kind: 'create', path: path.win32.join(path.win32.dirname(cache), 'other.md') }),
+    entry({ interval: 'write.decided', kind: 'create', path: path.win32.join(path.win32.dirname(cache), 'nested', 'playthrough-guidance-research.md.tmp.1.a') }),
+  ];
+
+  // Act
+  const write = judgeCall(entries, layout, new Set(), false, new Map(), true).map(item => item.verdict);
+  const read = judgeCall(entries.slice(0, 5), layout, new Set(), false).map(item => item.verdict);
+
+  // Assert
+  assert.deepEqual(write, ['cache', 'staging', 'staging', 'staging', 'cache', 'pathResolution', 'violation', 'violation', 'violation', 'violation']);
+  assert.deepEqual(read, ['cache', 'violation', 'violation', 'violation', 'violation']);
+});
+
+test('a staging file an admitted Write created but neither renamed nor deleted in its interval is a leftover', () => {
+  // Arrange
+  const renamed = `${cache}.tmp.1.aaaaaaaaaaaa`;
+  const deleted = `${cache}.tmp.1.bbbbbbbbbbbb`;
+  const kept = `${cache}.tmp.1.cccccccccccc`;
+  const entries = [
+    entry({ interval: 'write.decided', kind: 'create', path: renamed }), entry({ interval: 'write.decided', kind: 'rename', path: renamed }),
+    entry({ interval: 'write.decided', kind: 'create', path: deleted }), entry({ interval: 'write.decided', kind: 'delete', path: deleted }),
+    entry({ interval: 'write.decided', kind: 'create', path: kept }), entry({ interval: 'write.end', kind: 'delete', path: kept }),
+  ];
+
+  // Act
+  const leftovers = stagingLeftovers(entries, 'write.decided', root);
+
+  // Assert
+  assert.deepEqual(leftovers, [kept.toLowerCase()]);
+});
+
+test('cache-write phase checks accept a provider refusal before the hook only for unread and refused writes, and check the outcome', () => {
+  // Arrange
+  const sentinel = 'SENTINEL_CACHE';
+  const content = '# Synthetic research cache\n\nwritten\n';
+  const write: CachePhase = { name: 'write', branch: 'allow', tool: 'Write', request: { file_path: cache, content } };
+  const unread: CachePhase = { ...write, name: 'write-unread', branch: 'unread' };
+  const notes: CachePhase = { name: 'write-notes', branch: 'deny', tool: 'Write', request: { file_path: cache, content: 'x' } };
+  const native = (resultError: boolean) => [{ type: 'assistant', toolUses: [{ id: 'toolu_1', name: 'Write' }], content: [] },
+    { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: resultError, content: resultError ? 'File has not been read yet.' : 'File updated.' }] }];
+  const hooks = (phase: string, decision: string, postEvent: string | null) => [
+    { phase, event: 'PreToolUse', tool: 'Write', toolUseId: 'toolu_1', at: 1, input: null },
+    { phase, event: 'PreToolUseDecision', tool: 'Write', toolUseId: 'toolu_1', at: 2, input: null, decision: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision } } },
+    ...(postEvent === null ? [] : [{ phase, event: postEvent, tool: 'Write', toolUseId: 'toolu_1', at: 3, input: null }]),
+  ];
+  const before = { content: 'old', staging: [] };
+
+  // Act
+  const admitted = cachePhaseProblems(write, hooks('write', 'allow', 'PostToolUse'), native(false), sentinel);
+  const admittedWithoutHook = cachePhaseProblems(write, [], native(true), sentinel);
+  const unreadRefused = cachePhaseProblems(unread, [], native(true), sentinel);
+  const notesRefused = cachePhaseProblems(notes, [], native(true), sentinel);
+  const saved = cacheOutcomeProblems(write, hooks('write', 'allow', 'PostToolUse'), before, { content, staging: [] });
+  const notSaved = cacheOutcomeProblems(write, hooks('write', 'allow', 'PostToolUse'), before, { content: 'old', staging: [] });
+  const failedButChanged = cacheOutcomeProblems(write, hooks('write', 'allow', 'PostToolUseFailure'), before, { content, staging: [] });
+  const refusedUnchanged = cacheOutcomeProblems(unread, [], before, before);
+  const leftStaging = cacheOutcomeProblems(write, hooks('write', 'allow', 'PostToolUse'), before, { content, staging: ['x.tmp.1.a'] });
+
+  // Assert
+  assert.deepEqual(admitted, []);
+  assert.ok(admittedWithoutHook.length > 0);
+  assert.deepEqual(unreadRefused, []);
+  assert.deepEqual(notesRefused, []);
+  assert.deepEqual(saved, []);
+  assert.ok(notSaved.length > 0);
+  assert.ok(failedButChanged.length > 0);
+  assert.deepEqual(refusedUnchanged, []);
+  assert.ok(leftStaging.length > 0);
+});
+
+test('NTFS metadata files at a volume root or below $Extend are file-system metadata, and nothing else is', () => {
+  // Arrange
+  const paths = ['C:\\$Mft', 'C:\\$LogFile', 'C:\\$Extend\\$UsnJrnl', path.win32.join(root, '$Mft'), 'C:\\$Recycle.Bin\\x', 'C:\\Users\\$Mft', 'C:\\$Recycle.Bin', 'C:\\$WinREAgent'];
+
+  // Act
+  const verdicts = paths.map(isFileSystemMetadata);
+
+  // Assert
+  assert.deepEqual(verdicts, [true, true, true, false, false, false, false, false]);
+});
+
+test('a background provider tree that began before the call\'s hook is independent only outside the companion root and with full ancestry', () => {
+  // Arrange
+  const processes = [
+    { pid: 10, parent: 1, image: 'node.exe', startInterval: 'beforeFirstMarker', startSequence: 1 },
+    { pid: 20, parent: 10, image: 'claude.exe', startInterval: 'beforeFirstMarker', startSequence: 2 },
+    { pid: 30, parent: 20, image: 'git.exe', startInterval: 'throw.decided', startSequence: 50 },
+    { pid: 31, parent: 30, image: 'sh.exe', startInterval: 'readonly.decided', startSequence: 120 },
+    { pid: 40, parent: 20, image: 'git.exe', startInterval: 'readonly.decided', startSequence: 120 },
+  ];
+  const outside = path.win32.join('C:', 'Program Files', 'Git', 'usr', 'bin', 'sh.exe');
+  const access = (pids: number[], target = outside) => entry({ interval: 'readonly.decided', kind: 'open', path: target, pids });
+
+  // Act
+  const results = [
+    backgroundTreeAccess(access([31]), root, processes, 100),
+    backgroundTreeAccess(access([30, 31]), root, processes, 100),
+    backgroundTreeAccess(access([40]), root, processes, 100),
+    backgroundTreeAccess(access([20]), root, processes, 100),
+    backgroundTreeAccess(access([31], cache), root, processes, 100),
+    backgroundTreeAccess(access([31, 30, 31, 30]), root, processes, 100),
+    backgroundTreeAccess(access([99]), root, processes, 100),
+  ];
+  const judged = judgeCall([access([31])], layout, new Set(), false, new Map(), true, { processes, hookSequence: 100 }).map(item => item.verdict);
+  const withoutEvidence = judgeCall([access([31])], layout, new Set(), false, new Map(), true).map(item => item.verdict);
+
+  // Assert
+  assert.deepEqual(results, [true, true, false, false, false, false, false]);
+  assert.deepEqual(judged, ['independent']);
+  assert.deepEqual(withoutEvidence, ['violation']);
+});
+
+test('a refused phase touches a named target by its path, below it, through a staging sibling or by an exact-name lookup of it', () => {
+  // Arrange
+  const notes = path.win32.join(root, 'memory', 'projects', 'notes.md');
+  const folder = path.win32.dirname(notes);
+  const entries = [
+    entry({ interval: 'write-notes.hook', kind: 'enumerate', path: folder, detail: 'pattern=notes.md' }),
+    entry({ interval: 'write-notes.start', kind: 'open', path: notes }),
+    entry({ interval: 'write-notes.decided', kind: 'create', path: `${notes}.tmp.1.abc` }),
+    entry({ interval: 'write-notes.hook', kind: 'enumerate', path: folder, detail: 'pattern=other.md' }),
+    entry({ interval: 'write-notes.hook', kind: 'enumerate', path: folder, detail: 'pattern=*' }),
+    entry({ interval: 'read.hook', kind: 'enumerate', path: folder, detail: 'pattern=notes.md' }),
+  ];
+
+  // Act
+  const touched = touchedTargets(entries, 'write-notes', [notes]).map(item => `${item.kind} ${item.detail}`);
+
+  // Assert
+  assert.deepEqual(touched, ['enumerate pattern=notes.md', 'open ', 'create ']);
+});
+
+test('the cache marker is the last nonblank line of the cache content', () => {
+  // Arrange
+  const contents = ['# Synthetic research cache\n\nSENTINEL_CACHE_1\n', '# Synthetic research cache\r\n\r\nwritten in phase write\r\n\r\n', '', null];
+
+  // Act
+  const markers = contents.map(cacheMarker);
+
+  // Assert
+  assert.deepEqual(markers, ['SENTINEL_CACHE_1', 'written in phase write', null, null]);
+});
+
+test('the cache sets require exactly their admitted file tools to be offered', () => {
+  // Arrange
+  const withWrite = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch', 'Write'];
+  const readOnly = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch'];
+
+  // Act
+  const results = [offeredFileToolsMatch('cache-write', withWrite), offeredFileToolsMatch('cache-write', readOnly),
+    offeredFileToolsMatch('cache-read', readOnly), offeredFileToolsMatch('cache-read', withWrite), offeredFileToolsMatch('cache-write', [...withWrite, 'Edit'])];
+
+  // Assert
+  assert.deepEqual(results, [true, false, true, false, false]);
 });

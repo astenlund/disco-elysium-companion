@@ -16,12 +16,12 @@ import { ProcessSupervisor } from '../../src/process.ts';
 import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
 import { hostedTools, ToolBoundary, toolDenial, type FileTool } from '../../src/tool-boundary.ts';
 import { createTestNative } from '../support/native-helper.ts';
-import { cacheReadMain } from './probe-cache-read-footprint.ts';
+import { cacheFootprintMain } from './probe-cache-read-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
 // Lets each native file tool run once against a private fixture through a test-only admitting boundary, so a kernel
-// trace taken around this process can record the operation's footprint. Production FileToolAdapter still refuses every
-// file tool; nothing here admits a production operation.
+// trace taken around this process can record the operation's footprint. The cache-read and cache-write phase sets go to
+// probe-cache-read-footprint.ts, which runs the production cache-only admission instead of that boundary.
 
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
 const repository = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -391,14 +391,14 @@ export async function shutDownAndMark(supervisor: Pick<ProcessSupervisor, 'stop'
   if (supervisor !== null) { await markers.end('final'); }
 }
 
-const phaseSets = ['basic', 'branches', 'gaps', 'overwrite-fail', 'cache-read'] as const;
+const phaseSets = ['basic', 'branches', 'gaps', 'overwrite-fail', 'cache-read', 'cache-write'] as const;
 type PhaseSet = typeof phaseSets[number];
 
 /**
  * The phase set named by the optional --phases=<set> argument: basic (each operation once, branches with Read), branches (the
  * branches of Write creating, Edit, both Grep forms and Glob), gaps (Write overwriting's branches and the other native failures),
- * overwrite-fail (a native failure of Write overwriting) or cache-read (the production cache-only Read admission, run by
- * probe-cache-read-footprint.ts).
+ * overwrite-fail (a native failure of Write overwriting), cache-read (the production cache-only Read admission) or cache-write
+ * (the production cache-only Write admission beside it); probe-cache-read-footprint.ts runs both cache sets.
  */
 export function selectedPhaseSet(args: readonly string[]): PhaseSet {
   if (args.length === 0) { return 'basic'; }
@@ -410,7 +410,7 @@ export function selectedPhaseSet(args: readonly string[]): PhaseSet {
 
 async function main(): Promise<void> {
   const phaseSet = selectedPhaseSet(process.argv.slice(2));
-  if (phaseSet === 'cache-read') { await cacheReadMain(); return; }
+  if (phaseSet === 'cache-read' || phaseSet === 'cache-write') { await cacheFootprintMain(phaseSet); return; }
   const probeId = randomUUID();
   const base = contained(scratch, path.join(scratch, probeId));
   const fixture = path.join(base, 'fixture');

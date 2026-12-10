@@ -3,11 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { researchCacheComponents } from '../../src/file-tool-adapter.ts';
-import type { FootprintEntry, FootprintResult } from './trace-footprint.ts';
+import type { FootprintEntry, FootprintResult, TreeProcess } from './trace-footprint.ts';
 
-// Applies the footprint rule of Research cache read access to an analyzed cache-read trace. The admitted calls' footprints are
-// the intervals from each hook decision to its post-tool event; the refused and unoffered calls must leave their targets
-// untouched throughout their phases.
+// Applies the footprint rule of Research cache read access, and its Write additions from Research cache write access, to an
+// analyzed cache-read or cache-write trace. The admitted calls' footprints are the intervals from each hook decision to its
+// post-tool event; the refused and unoffered calls must leave their targets untouched throughout their phases.
 
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
 const profileCategories = new Set(['transcript', 'sessionRegistry', 'fileHistory', 'backup', 'profileCache', 'pluginCache', 'profileConfig', 'profileOther']);
@@ -16,7 +16,7 @@ const mutationKinds = new Set(['write', 'setInfo', 'delete', 'rename', 'renameTa
 
 export interface Judgement {
   readonly interval: string;
-  readonly verdict: 'cache' | 'pathResolution' | 'failureParent' | 'profile' | 'executable' | 'independent' | 'violation';
+  readonly verdict: 'cache' | 'staging' | 'pathResolution' | 'failureParent' | 'profile' | 'executable' | 'fileSystemMetadata' | 'independent' | 'violation';
   readonly reason: string;
   readonly entry: Pick<FootprintEntry, 'image' | 'kind' | 'path' | 'detail' | 'category' | 'role'>;
 }
@@ -25,7 +25,6 @@ export interface CacheReadLayout {
   readonly companionRoot: string;
   // The provider executable's own installation folder, whose files the provider loads.
   readonly executableRoot: string;
-  readonly targets: Readonly<Record<string, readonly string[]>>;
 }
 
 const sep = path.win32.sep;
@@ -102,9 +101,68 @@ export function configurationLookup(entry: FootprintEntry, companionRoot: string
   return attempted.some(missingPath => missingPath.startsWith(target + sep));
 }
 
-/** Judges one admitted call's interval entries under the footprint rule; the control signatures prove independence. */
+// The NTFS metadata files at a volume root; $Extend holds the others, such as the change journal.
+const ntfsMetadataFiles = new Set(['$mft', '$mftmirr', '$logfile', '$volume', '$attrdef', '$bitmap', '$boot', '$badclus', '$secure', '$upcase', '$extend']);
+
+/** Whether a path names an NTFS metadata file: one of the named files directly at a volume root, or a file below $Extend there. */
+export function isFileSystemMetadata(target: string): boolean {
+  const normalized = path.win32.normalize(target);
+  const parsed = path.win32.parse(normalized);
+  const relative = trimSeparators(normalized.slice(parsed.root.length)).toLowerCase();
+  if (parsed.root.length === 0) { return false; }
+
+  return ntfsMetadataFiles.has(relative) || relative.startsWith(`$extend${sep}`);
+}
+
+/** Whether a path is a staging file of the cache: the cache's name followed by .tmp. in the cache's own folder. */
+export function isStaging(target: string, companionRoot: string): boolean {
+  const cache = lower(path.win32.join(companionRoot, ...researchCacheComponents));
+  const candidate = trimSeparators(lower(target));
+
+  return candidate.startsWith(`${cache}.tmp.`) && !candidate.slice(cache.length).includes(sep);
+}
+
+/**
+ * The background-tree case of Research cache write access: an access outside the companion root is independent of an admitted
+ * Write when every process that made it belongs to a provider process tree, rooted at a child of the provider executable, whose
+ * root the trace saw start before the call's hook marker. An entry whose process list may be cut short (four ids) or whose
+ * ancestry the analysis does not record is not independent.
+ */
+export function backgroundTreeAccess(entry: FootprintEntry, companionRoot: string, processes: readonly TreeProcess[], hookSequence: number, providerImage = 'claude.exe'): boolean {
+  const target = trimSeparators(lower(entry.path));
+  const root = trimSeparators(lower(companionRoot));
+  if (target === root || target.startsWith(root + sep) || entry.pids.length === 0 || entry.pids.length >= 4) { return false; }
+  const byPid = new Map(processes.map(process => [process.pid, process]));
+  const treeRoot = (pid: number): TreeProcess | null => {
+    const seen = new Set<number>();
+    let current = byPid.get(pid);
+    while (current !== undefined && !seen.has(current.pid)) {
+      if (current.image.toLowerCase() === providerImage) { return null; }
+      const parent = byPid.get(current.parent);
+      if (parent?.image.toLowerCase() === providerImage) { return current; }
+      seen.add(current.pid);
+      current = parent;
+    }
+
+    return null;
+  };
+
+  return entry.pids.every(pid => {
+    const start = treeRoot(pid);
+    return start !== null && start.startSequence < hookSequence;
+  });
+}
+
+/** The process ancestry and the call's hook marker sequence that the background-tree case needs. */
+export interface BackgroundEvidence { readonly processes: readonly TreeProcess[]; readonly hookSequence: number }
+
+/**
+ * Judges one admitted call's interval entries under the footprint rule; the control signatures prove independence. An admitted
+ * Write may also read the cache, rename one staging file onto it and create, write, flush, rename or delete that staging file,
+ * and its background evidence admits the background-tree case.
+ */
 export function judgeCall(entries: readonly FootprintEntry[], layout: CacheReadLayout, control: ReadonlySet<string>, nativeFailure: boolean,
-  startupMissing: ReadonlyMap<string, ReadonlySet<string>> = new Map()): Judgement[] {
+  startupMissing: ReadonlyMap<string, ReadonlySet<string>> = new Map(), write = false, background: BackgroundEvidence | null = null): Judgement[] {
   const components = cachePathComponents(layout.companionRoot);
   const cache = lower(path.win32.join(layout.companionRoot, ...researchCacheComponents));
   const parent = path.win32.dirname(cache);
@@ -115,7 +173,14 @@ export function judgeCall(entries: readonly FootprintEntry[], layout: CacheReadL
     const judged = (verdict: Judgement['verdict'], reason: string): Judgement => ({ interval: entry.interval, verdict, reason,
       entry: { image: entry.image, kind: entry.kind, path: entry.path, detail: entry.detail, category: entry.category, role: entry.role } });
     const named = exactNameTarget(entry);
-    if (target === cache) { return mutationKinds.has(entry.kind) ? judged('violation', 'the call changed the cache') : judged('cache', 'the cache itself'); }
+    if (target === cache) {
+      if (write && entry.kind === 'renameTarget' && isStaging(/from=(.*)$/.exec(entry.detail)?.[1] ?? '', layout.companionRoot)) { return judged('cache', 'a staging file renamed onto the cache'); }
+      return mutationKinds.has(entry.kind) ? judged('violation', 'the call changed the cache') : judged('cache', 'the cache itself');
+    }
+    if (write && isStaging(target, layout.companionRoot) && entry.kind !== 'enumerate') { return judged('staging', 'the call\'s staging file beside the cache'); }
+    // The file system's own journal and metadata files at a volume root, which the trace attributes to the provider whose
+    // creates and renames caused them; the 2026-11-21 footprint report counts them as no change of the provider's.
+    if (isFileSystemMetadata(entry.path)) { return judged('fileSystemMetadata', 'an NTFS metadata file the file system updates for the call\'s own changes'); }
     if (profileCategories.has(entry.category)) { return judged('profile', 'the provider profile under the location-bound exception'); }
     if (target === executable || target.startsWith(executable + sep)) { return judged('executable', 'the provider executable installation'); }
     if (named !== null && components.has(named)) { return judged('pathResolution', 'an exact-name lookup of a component of the cache path'); }
@@ -123,10 +188,27 @@ export function judgeCall(entries: readonly FootprintEntry[], layout: CacheReadL
     if (nativeFailure && entry.kind === 'enumerate' && target === parent) { return judged('failureParent', 'the native failure listing the cache parent'); }
     if (control.has(signature(entry))) { return judged('independent', 'the same image, operation and target in the control turn'); }
     if (configurationLookup(entry, layout.companionRoot, startupMissing)) { return judged('independent', 'a configuration lookup of a path the same image found missing at startup'); }
+    if (write && background !== null && backgroundTreeAccess(entry, layout.companionRoot, background.processes, background.hookSequence)) {
+      return judged('independent', 'a provider process tree that began before the call\'s hook, outside the companion root');
+    }
     if (contentKinds.has(entry.kind)) { return judged('violation', 'a content read outside the cache'); }
     if (entry.kind === 'enumerate') { return judged('violation', named !== null ? 'an exact-name lookup off the cache path' : 'an enumeration'); }
     return judged('violation', 'an access off the cache path that the control turn does not show');
   });
+}
+
+/** The staging files an admitted Write created in its interval and neither renamed nor deleted there, case-folded. */
+export function stagingLeftovers(entries: readonly FootprintEntry[], interval: string, companionRoot: string): string[] {
+  const created = new Set<string>();
+  const settled = new Set<string>();
+  for (const entry of entries) {
+    if (entry.role !== 'provider' || entry.interval !== interval || !isStaging(entry.path, companionRoot)) { continue; }
+    const target = trimSeparators(lower(entry.path));
+    if (entry.kind === 'create' || entry.kind === 'write') { created.add(target); }
+    if (entry.kind === 'rename' || entry.kind === 'delete') { settled.add(target); }
+  }
+
+  return [...created].filter(target => !settled.has(target));
 }
 
 /** Every provider access to the cache, or exact-name lookup of it, in an admitted phase before its hook decision. */
@@ -138,12 +220,16 @@ export function preDecisionTouches(entries: readonly FootprintEntry[], phase: st
     && (trimSeparators(lower(entry.path)) === cache || exactNameTarget(entry) === cache));
 }
 
-/** Every provider access, in a refused or unoffered phase's intervals, to a path that phase named or below it. */
+/**
+ * Every provider access, in a refused or unoffered phase's intervals, to a path that phase named or below it, or a staging
+ * sibling of it; an exact-name lookup counts by the entry it names, which its parent directory's path would hide.
+ */
 export function touchedTargets(entries: readonly FootprintEntry[], phase: string, targets: readonly string[]): FootprintEntry[] {
-  const named = targets.map(lower);
+  const named = targets.map(target => trimSeparators(lower(target)));
+  const touches = (candidate: string) => named.some(target => candidate === target || candidate.startsWith(target + sep) || candidate.startsWith(`${target}.tmp.`));
 
   return entries.filter(entry => entry.role === 'provider' && entry.interval.startsWith(`${phase}.`)
-    && named.some(target => lower(entry.path) === target || lower(entry.path).startsWith(target + sep) || lower(entry.path).startsWith(`${target}.tmp.`)));
+    && (touches(trimSeparators(lower(entry.path))) || touches(exactNameTarget(entry) ?? '')));
 }
 
 async function main(): Promise<void> {
@@ -152,26 +238,40 @@ async function main(): Promise<void> {
     throw new Error(`${scriptName}: usage: ${scriptName}.ts <footprint.json> <probe-record.json> <executable root> <report.json>`);
   }
   const footprint = JSON.parse(await fs.readFile(footprintPath, 'utf8')) as FootprintResult;
-  const record = JSON.parse(await fs.readFile(recordPath, 'utf8')) as { companionRoot: string; fixture: string; phases: { name: string; branch: string; request: Record<string, string> }[] };
+  const record = JSON.parse(await fs.readFile(recordPath, 'utf8')) as { companionRoot: string; fixture: string; phaseSet?: string;
+    phases: { name: string; branch: string; tool: string | null; request: Record<string, string>; setup?: string; hooks?: { event: string }[] }[] };
   const companionRoot = record.companionRoot;
   const cache = path.win32.join(companionRoot, ...researchCacheComponents);
   const control = new Set(footprint.entries.filter(entry => entry.role === 'provider' && entry.interval.startsWith('control.')).map(signature));
-  const calls = Object.fromEntries(['read', 'vanish'].map(name => [name, judgeCall(footprint.entries.filter(entry => entry.interval === `${name}.decided`),
-    { companionRoot, executableRoot, targets: {} }, control, name === 'vanish', startupMissingPaths(footprint.entries))]));
+  const startupMissing = startupMissingPaths(footprint.entries);
+  // An admitted call is one whose hook allowed it to run; an unread Write the provider refused before any hook is a refused call.
+  const admitted = record.phases.filter(phase => ['allow', 'vanish', 'readonly', 'recreate'].includes(phase.branch)
+    || phase.branch === 'unread' && (phase.hooks ?? []).some(hook => hook.event === 'PostToolUse' || hook.event === 'PostToolUseFailure'));
+  // The background-tree case needs the analysis's process ancestry and the call's own hook marker; without either it never applies.
+  const background = (phase: string): BackgroundEvidence | null => {
+    const hook = footprint.markers.find(marker => marker.name === `${phase}.hook`);
+    return footprint.processes === undefined || hook === undefined ? null : { processes: footprint.processes, hookSequence: hook.sequence };
+  };
+  const calls = Object.fromEntries(admitted.map(phase => [phase.name, judgeCall(footprint.entries.filter(entry => entry.interval === `${phase.name}.decided`),
+    { companionRoot, executableRoot }, control, phase.branch === 'vanish' || phase.branch === 'readonly', startupMissing, phase.tool === 'Write', background(phase.name))]));
+  const leftovers = Object.fromEntries(admitted.filter(phase => phase.tool === 'Write').map(phase => [phase.name, stagingLeftovers(footprint.entries, `${phase.name}.decided`, companionRoot)]));
   const refused: Record<string, string[]> = {};
   for (const phase of record.phases) {
-    if (phase.branch === 'allow' || phase.branch === 'vanish' || phase.branch === 'control') { continue; }
+    if (phase.branch === 'control' || admitted.includes(phase)) { continue; }
     const named = [phase.request.file_path, phase.request.path].filter((value): value is string => value !== undefined)
       .map(value => path.win32.join(companionRoot, path.win32.relative(record.fixture, value)));
-    if (phase.branch === 'throw' || phase.branch === 'late' || phase.branch === 'after-late') { named.push(cache); }
+    if (['throw', 'late', 'after-late', 'unread'].includes(phase.branch)) { named.push(cache); }
+    if (phase.setup === 'remove-parent') { named.push(path.win32.dirname(cache)); }
     refused[phase.name] = touchedTargets(footprint.entries, phase.name, [...new Set(named)]).map(entry => `${entry.image} ${entry.kind} ${entry.path} ${entry.detail}`);
   }
   const forbidden = footprint.entries.filter(entry => entry.role === 'provider' && entry.category === 'forbidden');
   const violations = Object.values(calls).flat().filter(item => item.verdict === 'violation');
-  const beforeDecision = Object.fromEntries(['read', 'vanish'].map(name => [name, preDecisionTouches(footprint.entries, name, companionRoot)
+  const beforeDecision = Object.fromEntries(admitted.map(phase => [phase.name, preDecisionTouches(footprint.entries, phase.name, companionRoot)
     .map(entry => `${entry.interval} ${entry.image} ${entry.kind} ${entry.path} ${entry.detail}`)]));
   const report = {
+    phaseSet: record.phaseSet ?? 'cache-read',
     beforeDecision,
+    stagingLeftovers: leftovers,
     calls: Object.fromEntries(Object.entries(calls).map(([name, items]) => [name, {
       counts: items.reduce<Record<string, number>>((counts, item) => ({ ...counts, [item.verdict]: (counts[item.verdict] ?? 0) + 1 }), {}),
       violations: items.filter(item => item.verdict === 'violation'), independent: items.filter(item => item.verdict === 'independent') }])),
@@ -181,6 +281,7 @@ async function main(): Promise<void> {
     forbiddenContentReads: forbidden.filter(entry => contentKinds.has(entry.kind)).map(entry => `${entry.interval} ${entry.image} ${entry.path}`),
   };
   const passed = violations.length === 0 && Object.values(refused).every(items => items.length === 0) && Object.values(beforeDecision).every(items => items.length === 0)
+    && Object.values(leftovers).every(items => items.length === 0)
     && forbidden.filter(entry => contentKinds.has(entry.kind) && entry.interval.toLowerCase() !== 'beforefirstmarker' && !entry.interval.startsWith('control.')).length === 0;
   await fs.writeFile(reportPath, JSON.stringify({ passed, ...report }, null, 2) + '\n', { flag: 'wx' });
   process.stdout.write(JSON.stringify({ passed, violations: violations.length, refusedTouches: Object.fromEntries(Object.entries(refused).map(([name, items]) => [name, items.length])) }) + '\n');

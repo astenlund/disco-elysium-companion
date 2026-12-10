@@ -88,6 +88,25 @@ test('separates the provider image and its descendants from the harness and the 
     [['harness', 'node.exe', [100]], ['harnessChild', 'git.exe', [300]], ['provider', 'claude.exe', [200]], ['provider', 'git.exe', [400]]]);
 });
 
+test('records each traced process with its parent and the interval it started in, and no process outside the tree', () => {
+  // Arrange
+  const subject = analyzer();
+  for (const line of [start('node.exe', 100, 1), start('claude.exe', 200, 100), start('other.exe', 400, 1),
+    create('node.exe', 100, '0xm', '0x02000000', 'C:\\fixture\\markers\\write.hook'), start('git.exe', 300, 200)]) {
+    subject.feed(line);
+  }
+
+  // Act
+  const processes = subject.result().processes ?? [];
+  const hook = subject.result().markers.find(marker => marker.name === 'write.hook')!;
+
+  // Assert
+  assert.deepEqual(processes.map(process => [process.pid, process.parent, process.image, process.startInterval]),
+    [[100, 1, 'node.exe', 'beforeFirstMarker'], [200, 100, 'claude.exe', 'beforeFirstMarker'], [300, 200, 'git.exe', 'write.hook']]);
+  assert.ok(processes.find(process => process.pid === 200)!.startSequence < hook.sequence);
+  assert.ok(processes.find(process => process.pid === 300)!.startSequence > hook.sequence);
+});
+
 test('harness marker creates open named intervals for later operations', () => {
   // Arrange
   const subject = analyzer();
