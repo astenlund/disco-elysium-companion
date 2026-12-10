@@ -33,6 +33,7 @@ The user approved an elevated NT Kernel Logger session (`PROC_THREAD`, `LOADER`,
 - The probe record passed: every phase met its expected outcome, no marker write failed, every sentinel file kept its content, the unoffered `Write` target was never created, and termination was verified. The guard discharged after the verified termination.
 - The trace lost no buffer and no event. The analyzer saw the probe's root process and all 39 markers that its options list. It also recorded the two post-tool markers of the `read` and `vanish` phases, which the options do not list, and the late phase's decision as an annotation.
 - The evidence is untracked. The probe record and analyzer options are under `.tmp/nightshift/file-tool-footprint/0e28da37-9c59-42b1-8065-da6fb5513265/`, and the merged trace, the analysis `footprint.json` and the judgement `judgement.json` are under `.tmp/trace-20261205-cache-read/`.
+- Note added 2026-12-10: the judge's check of refused and unoffered phases did not count an exact-name lookup of a named target through its parent directory. After the cache-write run, the judge was corrected to count such lookups and re-judged this analysis into `judgement-20261210-exact-name.json` in the same folder. It still passed, with no touch in any refused or unoffered phase.
 
 An untraced run of the same phase set, probe `fec60231`, preceded the traced run. Every phase met its outcome there too, but that run's pass predicate failed: a lookup bug in the probe kept it from reading the offered tools. The fix changed only that lookup.
 
