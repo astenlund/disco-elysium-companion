@@ -7,8 +7,9 @@ export type FileTool = 'Read' | 'Glob' | 'Grep' | 'Edit' | 'Write';
 const fileTools = new Set<string>(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
 // A file tool is offered to the model only once a slice admits it: a refused tool that is offered can still read its target
 // before PreToolUse runs (Edit), or run unchecked when the hook throws (Read, Grep, Glob). The hook keeps governing admission.
-// Read is admitted for the playthrough research cache only (Research cache read access); FileToolAdapter enforces the cache condition.
-const admittedFileTools: ReadonlySet<FileTool> = new Set(['Read']);
+// Read and Write are admitted for the playthrough research cache only (Research cache read access and Research cache write
+// access); FileToolAdapter enforces the cache condition.
+const admittedFileTools: ReadonlySet<FileTool> = new Set(['Read', 'Write']);
 export const offeredTools: readonly string[] = Object.freeze(hostedTools.filter(tool => !fileTools.has(tool) || admittedFileTools.has(tool as FileTool)));
 export const toolDenial = 'This tool is unavailable for this turn.';
 // The SDK refuses a PreToolUse call whose callback misses this deadline. It lies above the operation guard's five-second

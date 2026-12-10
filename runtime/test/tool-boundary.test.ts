@@ -27,9 +27,9 @@ function post(): PostToolUseHookInput {
 const options = () => ({ signal: new AbortController().signal });
 
 describe('total PreToolUse registration', () => {
-  it('offers Read as the only file tool', () => {
+  it('offers Read and Write as the only file tools', () => {
     // Arrange
-    const expected = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch'];
+    const expected = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch', 'Write'];
 
     // Act
     const offered = [...offeredTools].sort();
@@ -95,23 +95,25 @@ describe('pinned SDK mandatory tool boundary', () => {
     assert.equal(guard.state, 'idle');
   });
 
-  it('denies a file call whose hook signal the SDK aborts at its deadline during preflight, which permits nothing to hold', async () => {
-    // Arrange
-    let finish: (value: FileAdmission) => void = () => {};
-    const pendingAdmission = new Promise<FileAdmission>(resolve => { finish = resolve; });
-    const { boundary, guard } = fixture(pendingAdmission);
-    const deadline = new AbortController();
+  for (const tool of ['Read', 'Write'] as const) {
+    it(`denies a ${tool} whose hook signal the SDK aborts at its deadline during preflight, which permits nothing to hold`, async () => {
+      // Arrange
+      let finish: (value: FileAdmission) => void = () => {};
+      const pendingAdmission = new Promise<FileAdmission>(resolve => { finish = resolve; });
+      const { boundary, guard } = fixture(pendingAdmission);
+      const deadline = new AbortController();
 
-    // Act
-    const request = boundary.pre(pre('Read'), 'tool', { signal: deadline.signal });
-    deadline.abort();
-    finish({ canonicalInput: { file_path: 'C:/admitted/cache.md' }, evidence: {} });
-    const decision = await request as { hookSpecificOutput: { permissionDecision: string } };
+      // Act
+      const request = boundary.pre(pre(tool), 'tool', { signal: deadline.signal });
+      deadline.abort();
+      finish({ canonicalInput: { file_path: 'C:/admitted/cache.md' }, evidence: {} });
+      const decision = await request as { hookSpecificOutput: { permissionDecision: string } };
 
-    // Assert
-    assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny');
-    assert.equal(guard.state, 'idle');
-  });
+      // Assert
+      assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny');
+      assert.equal(guard.state, 'idle');
+    });
+  }
 
   it('holds the owner uncertain when the SDK reports completion before preflight permission', async () => {
     let finish: (value: FileAdmission) => void = () => {};
