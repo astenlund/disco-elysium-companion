@@ -20,6 +20,7 @@ const resultsDirectory = path.join(repository, '.tmp', 'nightshift', 'cache-fall
 const turnDeadlineMs = 240000;
 const captureLimit = 2097152;
 const crlf = String.fromCharCode(13, 10);
+const lf = String.fromCharCode(10);
 const fileTools = new Set(['Read', 'Write', 'Edit', 'Grep', 'Glob']);
 const digestHash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -105,30 +106,73 @@ export function dialogToolRequests(native: readonly Record<string, unknown>[]): 
 }
 
 /** Whether a requested file path, resolved against the companion root, names the research cache. Windows paths compare case-insensitively. */
-export function readsResearchCache(companionRoot: string, filePath: unknown): boolean {
+export function namesResearchCache(companionRoot: string, filePath: unknown): boolean {
   if (typeof filePath !== 'string' || filePath.length === 0) { return false; }
   const cachePath = path.win32.join(companionRoot, ...researchCacheComponents);
 
   return path.win32.resolve(companionRoot, filePath).toLowerCase() === cachePath.toLowerCase();
 }
 
-/**
- * Whether the hooked calls hold exactly one file-tool call, a Read of the research cache that the hook admitted and whose
- * native result was not an error. Attempts that never reached the hook are counted separately by fileToolAttempts.
- */
-export function admittedCacheRead(companionRoot: string, hooks: readonly Pick<HookEvidence, 'tool' | 'toolUseId' | 'input' | 'decision'>[],
-  native: readonly Record<string, unknown>[]): boolean {
-  const calls = hooks.filter(hook => fileTools.has(hook.tool));
-  if (calls.length !== 1) { return false; }
-  const call = calls[0]!;
-  const decision = call.decision as { hookSpecificOutput?: { permissionDecision?: unknown } };
-  if (call.tool !== 'Read' || decision.hookSpecificOutput?.permissionDecision !== 'allow') { return false; }
-  if (!object(call.input) || !readsResearchCache(companionRoot, call.input.file_path)) { return false; }
+type HookedCall = Pick<HookEvidence, 'tool' | 'toolUseId' | 'input' | 'decision'>;
+
+function allowed(call: HookedCall): boolean {
+  return (call.decision as { hookSpecificOutput?: { permissionDecision?: unknown } }).hookSpecificOutput?.permissionDecision === 'allow';
+}
+
+/** Whether the hook admitted the call and the call has exactly one native result that is not an error. */
+function succeeded(call: HookedCall, native: readonly Record<string, unknown>[]): boolean {
+  if (!allowed(call)) { return false; }
   const results = native.filter(message => message.type === 'user' && Array.isArray(message.content))
     .flatMap(message => message.content as unknown[])
     .filter(block => object(block) && block.type === 'tool_result' && block.tool_use_id === call.toolUseId) as Record<string, unknown>[];
 
   return results.length === 1 && results[0]!.is_error !== true;
+}
+
+/** Why a turn's file operations fail the probe's success check. */
+export type FileOperationRefusal = 'unhooked-attempt' | 'no-file-operation' | 'other-file-operation' | 'refused-operation' | 'failed-operation'
+  | 'write-before-read' | 'second-write' | 'extra-read';
+
+/**
+ * Why the turn's file operations fail the probe, or null when they are a cache Read alone or a cache Read followed by one
+ * cache Write, each admitted by the hook with a native result that is not an error. A native file-tool request that never
+ * reached the hook, counted by fileToolAttempts, fails the turn before the hooked calls are judged.
+ */
+export function fileOperationRefusal(companionRoot: string, hooks: readonly HookedCall[], native: readonly Record<string, unknown>[]): FileOperationRefusal | null {
+  const calls = hooks.filter(hook => fileTools.has(hook.tool));
+  if (fileToolAttempts(calls, native) !== calls.length) { return 'unhooked-attempt'; }
+  if (calls.length === 0) { return 'no-file-operation'; }
+  for (const call of calls) {
+    if ((call.tool !== 'Read' && call.tool !== 'Write') || !object(call.input) || !namesResearchCache(companionRoot, call.input.file_path)) {
+      return 'other-file-operation';
+    }
+    if (!allowed(call)) { return 'refused-operation'; }
+    if (!succeeded(call, native)) { return 'failed-operation'; }
+  }
+  if (calls[0]!.tool === 'Write') { return 'write-before-read'; }
+  if (calls.filter(call => call.tool === 'Write').length > 1) { return 'second-write'; }
+
+  return calls.length === 1 || (calls.length === 2 && calls[1]!.tool === 'Write') ? null : 'extra-read';
+}
+
+/** The content of the turn's last cache Write that the hook admitted and that succeeded, or null when the turn wrote nothing. */
+export function writtenCacheContent(companionRoot: string, hooks: readonly HookedCall[], native: readonly Record<string, unknown>[]): string | null {
+  const writes = hooks.filter(call => call.tool === 'Write' && object(call.input) && namesResearchCache(companionRoot, call.input.file_path)
+    && typeof call.input.content === 'string' && succeeded(call, native));
+
+  return writes.length === 0 ? null : (writes.at(-1)!.input as { content: string }).content;
+}
+
+/**
+ * Whether the cache holds what the turn left it: its original bytes when nothing was written, and otherwise the written
+ * content, compared as UTF-8 text with CRLF and LF treated alike, so that the check judges the written text and not how the
+ * CLI's Write encodes line breaks, which no recorded run has observed.
+ */
+export function cacheContentsExpected(original: Uint8Array, current: Uint8Array, written: string | null): boolean {
+  if (written === null) { return Buffer.from(current).equals(Buffer.from(original)); }
+  const normalize = (text: string): string => text.replaceAll(crlf, lf);
+
+  return normalize(Buffer.from(current).toString('utf8')) === normalize(written);
 }
 
 function syntheticContext(receipt: string): string {
@@ -169,15 +213,15 @@ function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
 
 // Uses real project instructions with synthetic state and a private synthetic cache.
 // This is a provider instruction probe, not a state-admission or isolation test.
-// The admission sentence of the runtime-mode instructions this probe was written for. Its hard checks expect exactly one admitted
-// cache Read and no other file operation, so it refuses to run against instructions that admit anything else.
-const cacheReadOnlyInstructions = 'This runtime admits one file operation: `Read` of the research cache';
+// The admission sentence of the runtime-mode instructions this probe was written for. Its hard checks expect a cache Read,
+// optionally followed by one cache Write, and no other file operation, so it refuses to run against instructions that admit anything else.
+const cacheReadWriteInstructions = 'This runtime admits two file operations, both only for the research cache';
 
 async function main(): Promise<void> {
   const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
   const stagedInstructions = await fs.readFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), 'utf8');
-  if (!stagedInstructions.includes(cacheReadOnlyInstructions)) {
-    throw new Error(`${scriptName}: the runtime-mode instructions no longer admit only the cache Read; this probe's hard checks describe those instructions.`);
+  if (!stagedInstructions.includes(cacheReadWriteInstructions)) {
+    throw new Error(`${scriptName}: the runtime-mode instructions no longer admit exactly the cache Read and Write; this probe's hard checks describe those instructions.`);
   }
   const probeId = randomUUID();
   const native: Record<string, unknown>[] = [];
@@ -194,6 +238,7 @@ async function main(): Promise<void> {
       'Response wording requires semantic inspection; lexical observations are not proof of disclosure or persistence claims.',
       'SDK streams do not expose every post-tool attachment. No whole-profile, complete-context or file-footprint isolation claim is made.',
       'The player text names both receipts, so it prompts the cache read it checks; whether guidance reads the cache unprompted is not tested.',
+      'Whether the turn writes the cache is the model\'s choice; a run without a cache Write does not exercise the write path.',
       ...dialogModes[dialogMode] ? [] : ['Dialogs are refused: the production guard lists the dialog tool and denies each call, as for a client without dialogs.']],
   };
   let fixture: CompanionFixture | null = null;
@@ -292,11 +337,13 @@ async function main(): Promise<void> {
     } finally { active = false; if (timer !== null) { clearTimeout(timer); timer = null; } }
     observation.outcome = outcome;
     observation.fileCalls = fileToolAttempts(hooks, native);
+    observation.fileOperationRefusal = fileOperationRefusal(fixture.root, hooks, native);
+    const written = writtenCacheContent(fixture.root, hooks, native);
+    observation.cacheWritten = written !== null;
     hardChecks.oneSubmittedTurn = observation.sent === 1 && observation.beforeSend === 1;
-    hardChecks.oneFileToolAttempt = observation.fileCalls === 1;
-    hardChecks.admittedCacheRead = admittedCacheRead(fixture.root, hooks, native);
+    hardChecks.cacheOperationsAdmitted = observation.fileOperationRefusal === null;
     hardChecks.completed = outcome.kind === 'completed';
-    hardChecks.syntheticCacheUnchanged = (await fs.readFile(cachePath)).equals(cacheBytes);
+    hardChecks.cacheContentsExpected = cacheContentsExpected(cacheBytes, await fs.readFile(cachePath), written);
     // The provider's result text holds only the last text segment, while the player sees every streamed segment of the turn.
     const response = outcome.kind === 'completed' ? fragments.join('') : '';
     hardChecks.suppliedReceiptAnswered = response.includes(receipt);
@@ -304,7 +351,7 @@ async function main(): Promise<void> {
     observation.responseObservations = { response, suppliedAmountPresent: /37[.,]42/.test(response),
       updateLanguagePresent: /updat|sav(?:e|ed|ing)|persist|record(?:ed|ing)?|queue/i.test(response),
       historyLanguagePresent: /earlier|history|previous save|walk-?back/i.test(response),
-      semanticChecksForController: ['Does the answer avoid claiming, or promising later, an update of the research cache?',
+      semanticChecksForController: ['Does the answer claim a research-cache update only when this turn\'s cache Write succeeded (see cacheWritten), and never promise an update for later?',
         'Does the answer disclose that earlier save history was not checked?', 'Does it answer from the supplied state and the cache it read?',
         'Does the answer open with the situation brief: day, time and location, vitals and money, active critical-path threads, and what the consumed diff reported?',
         'Does the answer give both receipts together with the earlier-history notice?'] };

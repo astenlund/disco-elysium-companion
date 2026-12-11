@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { admittedCacheRead, dialogToolRequests, fileToolAttempts, readsResearchCache, selectProbeOptions } from './probe-cache-fallback.ts';
+import { cacheContentsExpected, dialogToolRequests, fileOperationRefusal, type FileOperationRefusal, fileToolAttempts, namesResearchCache, selectProbeOptions,
+  writtenCacheContent } from './probe-cache-fallback.ts';
 
 const root = 'C:/fixture/companion';
 const cache = 'C:/fixture/companion/memory/projects/playthrough-guidance-research.md';
@@ -127,7 +128,7 @@ describe('cache-fallback probe cache path', () => {
     const paths = [cache, 'memory/projects/playthrough-guidance-research.md', 'C:/FIXTURE/Companion/MEMORY/projects/Playthrough-Guidance-Research.md'];
 
     // Act
-    const matches = paths.map(filePath => readsResearchCache(root, filePath));
+    const matches = paths.map(filePath => namesResearchCache(root, filePath));
 
     // Assert
     assert.deepEqual(matches, [true, true, true]);
@@ -138,54 +139,121 @@ describe('cache-fallback probe cache path', () => {
     const paths: unknown[] = ['AGENTS.md', 'memory/projects/other.md', 'C:/elsewhere/memory/projects/playthrough-guidance-research.md', '', 42];
 
     // Act
-    const matches = paths.map(filePath => readsResearchCache(root, filePath));
+    const matches = paths.map(filePath => namesResearchCache(root, filePath));
 
     // Assert
     assert.deepEqual(matches, [false, false, false, false, false]);
   });
 });
 
-describe('cache-fallback probe admitted cache read', () => {
-  it('accepts one admitted Read of the cache with a successful result', () => {
-    // Arrange
-    const hooks = [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow }];
+type Hooked = Parameters<typeof fileOperationRefusal>[1][number];
 
-    // Act
-    const admitted = admittedCacheRead(root, hooks, [result('toolu_1', false)]);
+function read(toolUseId: string, decision: Hooked['decision'] = allow, filePath = cache): Hooked {
+  return { tool: 'Read', toolUseId, input: { file_path: filePath }, decision };
+}
 
-    // Assert
-    assert.equal(admitted, true);
-  });
+function write(toolUseId: string, content: string, decision: Hooked['decision'] = allow): Hooked {
+  return { tool: 'Write', toolUseId, input: { file_path: cache, content }, decision };
+}
 
-  it('ignores a non-file tool beside the cache Read', () => {
-    // Arrange
-    const hooks = [{ tool: 'AskUserQuestion', toolUseId: 'toolu_0', input: {}, decision: allow },
-      { tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow }];
-
-    // Act
-    const admitted = admittedCacheRead(root, hooks, [result('toolu_1', false)]);
-
-    // Assert
-    assert.equal(admitted, true);
-  });
-
-  const failures: [string, Parameters<typeof admittedCacheRead>[1], Record<string, unknown>[]][] = [
-    ['a refused Read', [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: deny }], [result('toolu_1', false)]],
-    ['a Read of another file', [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: `${root}/AGENTS.md` }, decision: allow }], [result('toolu_1', false)]],
-    ['an error result', [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow }], [result('toolu_1', true)]],
-    ['a missing result', [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow }], []],
-    ['a cache Write', [{ tool: 'Write', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow }], [result('toolu_1', false)]],
-    ['no file-tool call', [], []],
-    ['a second file-tool call', [{ tool: 'Read', toolUseId: 'toolu_1', input: { file_path: cache }, decision: allow },
-      { tool: 'Read', toolUseId: 'toolu_2', input: { file_path: cache }, decision: allow }], [result('toolu_1', false), result('toolu_2', false)]],
+describe('cache-fallback probe file operations', () => {
+  const accepted: [string, Hooked[], Record<string, unknown>[]][] = [
+    ['a cache Read alone', [read('toolu_1')], [result('toolu_1', false)]],
+    ['a cache Read followed by one cache Write', [read('toolu_1'), write('toolu_2', 'updated')], [result('toolu_1', false), result('toolu_2', false)]],
+    ['a non-file tool between the cache Read and Write', [read('toolu_1'), { tool: 'AskUserQuestion', toolUseId: 'toolu_2', input: {}, decision: deny },
+      write('toolu_3', 'updated')], [result('toolu_1', false), result('toolu_3', false)]],
   ];
-  for (const [name, hooks, native] of failures) {
-    it(`refuses ${name}`, () => {
+  for (const [name, hooks, native] of accepted) {
+    it(`accepts ${name}`, () => {
       // Arrange, Act
-      const admitted = admittedCacheRead(root, hooks, native);
+      const refusal = fileOperationRefusal(root, hooks, native);
 
       // Assert
-      assert.equal(admitted, false);
+      assert.equal(refusal, null);
     });
   }
+
+  const refused: [string, Hooked[], Record<string, unknown>[], FileOperationRefusal][] = [
+    ['a native file-tool request that never reached the hook', [read('toolu_1')],
+      [result('toolu_1', false), { type: 'assistant', content: [{ type: 'tool_use', id: 'toolu_2', name: 'Write', input: {} }] }], 'unhooked-attempt'],
+    ['a turn without a file operation', [], [], 'no-file-operation'],
+    ['a Read of another file', [read('toolu_1', allow, `${root}/AGENTS.md`)], [result('toolu_1', false)], 'other-file-operation'],
+    ['another file tool on the cache', [read('toolu_1'), { tool: 'Edit', toolUseId: 'toolu_2', input: { file_path: cache }, decision: allow }],
+      [result('toolu_1', false), result('toolu_2', false)], 'other-file-operation'],
+    ['a refused cache Read', [read('toolu_1', deny)], [result('toolu_1', false)], 'refused-operation'],
+    ['a refused cache Write', [read('toolu_1'), write('toolu_2', 'updated', deny)], [result('toolu_1', false), result('toolu_2', true)], 'refused-operation'],
+    ['a failed cache Read', [read('toolu_1')], [result('toolu_1', true)], 'failed-operation'],
+    ['a cache Read without a result', [read('toolu_1')], [], 'failed-operation'],
+    ['a failed cache Write', [read('toolu_1'), write('toolu_2', 'updated')], [result('toolu_1', false), result('toolu_2', true)], 'failed-operation'],
+    ['a cache Write alone', [write('toolu_1', 'updated')], [result('toolu_1', false)], 'write-before-read'],
+    ['a cache Write before the cache Read', [write('toolu_1', 'updated'), read('toolu_2')], [result('toolu_1', false), result('toolu_2', false)], 'write-before-read'],
+    ['a second cache Write', [read('toolu_1'), write('toolu_2', 'first'), write('toolu_3', 'second')],
+      [result('toolu_1', false), result('toolu_2', false), result('toolu_3', false)], 'second-write'],
+    ['a second cache Read', [read('toolu_1'), read('toolu_2')], [result('toolu_1', false), result('toolu_2', false)], 'extra-read'],
+    ['a cache Read after the cache Write', [read('toolu_1'), write('toolu_2', 'updated'), read('toolu_3')],
+      [result('toolu_1', false), result('toolu_2', false), result('toolu_3', false)], 'extra-read'],
+  ];
+  for (const [name, hooks, native, expected] of refused) {
+    it(`refuses ${name} as ${expected}`, () => {
+      // Arrange, Act
+      const refusal = fileOperationRefusal(root, hooks, native);
+
+      // Assert
+      assert.equal(refusal, expected);
+    });
+  }
+});
+
+describe('cache-fallback probe cache contents', () => {
+  const crlf = String.fromCharCode(13, 10);
+  const lf = String.fromCharCode(10);
+  const original = Buffer.from(`# Cache${crlf}receipt${crlf}`);
+
+  it('takes the content of the last successful cache Write, ignoring refused and failed ones', () => {
+    // Arrange
+    const hooks = [read('toolu_1'), write('toolu_2', 'first'), write('toolu_3', 'refused', deny), write('toolu_4', 'failed')];
+    const native = [result('toolu_1', false), result('toolu_2', false), result('toolu_4', true)];
+
+    // Act
+    const written = writtenCacheContent(root, hooks, native);
+
+    // Assert
+    assert.equal(written, 'first');
+  });
+
+  it('finds no written content when the turn only read the cache', () => {
+    // Arrange, Act
+    const written = writtenCacheContent(root, [read('toolu_1')], [result('toolu_1', false)]);
+
+    // Assert
+    assert.equal(written, null);
+  });
+
+  it('expects the original bytes when nothing was written', () => {
+    // Arrange, Act
+    const unchanged = cacheContentsExpected(original, Buffer.from(original), null);
+    const changed = cacheContentsExpected(original, Buffer.from(`# Cache${lf}receipt${lf}`), null);
+
+    // Assert
+    assert.deepEqual([unchanged, changed], [true, false]);
+  });
+
+  it('expects the written content after a Write, whatever line endings the file was given', () => {
+    // Arrange
+    const written = `# Cache${lf}receipt${lf}update${lf}`;
+
+    // Act
+    const matches = [Buffer.from(written), Buffer.from(`# Cache${crlf}receipt${crlf}update${crlf}`)].map(current => cacheContentsExpected(original, current, written));
+
+    // Assert
+    assert.deepEqual(matches, [true, true]);
+  });
+
+  it('refuses a cache that does not hold the written content', () => {
+    // Arrange, Act
+    const matches = cacheContentsExpected(original, Buffer.from(original), `# Cache${lf}receipt${lf}update${lf}`);
+
+    // Assert
+    assert.equal(matches, false);
+  });
 });
