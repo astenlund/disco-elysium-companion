@@ -104,7 +104,7 @@ Host the persistent agent session, supervise the existing state core, own the si
 - ~~Research cache read access.~~ (Shipped; see FEATURES_HISTORY.md.)
 - ~~Research cache write access.~~ (Shipped; see FEATURES_HISTORY.md.)
 - **Native file-tool enablement.** Extend the admission design to address the remaining design inputs the 2026-11-21 footprint traces recorded, pass the file-tool isolation live claim against the pinned SDK for the operations and widened boundaries this slice admits (a cache-only pass from the earlier steps does not cover them), then, after the research cache read and write steps admit `Read` and `Write` for the cache only, admit `Glob`, `Grep` and `Edit`, which the write step kept in file-tool scope, under the designed object-admission contract and widen `Read` and `Write` to their full tool-table boundaries, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes, and a failed widening leaves the cache-only admission in place.
-  **Requires:** none.
+  **Requires:** [Hosted provider refreshes the plugin cache through the user's Git setup](BUGS.md#hosted-provider-refreshes-the-plugin-cache-through-the-users-git-setup).
 
 **Requires:** none.
 
