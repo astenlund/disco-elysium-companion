@@ -245,7 +245,7 @@ describe('Claude provider state machine', () => {
       const session = await fixture.provider.start(sessionId);
       try {
         const expected = { Path: 'synthetic-path', ordinary: '', ANTHROPIC_API_KEY: 'synthetic-api-value', CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '',
-          ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', CLAUDE_CODE_TMPDIR: `C:\\Users\\synthetic\\.claude\\${providerTemporaryFolder}` };
+          ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_TMPDIR: `C:\\Users\\synthetic\\.claude\\${providerTemporaryFolder}` };
         assert.deepEqual(fixture.query.options.env, expected);
         assert.deepEqual(fixture.spawnedEnvironment, expected);
         assert.notEqual(fixture.query.options.env, environment);

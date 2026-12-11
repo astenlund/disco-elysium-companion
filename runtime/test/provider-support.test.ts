@@ -36,6 +36,14 @@ describe('provider setup and source observations', () => {
     assert.equal(environment['missing'], undefined);
   });
 
+  it('disables the CLI auto-updater and drops a plugin auto-update override whatever the inherited spelling or value', () => {
+    for (const inherited of [{}, { disable_autoupdater: '0', force_autoupdate_plugins: '1' }, { DISABLE_AUTOUPDATER: 'false', FORCE_AUTOUPDATE_PLUGINS: 'true' }, { Disable_AutoUpdater: '', Force_AutoUpdate_Plugins: '' }]) {
+      const environment = providerEnvironment({ ...inherited, ...profile });
+      assert.deepEqual(Object.keys(environment).filter(key => /autoupdate/i.test(key)), ['DISABLE_AUTOUPDATER']);
+      assert.equal(environment['DISABLE_AUTOUPDATER'], '1');
+    }
+  });
+
   it('places the CLI temporary root in the configuration directory of the inherited profile', () => {
     const environment = providerEnvironment({ userprofile: 'D:\\Users\\first', USERPROFILE: 'E:\\Users\\second' });
     assert.equal(environment['CLAUDE_CODE_TMPDIR'], `D:\\Users\\first\\.claude\\${providerTemporaryFolder}`);
@@ -65,7 +73,7 @@ describe('provider setup and source observations', () => {
   });
 
   it('admits absent and undefined redirection keys without forwarding undefined aliases', () => {
-    const expected = { ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', CLAUDE_CODE_TMPDIR: profileTemporaryRoot };
+    const expected = { ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_TMPDIR: profileTemporaryRoot };
     assert.deepEqual(providerEnvironment({ ...profile }), expected);
     assert.deepEqual(providerEnvironment({ CLAUDE_CONFIG_DIR: undefined, claude_config_dir: undefined, ...profile }), expected);
   });
@@ -76,7 +84,7 @@ describe('provider setup and source observations', () => {
     const result = providerEnvironment(source);
     assert.deepEqual(result, { ordinary: '  unchanged  ', empty: '', ANTHROPIC_API_KEY: 'synthetic-api-value',
       CLAUDE_CODE_OAUTH_TOKEN: ' synthetic-oauth-value ', ANTHROPIC_AUTH_TOKEN: '', ...profile, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
-      CLAUDE_CODE_TMPDIR: profileTemporaryRoot });
+      DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_TMPDIR: profileTemporaryRoot });
     assert.notEqual(result, source);
     assert.equal(Object.keys(source).length, 7);
     assert.equal(Object.hasOwn(source, 'CLAUDE_CODE_DISABLE_AUTO_MEMORY'), false);

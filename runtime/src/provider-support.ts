@@ -39,10 +39,16 @@ export function providerCapabilities(config: RuntimeConfig): ProviderCapabilitie
 // providerTemporaryRoot below.
 export const providerTemporaryFolder = 'companion-provider-tmp';
 
+// The bundled CLI skips its background plugin and marketplace auto-update, which
+// runs Git with the user's own configuration and SSH keys, when updates are
+// disabled and FORCE_AUTOUPDATE_PLUGINS is unset. DISABLE_AUTOUPDATER also stops
+// the CLI's self-update, which the pinned SDK version makes unwanted anyway.
+const isolationFlags = ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS', 'DISABLE_AUTOUPDATER'] as const;
+
 // Preserve opaque values after rejecting profile redirection, except that the
-// host-session markers below are removed and the isolation flags and
-// CLAUDE_CODE_TMPDIR replace any inherited value. Credentials remain
-// provider-resolved.
+// host-session markers and the plugin auto-update override below are removed
+// and the isolation flags and CLAUDE_CODE_TMPDIR replace any inherited value.
+// Credentials remain provider-resolved.
 export function providerEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
   assertDefaultProviderProfile(source);
   const folded = new Map<string, { key: string; value: string }>();
@@ -56,7 +62,8 @@ export function providerEnvironment(source: NodeJS.ProcessEnv): Record<string, s
   // host flags. Only a fresh player submission can send work in this runtime.
   folded.delete('CLAUDE_CODE_RESUME_INTERRUPTED_TURN');
   folded.delete('CLAUDE_CODE_RESUME_REASON');
-  for (const key of ['CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS']) { folded.set(key, { key, value: '1' }); }
+  folded.delete('FORCE_AUTOUPDATE_PLUGINS');
+  for (const key of isolationFlags) { folded.set(key, { key, value: '1' }); }
   folded.set('CLAUDE_CODE_TMPDIR', { key: 'CLAUDE_CODE_TMPDIR', value: providerTemporaryRoot(folded.get('USERPROFILE')?.value) });
   return Object.fromEntries([...folded.values()].map(({ key, value }) => [key, value]));
 }
