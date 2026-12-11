@@ -1,6 +1,6 @@
 # Plugin refresh suppression, 2026-12-11
 
-This report records how the runtime stops the hosted provider's background plugin refresh, which the [cache-write trace](runtime-cache-write-trace-20261210.md#footprint-rule) caught running Git with the user's global Git configuration and SSH key in the middle of a session. It is the evidence for the bug "Hosted provider refreshes the plugin cache through the user's Git setup".
+This report records how the runtime stops the hosted provider's background plugin refresh, which the [cache-write trace](runtime-cache-write-trace-20261210.md#footprint-rule) caught running Git with the user's global Git configuration and SSH key in the middle of a session. It is the evidence for the retired bug "Hosted provider refreshed the plugin cache through the user's Git setup", archived in [BUGS_HISTORY.md](../BUGS_HISTORY.md).
 
 ## Trigger
 
@@ -39,7 +39,7 @@ The evidence is untracked: the probe record under `.tmp/nightshift/file-tool-foo
 ## Residuals
 
 - At startup the CLI still reads the user's global Git configuration: `claude.exe` reads `~/.gitconfig` itself, and its repository detection runs `git` in the working folder, which reads the global configuration and the file it includes. The 2026-12-10 trace recorded these reads before the first phase and in the control turn, and none of them reached `~/.ssh`. The background refresh was the only traced access to the SSH key.
-- At startup the CLI also sweeps `~/.claude/plugins/cache` for orphaned plugin versions and empty `temp_*` folders, with the auto-updater disabled as well. This sweep runs no Git and makes no network access, but it writes into the user's plugin cache: in the traced run's control turn, `claude.exe` created five `.orphaned_at` markers under `dotnet-agent-skills`.
+- At startup the CLI also sweeps `~/.claude/plugins/cache` for orphaned plugin versions and empty `temp_*` folders, with the auto-updater disabled as well. This sweep runs no Git and makes no network access, but it writes into the user's plugin cache: in the traced run's control turn, `claude.exe` created five `.orphaned_at` markers under `dotnet-agent-skills`. The design already allows such writes: `.claude\` under the user profile is one of the provider's two allowed profile locations, whose observed writes include plugin-cache entries, and the [2026-11-21 footprint report](runtime-file-tool-footprint-20261121.md#provider-writes-outside-the-fixture) recorded the same sweep as allowed.
 
 ## Limits
 
