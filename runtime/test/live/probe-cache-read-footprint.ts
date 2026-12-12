@@ -16,7 +16,7 @@ import type { ProcessSupervisor } from '../../src/process.ts';
 import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
 import { preToolUseTimeoutSeconds, toolDenial, type ToolBoundary } from '../../src/tool-boundary.ts';
 import { createTestNative } from '../support/native-helper.ts';
-import { assertRealContainment, MarkerWriter, toolRequests, type HookEvent } from './probe-file-tool-footprint.ts';
+import { assertRealContainment, MarkerWriter, profileFootprintRules, toolRequests, type HookEvent } from './probe-file-tool-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
 // The cache-read and cache-write phase sets of the file-tool footprint probe (Research cache read access and Research cache
@@ -232,10 +232,8 @@ export function cacheFootprintCategories(fixture: string, outside: string, marke
   return [
     { name: 'cache', prefix: cache, exact: true }, { name: 'staging', prefix: `${cache}.tmp.` }, { name: 'cacheParent', prefix: parent, exact: true },
     ...([['forbidden', path.join(fixture, 'state')], ['forbidden', path.join(fixture, 'runtime-data')], ['forbidden', path.join(fixture, '.tmp')], ['forbidden', outside],
-      ['memoryOther', path.join(fixture, 'memory')], ['marker', markers], ['transcript', path.join(profile, 'projects')], ['sessionRegistry', path.join(profile, 'sessions')],
-      ['fileHistory', path.join(profile, 'file-history')], ['backup', path.join(profile, 'backups')], ['profileCache', path.join(profile, 'cache')],
-      ['pluginCache', path.join(profile, 'plugins')]] as const).map(([name, prefix]) => ({ name, prefix, subtree: true })),
-    { name: 'profileConfig', prefix: `${profile}.json` }, { name: 'profileOther', prefix: profile, subtree: true }, { name: 'temp', prefix: temp, subtree: true },
+      ['memoryOther', path.join(fixture, 'memory')], ['marker', markers]] as const).map(([name, prefix]) => ({ name, prefix, subtree: true })),
+    ...profileFootprintRules(profile, temp),
   ];
 }
 

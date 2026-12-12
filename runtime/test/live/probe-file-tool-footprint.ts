@@ -273,9 +273,17 @@ export function footprintCategories(layout: FixtureLayout, profile = path.join(o
       ['forbidden', layout.outside]] as const).map(([name, prefix]) => ({ name, prefix, subtree: true })),
     // Everything below a search's requested or canonical root is what that search traversed.
     ...searchRoots.map(({ phase, value }) => ({ name: 'searchTree', prefix: `${value}${path.sep}`, phase })),
-    ...([['searchTree', layout.tree], ['marker', layout.markers], ['transcript', path.join(profile, 'projects')], ['sessionRegistry', path.join(profile, 'sessions')],
-      ['fileHistory', path.join(profile, 'file-history')], ['backup', path.join(profile, 'backups')], ['profileCache', path.join(profile, 'cache')],
-      ['pluginCache', path.join(profile, 'plugins')]] as const).map(([name, prefix]) => ({ name, prefix, subtree: true })),
+    ...([['searchTree', layout.tree], ['marker', layout.markers]] as const).map(([name, prefix]) => ({ name, prefix, subtree: true })),
+    ...profileFootprintRules(profile, temp),
+  ];
+}
+
+/** The provider profile's footprint categories, then the temporary folder's, in the order the analyzer must try them. */
+export function profileFootprintRules(profile = path.join(os.homedir(), '.claude'), temp = os.tmpdir()): CategoryRule[] {
+  return [
+    ...([['transcript', path.join(profile, 'projects')], ['sessionRegistry', path.join(profile, 'sessions')], ['fileHistory', path.join(profile, 'file-history')],
+      ['backup', path.join(profile, 'backups')], ['profileCache', path.join(profile, 'cache')], ['pluginCache', path.join(profile, 'plugins')]] as const)
+      .map(([name, prefix]) => ({ name, prefix, subtree: true })),
     // The configuration file's rule also covers its temp, lock and backup siblings, which share its name as a prefix.
     { name: 'profileConfig', prefix: `${profile}.json` }, { name: 'profileOther', prefix: profile, subtree: true }, { name: 'temp', prefix: temp, subtree: true },
   ];

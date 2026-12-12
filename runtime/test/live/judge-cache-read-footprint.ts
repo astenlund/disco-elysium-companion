@@ -10,9 +10,10 @@ import type { FootprintEntry, FootprintResult, TreeProcess } from './trace-footp
 // post-tool event; the refused and unoffered calls must leave their targets untouched throughout their phases.
 
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
-const profileCategories = new Set(['transcript', 'sessionRegistry', 'fileHistory', 'backup', 'profileCache', 'pluginCache', 'profileConfig', 'profileOther']);
+// The provider profile's footprint categories, the approved host-owned provider locations.
+export const profileCategories: ReadonlySet<string> = new Set(['transcript', 'sessionRegistry', 'fileHistory', 'backup', 'profileCache', 'pluginCache', 'profileConfig', 'profileOther']);
 const contentKinds = new Set(['read']);
-const mutationKinds = new Set(['write', 'setInfo', 'delete', 'rename', 'renameTarget', 'setSecurity', 'setEA', 'create']);
+export const mutationKinds: ReadonlySet<string> = new Set(['write', 'setInfo', 'delete', 'rename', 'renameTarget', 'setSecurity', 'setEA', 'create']);
 
 export interface Judgement {
   readonly interval: string;
