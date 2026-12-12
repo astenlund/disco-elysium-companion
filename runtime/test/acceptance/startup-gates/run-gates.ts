@@ -39,6 +39,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repository = path.resolve(here, '../../../..');
 const main = path.join(here, 'gate-main.ts');
 const targetScript = path.join(here, 'target-process.ps1');
+const holdScript = path.join(here, 'hold-file.ps1');
 // Every child run has a deadline; on expiry its whole process tree is killed and the run is recorded as timed out.
 const runTimeoutMs = 240000;
 const longRunTimeoutMs = 420000;
@@ -49,6 +50,7 @@ const recoveryBoundMs = 180000;
 // Fault cases whose settling predecessor did not leave ready safety.
 const unsettled = new Set<string>();
 const only = (process.env['GATES_ONLY'] ?? '').split(',').map(part => part.trim()).filter(part => part !== '');
+const selected = (label: string): boolean => only.length === 0 || label === 'new-save' || only.some(part => label.includes(part));
 const hash = async (location: string): Promise<string> => createHash('sha256').update(await fs.readFile(location)).digest('hex');
 const product = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'HOME'));
 const within = (parent: string, child: string): boolean => { const relative = path.relative(parent, child); return relative === '' || !relative.startsWith('..') && !path.isAbsolute(relative); };
@@ -96,6 +98,7 @@ await execute('pwsh', ['-NoProfile', '-File', switchScript, '-CompanionRoot', ro
 const backend = await openBackend({ companionRoot: root, nativeImage: await testHelperImage() });
 const handover = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
 assert.equal(handover.consumerResult?.success, true);
+const safetyRecord = path.join(backend.scope.dataRoot, 'state-safety.json');
 await backend.shutdown(true);
 
 const stagedSaves: { name: string; sha256: string; mtimeMs: number }[] = [];
@@ -124,7 +127,7 @@ async function act(script: string, action: 'kill' | 'suspend', waitMs: number): 
 const killTree = (pid: number | undefined): Promise<unknown> => pid === undefined ? Promise.resolve() : execute('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => undefined);
 
 async function run(label: string, args: string[], options: RunOptions = {}): Promise<Event> {
-  if (only.length > 0 && label !== 'new-save' && !only.some(part => label.includes(part))) { console.log(JSON.stringify({ label, event: 'skipped' })); return { label, skipped: true }; }
+  if (!selected(label)) { console.log(JSON.stringify({ label, event: 'skipped' })); return { label, skipped: true }; }
   const started = performance.now();
   const child = spawn(process.execPath, [main, root, ...args], { cwd: root, env: options.env ?? product(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   // Registered at spawn: a child killed by a signal has no exit code, and its exit event can precede the end of its output.
@@ -324,6 +327,58 @@ await killAtAttachment('killed-at-attachment-watcher-disabled');
 await run('recovery-watcher-disabled', ['chat', '0'], { expect: disabledWatcherStart });
 await fs.writeFile(configPath, JSON.stringify(config) + newline);
 await run('clean-start-watcher-reenabled', ['chat', '1']);
+
+// Gate: a status-only control. Another process holds the safety record open with no sharing from before the start until the
+// run ends, so the start cannot read safety authority: it must attach a status-only client without starting a provider. The
+// restart after the release is a recovery run.
+const holderExitMs = 30000;
+interface Hold { readonly held: Event; readonly release: () => Promise<Event> }
+/**
+ * Holds `file` from a separate process. Resolves with the holder's first JSON line once the handle is held, or with its failure,
+ * and a release that returns only after the holder has exited and so closed the handle; a holder that outlives the release
+ * file by more than holderExitMs is killed, which closes the handle too.
+ */
+function hold(file: string, releaseFile: string): Promise<Hold> {
+  const child = spawn('pwsh', ['-NoProfile', '-File', holdScript, '-Path', file, '-ReleaseFile', releaseFile], { env: product(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = new Promise<number | null>(resolve => { child.once('exit', code => resolve(code)); });
+  const release = async (): Promise<Event> => {
+    await fs.writeFile(releaseFile, '');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([exited, new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), holderExitMs); })]);
+    clearTimeout(timer);
+    if (outcome !== 'late') { return { released: true, code: outcome }; }
+    await killTree(child.pid);
+    await exited;
+
+    return { released: true, killed: true };
+  };
+  return new Promise(resolve => {
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(-2000); });
+    createInterface({ input: child.stdout }).once('line', line => {
+      let held: Event;
+      try { held = JSON.parse(line) as Event; } catch { held = { held: false, output: line.slice(0, 400) }; }
+      resolve({ held, release });
+    });
+    void exited.then(code => { resolve({ held: { held: false, code, stderr }, release }); });
+  });
+}
+const statusOnlyAttachment: Expectation = record => {
+  if (firstAction(record)['held'] !== true) { return 'the safety record was not held'; }
+  const attached = attachedSnapshot(record);
+  if (resultOf(record)['status'] !== 'completed' || attached === null) { return `the run did not complete attached (${String(resultOf(record)['status'])})`; }
+  if (attached['provider'] === 'ready' || attached['safety'] !== 'unavailable') { return `the run attached with provider ${String(attached['provider'])} and safety ${String(attached['safety'])}`; }
+  return (record['phases'] as string[]).some(phase => phase.startsWith('providerStart@')) ? 'a provider start ran' : null;
+};
+await settle('status-only-safety-held');
+if (selected('status-only-safety-held')) {
+  const releaseSafety = path.join(output, 'release-safety');
+  const holder = await hold(safetyRecord, releaseSafety);
+  // The restart below runs only after the holder has exited, so it cannot still meet the held record.
+  try { await run('status-only-safety-held', ['chat', '0'], { onStart: () => Promise.resolve(holder.held), expect: statusOnlyAttachment }); }
+  finally { report['safetyRelease'] = await holder.release(); }
+}
+await run('restart-after-status-only-safety-held', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy });
 
 report['stagedUnchanged'] = await Promise.all(stagedSaves.map(async save => {
   const location = path.join(saveDirectory, save.name);
