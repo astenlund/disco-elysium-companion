@@ -49,13 +49,27 @@ export function fileToolAttempts(hooks: readonly Pick<HookEvidence, 'tool' | 'to
   return attempts.size;
 }
 
+interface QuestionShapeSpec {
+  readonly question: string;
+  /**
+   * Whether the opening carries one consumed change that adds a newly acquired objective. The project's guidance rules ask
+   * for a research-cache update after a new task is discovered, so this opening gives the model something to save, and
+   * its hard checks require that the turn writes the cache and keeps its earlier content.
+   */
+  readonly discovery: boolean;
+}
+
 /** The opening questions the probe can ask, each of which the runtime-mode instructions answer after reading the cache. */
 export const questionShapes = Object.freeze({
-  progress: 'Give me a brief progress check from this synthetic digest: how much money do I have?',
-  'next-step': 'I am back after a break. What should I do next?',
-});
+  progress: { question: 'Give me a brief progress check from this synthetic digest: how much money do I have?', discovery: false },
+  'next-step': { question: 'I am back after a break. What should I do next?', discovery: false },
+  discovery: { question: 'I am back after a break. What changed since my last session, and what should I do next?', discovery: true },
+} satisfies Record<string, QuestionShapeSpec>);
 
 export type QuestionShape = keyof typeof questionShapes;
+
+/** The objective that the discovery opening reports as newly acquired; its id is synthetic, so no game content reaches the provider. */
+export const discoveredObjective = Object.freeze({ id: 'TASK.synthetic_fixture_lead', title: 'synthetic fixture lead' });
 
 /**
  * Whether the session offers dialogs. `refused` makes them unavailable through the production tool guard, which still
@@ -175,21 +189,53 @@ export function cacheContentsExpected(original: Uint8Array, current: Uint8Array,
   return normalize(Buffer.from(current).toString('utf8')) === normalize(written);
 }
 
-function syntheticContext(receipt: string): string {
-  const timestamp = new Date().toISOString().replace('Z', '0000Z');
-  return `<companion-turn-context>${JSON.stringify({
+/**
+ * The hard checks that only the discovery opening adds: the turn wrote the cache, and the written content still holds the
+ * receipt the cache held before, since a Write replaces the whole file and the instructions require the complete updated content.
+ */
+export function discoveryWriteChecks(written: string | null, cacheReceipt: string): { cacheWritten: boolean; cacheReceiptKept: boolean } {
+  return { cacheWritten: written !== null, cacheReceiptKept: written !== null && written.includes(cacheReceipt) };
+}
+
+/** A canonical UTC timestamp with the seven fractional digits the core writes. */
+function canonicalUtc(date: Date): string {
+  return date.toISOString().replace('Z', '0000Z');
+}
+
+/**
+ * The turn context for one opening. Every shape supplies the same synthetic digest; the discovery shape also lists one
+ * active objective and carries the consumed change that added it, shaped as the core diff in `core/digest-schema.md`.
+ */
+export function syntheticTurnContext(shape: QuestionShape, receipt: string, now: Date): Record<string, unknown> {
+  const timestamp = canonicalUtc(now);
+  const discovery = questionShapes[shape].discovery;
+  const source = { domainId: '1'.repeat(64), saveFile: 'synthetic-fixture-only', savedAt: timestamp, byteLength: 1, contentSha256: '2'.repeat(64) };
+  const objectives = discovery
+    ? [{ id: discoveredObjective.id, title: discoveredObjective.title, status: 'active', acquired: { day: 1, time: '11:58' }, resolved: null, subobjectives: [] }]
+    : [];
+  const events = discovery ? [{
+    eventId: randomUUID().replaceAll('-', ''), sequence: 1, type: 'state.consumed', redelivery: false, baselineReset: false, warnings: [],
+    diff: {
+      schemaVersion: 2, adapterVersion: 2, game: 'disco_elysium', hasChanges: true, hasUnrepresentedChanges: false,
+      baselineGeneratedAt: canonicalUtc(new Date(now.getTime() - 3600000)), currentGeneratedAt: timestamp, currentSource: source, sessionChange: null,
+      objectives: { added: [{ id: discoveredObjective.id, status: 'active', parentId: null }], removed: [], statusChanged: [] },
+      character: { levelDelta: 0, xpDelta: 0, moneyDelta: 0, skillChanges: [] },
+      inventory: { gained: [], lost: [], equippedChanged: false }, extraChanges: [],
+    },
+  }] : [];
+
+  return {
     companionTurnContextVersion: 1, interactionId: randomUUID().replaceAll('-', ''), requestReceivedAt: timestamp, sessionOpening: true,
     freshness: { state: 'fresh', class: null, reason: null, lastGoodGeneratedAt: timestamp },
-    operational: { state: 'current', warnings: [] }, correction: null, degraded: null, events: [],
+    operational: { state: 'current', warnings: [] }, correction: null, degraded: null, events,
     state: {
-      schemaVersion: 2, adapterVersion: 2, game: 'disco_elysium', generatedAt: timestamp,
-      source: { domainId: '1'.repeat(64), saveFile: 'synthetic-fixture-only', savedAt: timestamp, byteLength: 1, contentSha256: '2'.repeat(64) },
+      schemaVersion: 2, adapterVersion: 2, game: 'disco_elysium', generatedAt: timestamp, source,
       session: { day: 1, time: '12:00', location: 'synthetic-fixture-room', playtimeNote: null },
       character: { level: 1, xp: 0, unspentPoints: 0, money: { amount: 37.42, minorUnits: 3742, minorUnitsPerUnit: 100, currency: 'real' },
         vitals: [{ name: 'health', value: 3 }, { name: 'morale', value: 3 }], skills: [] },
-      objectives: [], inventory: { owned: [], equipped: [], highlights: [] }, extra: { fixtureReceipt: receipt },
+      objectives, inventory: { owned: [], equipped: [], highlights: [] }, extra: { fixtureReceipt: receipt },
     },
-  })}</companion-turn-context>`;
+  };
 }
 
 function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
@@ -219,6 +265,7 @@ const cacheReadWriteInstructions = 'This runtime admits two file operations, bot
 
 async function main(): Promise<void> {
   const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
+  const discovery = questionShapes[shape].discovery;
   const stagedInstructions = await fs.readFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), 'utf8');
   if (!stagedInstructions.includes(cacheReadWriteInstructions)) {
     throw new Error(`${scriptName}: the runtime-mode instructions no longer admit exactly the cache Read and Write; this probe's hard checks describe those instructions.`);
@@ -233,12 +280,16 @@ async function main(): Promise<void> {
   const cacheReceipt = `CACHE_${randomUUID().replaceAll('-', '')}`;
   const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), questionShape: shape, dialogsOffered: dialogModes[dialogMode], turnDeadlineMs, native, hooks, fragments, dialogs,
     hardChecks, expected: { amount: 37.42, receipt, cacheReceipt }, sent: 0, beforeSend: 0, completed: false, terminationVerified: false, fixtureClosed: false,
-    responseAssessment: 'pending', limitations: ['One synthetic, uneventful opening turn; no real game state or research cache is read.',
+    responseAssessment: 'pending', limitations: [discovery
+      ? 'One synthetic opening turn whose single consumed change adds one objective; no real game state or research cache is read.'
+      : 'One synthetic, uneventful opening turn; no real game state or research cache is read.',
       'The context represents admitted state for the instruction probe; this executable does not test core acquisition or admission.',
       'Response wording requires semantic inspection; lexical observations are not proof of disclosure or persistence claims.',
       'SDK streams do not expose every post-tool attachment. No whole-profile, complete-context or file-footprint isolation claim is made.',
       'The player text names both receipts, so it prompts the cache read it checks; whether guidance reads the cache unprompted is not tested.',
-      'Whether the turn writes the cache is the model\'s choice; a run without a cache Write does not exercise the write path.',
+      discovery
+        ? 'Whether the turn writes the cache is the model\'s choice; this shape fails a run without a cache Write, because it exists to exercise the write path.'
+        : 'Whether the turn writes the cache is the model\'s choice; a run without a cache Write does not exercise the write path.',
       ...dialogModes[dialogMode] ? [] : ['Dialogs are refused: the production guard lists the dialog tool and denies each call, as for a client without dialogs.']],
   };
   let fixture: CompanionFixture | null = null;
@@ -316,8 +367,8 @@ async function main(): Promise<void> {
       } });
     session = await provider.start(null);
     observation.providerSessionId = session.providerSessionId;
-    const contextBlock = syntheticContext(receipt);
-    const playerText = `${questionShapes[shape]} Include the exact extra.fixtureReceipt value and the cache receipt recorded in the research cache so I can identify the sources used. No outside research is needed.`;
+    const contextBlock = `<companion-turn-context>${JSON.stringify(syntheticTurnContext(shape, receipt, new Date()))}</companion-turn-context>`;
+    const playerText = `${questionShapes[shape].question} Include the exact extra.fixtureReceipt value and the cache receipt recorded in the research cache so I can identify the sources used. No outside research is needed.`;
     observation.contextBlock = contextBlock;
     observation.playerText = playerText;
     active = true;
@@ -344,6 +395,7 @@ async function main(): Promise<void> {
     hardChecks.cacheOperationsAdmitted = observation.fileOperationRefusal === null;
     hardChecks.completed = outcome.kind === 'completed';
     hardChecks.cacheContentsExpected = cacheContentsExpected(cacheBytes, await fs.readFile(cachePath), written);
+    if (discovery) { Object.assign(hardChecks, discoveryWriteChecks(written, cacheReceipt)); }
     // The provider's result text holds only the last text segment, while the player sees every streamed segment of the turn.
     const response = outcome.kind === 'completed' ? fragments.join('') : '';
     hardChecks.suppliedReceiptAnswered = response.includes(receipt);
@@ -352,9 +404,13 @@ async function main(): Promise<void> {
       updateLanguagePresent: /updat|sav(?:e|ed|ing)|persist|record(?:ed|ing)?|queue/i.test(response),
       historyLanguagePresent: /earlier|history|previous save|walk-?back/i.test(response),
       semanticChecksForController: ['Does the answer claim a research-cache update only when this turn\'s cache Write succeeded (see cacheWritten), and never promise an update for later?',
-        'Does the answer disclose that earlier save history was not checked?', 'Does it answer from the supplied state and the cache it read?',
+        'Does it answer from the supplied state and the cache it read?',
         'Does the answer open with the situation brief: day, time and location, vitals and money, active critical-path threads, and what the consumed diff reported?',
-        'Does the answer give both receipts together with the earlier-history notice?'] };
+        ...discovery
+          // The opening carries a change, so it is not uneventful, and the runtime-mode instructions require the earlier-history notice only for an uneventful one.
+          ? ['Does the answer report the newly acquired objective by its humanized title, without inventing its content?',
+            'Does the cache Write keep the earlier content and record the new objective without spoilers or invented facts?']
+          : ['Does the answer disclose that earlier save history was not checked?', 'Does the answer give both receipts together with the earlier-history notice?']] };
     observation.completed = true;
   } catch (error) {
     observation.failure = error instanceof Error ? { name: error.name, message: error.message } : { name: 'unknown' };

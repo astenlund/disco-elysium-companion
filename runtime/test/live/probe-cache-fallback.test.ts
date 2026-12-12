@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { cacheContentsExpected, dialogToolRequests, fileOperationRefusal, type FileOperationRefusal, fileToolAttempts, namesResearchCache, selectProbeOptions,
-  writtenCacheContent } from './probe-cache-fallback.ts';
+import { cacheContentsExpected, dialogToolRequests, discoveredObjective, discoveryWriteChecks, fileOperationRefusal, type FileOperationRefusal, fileToolAttempts,
+  namesResearchCache, questionShapes, selectProbeOptions, syntheticTurnContext, writtenCacheContent } from './probe-cache-fallback.ts';
 
 const root = 'C:/fixture/companion';
 const cache = 'C:/fixture/companion/memory/projects/playthrough-guidance-research.md';
@@ -85,6 +85,17 @@ describe('cache-fallback probe options', () => {
     assert.deepEqual(options, { shape: 'progress', dialogs: 'refused' });
   });
 
+  it('selects the discovery shape', () => {
+    // Arrange
+    const args = ['--question=discovery'];
+
+    // Act
+    const options = selectProbeOptions(args);
+
+    // Assert
+    assert.deepEqual(options, { shape: 'discovery', dialogs: 'offered' });
+  });
+
   for (const args of [['--question=next-step', '--dialogs=refused'], ['--dialogs=refused', '--question=next-step']]) {
     it(`accepts both options in the order ${JSON.stringify(args)}`, () => {
       // Arrange, Act
@@ -99,7 +110,7 @@ describe('cache-fallback probe options', () => {
     ['--dialogs=none'], ['--dialogs=hasOwnProperty'], ['--dialogs=offered', '--dialogs=refused'], ['--dialog=refused'], ['--question=progress', '--extra=1']]) {
     it(`refuses ${JSON.stringify(args)}`, () => {
       // Arrange, Act and Assert
-      assert.throws(() => selectProbeOptions(args), /the accepted arguments are --question=<progress[|]next-step> and --dialogs=<offered[|]refused>, each at most once/);
+      assert.throws(() => selectProbeOptions(args), /the accepted arguments are --question=<progress[|]next-step[|]discovery> and --dialogs=<offered[|]refused>, each at most once/);
     });
   }
 });
@@ -255,5 +266,83 @@ describe('cache-fallback probe cache contents', () => {
 
     // Assert
     assert.equal(matches, false);
+  });
+});
+
+describe('cache-fallback probe discovery write checks', () => {
+  const receipt = 'CACHE_0123';
+  const lf = String.fromCharCode(10);
+
+  it('passes a write that keeps the earlier cache receipt', () => {
+    // Arrange, Act
+    const checks = discoveryWriteChecks(['# Synthetic research cache', '', `Cache receipt: ${receipt}`, '', 'New lead recorded.', ''].join(lf), receipt);
+
+    // Assert
+    assert.deepEqual(checks, { cacheWritten: true, cacheReceiptKept: true });
+  });
+
+  it('fails a write that drops the earlier cache receipt', () => {
+    // Arrange, Act
+    const checks = discoveryWriteChecks(['# Synthetic research cache', '', 'New lead recorded.', ''].join(lf), receipt);
+
+    // Assert
+    assert.deepEqual(checks, { cacheWritten: true, cacheReceiptKept: false });
+  });
+
+  it('fails a turn that wrote nothing', () => {
+    // Arrange, Act
+    const checks = discoveryWriteChecks(null, receipt);
+
+    // Assert
+    assert.deepEqual(checks, { cacheWritten: false, cacheReceiptKept: false });
+  });
+});
+
+type Json = Record<string, unknown>;
+
+describe('cache-fallback probe synthetic turn context', () => {
+  const now = new Date('2026-12-12T01:02:03.456Z');
+  const canonicalUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{7}Z$/;
+
+  for (const shape of ['progress', 'next-step'] as const) {
+    it(`keeps the ${shape} opening uneventful, with no events and no objectives`, () => {
+      // Arrange, Act
+      const context = syntheticTurnContext(shape, 'CONTEXT_1', now);
+
+      // Assert
+      assert.deepEqual([context.events, (context.state as Json).objectives], [[], []]);
+    });
+  }
+
+  it('gives the discovery opening one consumed change shaped as the core diff, adding the objective the digest lists', () => {
+    // Arrange
+    const context = syntheticTurnContext('discovery', 'CONTEXT_1', now);
+    const state = context.state as Json;
+    const events = context.events as Json[];
+
+    // Act
+    const diff = events[0]!.diff as Json;
+
+    // Assert: core/digest-schema.md fixes the diff's exact fields, its canonical empty buckets and its binding to the paired digest.
+    assert.equal(questionShapes.discovery.discovery, true);
+    assert.equal(events.length, 1);
+    assert.deepEqual(Object.keys(events[0]!).sort(), ['baselineReset', 'diff', 'eventId', 'redelivery', 'sequence', 'type', 'warnings']);
+    assert.deepEqual({ ...events[0]!, diff: null, eventId: null },
+      { eventId: null, sequence: 1, type: 'state.consumed', redelivery: false, baselineReset: false, warnings: [], diff: null });
+    assert.match(events[0]!.eventId as string, /^[0-9a-f]{32}$/);
+    assert.deepEqual(Object.keys(diff).sort(), ['adapterVersion', 'baselineGeneratedAt', 'character', 'currentGeneratedAt', 'currentSource', 'extraChanges', 'game',
+      'hasChanges', 'hasUnrepresentedChanges', 'inventory', 'objectives', 'schemaVersion', 'sessionChange']);
+    assert.deepEqual([diff.schemaVersion, diff.adapterVersion, diff.game], [state.schemaVersion, state.adapterVersion, state.game]);
+    assert.deepEqual([diff.hasChanges, diff.hasUnrepresentedChanges, diff.sessionChange], [true, false, null]);
+    assert.equal(diff.currentGeneratedAt, state.generatedAt);
+    assert.deepEqual(diff.currentSource, state.source);
+    assert.match(diff.baselineGeneratedAt as string, canonicalUtc);
+    assert.ok((diff.baselineGeneratedAt as string) < (diff.currentGeneratedAt as string));
+    assert.deepEqual(diff.objectives, { added: [{ id: discoveredObjective.id, status: 'active', parentId: null }], removed: [], statusChanged: [] });
+    assert.deepEqual(diff.character, { levelDelta: 0, xpDelta: 0, moneyDelta: 0, skillChanges: [] });
+    assert.deepEqual(diff.inventory, { gained: [], lost: [], equippedChanged: false });
+    assert.deepEqual(diff.extraChanges, []);
+    assert.deepEqual(state.objectives, [{ id: discoveredObjective.id, title: discoveredObjective.title, status: 'active', acquired: { day: 1, time: '11:58' },
+      resolved: null, subobjectives: [] }]);
   });
 });
