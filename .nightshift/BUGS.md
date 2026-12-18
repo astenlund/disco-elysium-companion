@@ -38,6 +38,12 @@ A 2026-12-03 pair review of the fswatch fix found, by static reading of the bund
 **Requires:** none.
 **External:** user decision on whether managed settings are in the provider contract's scope.
 
+### Swallowed helper close after a failed bootstrap inspection
+
+When `createReadOnlyInspection` fails during `openBackend` in `runtime/src/backend/index.ts`, the start closes the native helper with `helper.close().catch(() => undefined)` and then reports only the inspection's own failure through `phaseFatalError`, even while the helper is not exhausted. The failed-start cleanup rule in the [Go native helper](features/runtime-powershell-dependency.md) design says that a cleanup failure while the helper is not exhausted replaces the original failure. So when that close cannot observe its service's exit (`termination-unverified`), the command never reports it and exits with the inspection's failure instead. No instance guard is held at that point. The open choice is whether to document this path as an exception to the rule or to report the close failure as the rule says. The readback investigation of Nightshift run 2eba6c4d found this on 2026-12-18.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
