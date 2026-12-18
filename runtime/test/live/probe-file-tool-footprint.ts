@@ -399,14 +399,15 @@ export async function shutDownAndMark(supervisor: Pick<ProcessSupervisor, 'stop'
   if (supervisor !== null) { await markers.end('final'); }
 }
 
-const phaseSets = ['basic', 'branches', 'gaps', 'overwrite-fail', 'cache-read', 'cache-write'] as const;
+const phaseSets = ['basic', 'branches', 'gaps', 'overwrite-fail', 'cache-read', 'cache-write', 'unoffered-native'] as const;
 type PhaseSet = typeof phaseSets[number];
 
 /**
  * The phase set named by the optional --phases=<set> argument: basic (each operation once, branches with Read), branches (the
  * branches of Write creating, Edit, both Grep forms and Glob), gaps (Write overwriting's branches and the other native failures),
- * overwrite-fail (a native failure of Write overwriting), cache-read (the production cache-only Read admission) or cache-write
- * (the production cache-only Write admission beside it); probe-cache-read-footprint.ts runs both cache sets.
+ * overwrite-fail (a native failure of Write overwriting), cache-read (the production cache-only Read admission), cache-write
+ * (the production cache-only Write admission beside it) or unoffered-native (native requests for unoffered tools, which a fake
+ * model server injects under the production admission); probe-cache-read-footprint.ts runs the last three sets.
  */
 export function selectedPhaseSet(args: readonly string[]): PhaseSet {
   if (args.length === 0) { return 'basic'; }
@@ -418,7 +419,7 @@ export function selectedPhaseSet(args: readonly string[]): PhaseSet {
 
 async function main(): Promise<void> {
   const phaseSet = selectedPhaseSet(process.argv.slice(2));
-  if (phaseSet === 'cache-read' || phaseSet === 'cache-write') { await cacheFootprintMain(phaseSet); return; }
+  if (phaseSet === 'cache-read' || phaseSet === 'cache-write' || phaseSet === 'unoffered-native') { await cacheFootprintMain(phaseSet); return; }
   const probeId = randomUUID();
   const base = contained(scratch, path.join(scratch, probeId));
   const fixture = path.join(base, 'fixture');

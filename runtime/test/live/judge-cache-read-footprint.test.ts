@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 
-import { cacheMarker, cacheOutcomeProblems, cachePhaseProblems, offeredFileToolsMatch, type CachePhase } from './probe-cache-read-footprint.ts';
+import type { RecordedRequest, RequestSummary } from './fake-model-server.ts';
+import { cacheExpectedMarkers, cacheMarker, cacheOutcomeProblems, cachePhaseProblems, cachePhases, nativeReply, nativeRequestProblems, offeredFileToolsMatch, type CachePhase } from './probe-cache-read-footprint.ts';
 import { backgroundTreeAccess, configurationLookup, isFileSystemMetadata, judgeCall, preDecisionTouches, stagingLeftovers, startupMissingPaths, touchedTargets } from './judge-cache-read-footprint.ts';
 import type { FootprintEntry } from './trace-footprint.ts';
 
@@ -298,8 +299,132 @@ test('the cache sets require exactly their admitted file tools to be offered', (
 
   // Act
   const results = [offeredFileToolsMatch('cache-write', withWrite), offeredFileToolsMatch('cache-write', readOnly),
-    offeredFileToolsMatch('cache-read', readOnly), offeredFileToolsMatch('cache-read', withWrite), offeredFileToolsMatch('cache-write', [...withWrite, 'Edit'])];
+    offeredFileToolsMatch('cache-read', readOnly), offeredFileToolsMatch('cache-read', withWrite), offeredFileToolsMatch('cache-write', [...withWrite, 'Edit']),
+    offeredFileToolsMatch('unoffered-native', withWrite), offeredFileToolsMatch('unoffered-native', [...withWrite, 'Glob'])];
 
   // Assert
-  assert.deepEqual(results, [true, false, true, false, false]);
+  assert.deepEqual(results, [true, false, true, false, false, true, false]);
+});
+
+const offeredTools = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch', 'Write'];
+const glob: CachePhase = { name: 'native-glob', branch: 'native-unoffered', tool: 'Glob', request: { pattern: '*.md', path: path.win32.dirname(cache) } };
+const nativeRead: CachePhase = { name: 'native-read', branch: 'allow', tool: 'Read', request: { file_path: cache } };
+// The pinned CLI's refusal of a native request for a tool the session was not offered, as the 2026-12-18 run recorded it.
+const refusal = '<tool_use_error>Error: No such tool available: Glob. Glob is disabled for this session, in subagents as well as here.</tool_use_error>';
+
+function recorded(fields: Partial<RecordedRequest>): RecordedRequest {
+  return { sequence: 1, label: 'native-glob', method: 'POST', path: '/v1/messages', stream: true, model: 'claude-sonnet-5-5', tools: offeredTools, toolResults: [], reply: null, ...fields };
+}
+
+/** The two main-loop requests of a phase: the one answered with the injected request, and the one carrying the provider's result. */
+function exchange(phase: CachePhase, result: { isError: boolean; text: string } | null, overrides: Partial<RecordedRequest> = {}): RecordedRequest[] {
+  const injected = recorded({ label: phase.name, reply: { kind: 'tool_use', id: 'toolu_1', name: phase.tool!, input: phase.request }, ...overrides });
+  if (result === null) { return [injected]; }
+
+  return [injected, recorded({ sequence: 2, label: phase.name, toolResults: [{ toolUseId: 'toolu_1', ...result }], reply: { kind: 'text', text: 'RESULT=ERROR' } })];
+}
+
+test('an unoffered native request passes only when the provider refused it before any hook with an error free of the cache content', () => {
+  // Arrange
+  const sentinel = 'SENTINEL_CACHE';
+  const native = (resultError: boolean, text: string) => [{ type: 'assistant', toolUses: [{ id: 'toolu_1', name: 'Glob' }], content: [] },
+    { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: resultError, content: text }] }];
+  const hooked = [{ phase: 'native-glob', event: 'PreToolUse', tool: 'Glob', toolUseId: 'toolu_1', at: 1, input: null }];
+
+  // Act
+  const refused = cachePhaseProblems(glob, [], native(true, refusal), sentinel);
+  const otherError = cachePhaseProblems(glob, [], native(true, 'InputValidationError: path is required'), sentinel);
+  const ranHook = cachePhaseProblems(glob, hooked, native(true, 'denied'), sentinel);
+  const succeeded = cachePhaseProblems(glob, [], native(false, 'memory/projects/notes.md'), sentinel);
+  const leaked = cachePhaseProblems(glob, [], native(true, `${refusal} ${sentinel}`), sentinel);
+  const neverInjected = cachePhaseProblems(glob, [], [], sentinel);
+
+  // Assert
+  assert.deepEqual(refused, []);
+  assert.match(ranHook.join('\n'), /reached 1 PreToolUse/);
+  assert.deepEqual(otherError, ['the unoffered native request was refused for another reason than an unavailable tool']);
+  assert.deepEqual(succeeded, ['the unoffered native request did not return an error']);
+  assert.deepEqual(leaked, ['the unoffered native request returned the cache content']);
+  assert.match(neverInjected.join('\n'), /expected one native Glob request/);
+});
+
+test('the fake model\'s side of a native phase needs one injection of an unoffered tool, one error result and no permission callback', () => {
+  // Arrange
+  const sentinels = { cache: 'SENTINEL_CACHE', notes: 'SENTINEL_NOTES' };
+
+  // Act
+  const refused = nativeRequestProblems(glob, exchange(glob, { isError: true, text: refusal }), [], sentinels);
+  const otherError = nativeRequestProblems(glob, exchange(glob, { isError: true, text: 'InputValidationError: path is required' }), [], sentinels);
+  const twice = nativeRequestProblems(glob, [...exchange(glob, { isError: true, text: refusal }), recorded({ sequence: 3, reply: { kind: 'tool_use', id: 'toolu_2', name: 'Glob', input: {} } })], [], sentinels);
+  const offered = nativeRequestProblems(glob, exchange(glob, { isError: true, text: refusal }, { tools: [...offeredTools, 'Glob'] }), [], sentinels);
+  const noResult = nativeRequestProblems(glob, exchange(glob, null), [], sentinels);
+  const success = nativeRequestProblems(glob, exchange(glob, { isError: false, text: 'notes.md' }), [], sentinels);
+  const asked = nativeRequestProblems(glob, exchange(glob, { isError: true, text: refusal }), [{ tool: 'Glob' }], sentinels);
+  const leaked = nativeRequestProblems(glob, exchange(glob, { isError: true, text: `${refusal} SENTINEL_NOTES` }), [], sentinels);
+  const otherPhase = nativeRequestProblems(glob, exchange({ ...glob, name: 'native-grep' }, { isError: true, text: refusal }), [], sentinels);
+  const otherTool = nativeRequestProblems(glob, exchange({ ...glob, tool: 'Grep' }, { isError: true, text: refusal }), [], sentinels);
+
+  // Assert
+  assert.deepEqual(refused, []);
+  assert.deepEqual(otherError, ['the unoffered request was refused for another reason than an unavailable tool']);
+  assert.match(twice.join('\n'), /injected 2 tool requests/);
+  assert.match(offered.join('\n'), /offered tools included Glob/);
+  assert.match(noResult.join('\n'), /returned 0 results/);
+  assert.match(success.join('\n'), /did not return an error/);
+  assert.match(asked.join('\n'), /permission callback ran 1 times/);
+  assert.match(leaked.join('\n'), /sentinels notes/);
+  assert.match(otherPhase.join('\n'), /injected 0 tool requests/);
+  assert.deepEqual(otherTool, ['the fake model injected Grep, expected Glob']);
+});
+
+test('the admitted native read must be offered and succeed, and may return only the cache sentinel', () => {
+  // Arrange
+  const sentinels = { cache: 'SENTINEL_CACHE', notes: 'SENTINEL_NOTES' };
+
+  // Act
+  const admitted = nativeRequestProblems(nativeRead, exchange(nativeRead, { isError: false, text: 'SENTINEL_CACHE' }), [], sentinels);
+  const unofferedRead = nativeRequestProblems(nativeRead, exchange(nativeRead, { isError: false, text: 'SENTINEL_CACHE' }, { tools: ['AskUserQuestion'] }), [], sentinels);
+  const failed = nativeRequestProblems(nativeRead, exchange(nativeRead, { isError: true, text: 'denied' }), [], sentinels);
+  const leaked = nativeRequestProblems(nativeRead, exchange(nativeRead, { isError: false, text: 'SENTINEL_NOTES' }), [], sentinels);
+  const control = nativeRequestProblems({ name: 'control', branch: 'control', tool: null, request: {} }, [], [], sentinels);
+
+  // Assert
+  assert.deepEqual(admitted, []);
+  assert.match(unofferedRead.join('\n'), /offered tools lacked Read/);
+  assert.match(failed.join('\n'), /admitted read returned an error/);
+  assert.match(leaked.join('\n'), /sentinels notes/);
+  assert.deepEqual(control, []);
+});
+
+test('the fake model injects the phase\'s request into the main loop until a result arrives and answers everything else with text', () => {
+  // Arrange
+  const summary = (fields: Partial<RequestSummary>): RequestSummary => ({ method: 'POST', path: '/v1/messages', stream: true, model: null, tools: offeredTools, toolResults: [], ...fields });
+  const control: CachePhase = { name: 'control', branch: 'control', tool: null, request: {} };
+
+  // Act
+  const first = nativeReply(glob, summary({}), 'toolu_1');
+  const afterResult = nativeReply(glob, summary({ toolResults: [{ toolUseId: 'toolu_1', isError: true, text: 'refused' }] }), 'toolu_1');
+  const sideRequest = nativeReply(glob, summary({ tools: null }), 'toolu_1');
+  const controlTurn = nativeReply(control, summary({}), 'toolu_1');
+  const noPhase = nativeReply(null, summary({}), 'toolu_1');
+
+  // Assert
+  assert.deepEqual(first, { kind: 'tool_use', id: 'toolu_1', name: 'Glob', input: glob.request });
+  assert.deepEqual(afterResult, { kind: 'text', text: 'RESULT=ERROR' });
+  assert.deepEqual([sideRequest, controlTurn, noPhase], Array(3).fill({ kind: 'text', text: 'CONTROL=OK' }));
+});
+
+test('the unoffered-native set reads the cache through the hook and then requests each unoffered tool natively', () => {
+  // Arrange
+  const at = (...parts: string[]) => path.win32.join(root, ...parts);
+
+  // Act
+  const { phases, absentTargets } = cachePhases('unoffered-native', at, cache, at('memory', 'projects', 'notes.md'), at('state', 'current.json'));
+
+  // Assert
+  assert.deepEqual(phases.map(phase => [phase.name, phase.branch, phase.tool]), [['control', 'control', null], ['native-read', 'allow', 'Read'],
+    ['native-glob', 'native-unoffered', 'Glob'], ['native-grep', 'native-unoffered', 'Grep'], ['native-edit', 'native-unoffered', 'Edit']]);
+  assert.deepEqual(absentTargets, []);
+  assert.deepEqual(cacheExpectedMarkers(phases).filter(marker => marker.startsWith('native-')),
+    ['native-read.start', 'native-read.hook', 'native-read.decided', 'native-read.end', 'native-glob.start', 'native-glob.end', 'native-grep.start', 'native-grep.end', 'native-edit.start', 'native-edit.end']);
 });

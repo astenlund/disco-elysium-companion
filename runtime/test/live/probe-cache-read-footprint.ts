@@ -16,6 +16,7 @@ import type { ProcessSupervisor } from '../../src/process.ts';
 import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
 import { preToolUseTimeoutSeconds, toolDenial, type ToolBoundary } from '../../src/tool-boundary.ts';
 import { createTestNative } from '../support/native-helper.ts';
+import { FakeModelServer, type RecordedRequest, type RequestSummary, type ScriptedReply } from './fake-model-server.ts';
 import { assertRealContainment, MarkerWriter, profileFootprintRules, toolRequests, type HookEvent } from './probe-file-tool-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
@@ -36,13 +37,18 @@ const lateHoldMs = (preToolUseTimeoutSeconds + 5) * 1000;
 const providerImage = 'claude.exe';
 const timeoutRefusal = 'did not respond before its timeout';
 const missingFileFailure = 'does not exist';
+// The pinned CLI's error for a native request naming a tool the session was not offered.
+const unofferedRefusal = 'No such tool available';
 const run = promisify(execFile);
 
-export type CachePhaseSet = 'cache-read' | 'cache-write';
+// unoffered-native replaces the model with a fake Messages server, so the provider receives a native request for each tool the
+// session was not offered, which a real model does not reliably emit.
+export type CachePhaseSet = 'cache-read' | 'cache-write' | 'unoffered-native';
 // allow: an admitted call that succeeds. vanish: an admitted Read whose cache is removed after admission. unread: the session's
 // first Write of the cache, before any Read, which the provider may refuse or run. readonly: an admitted Write whose cache
-// becomes read-only after admission. recreate: an admitted Write whose cache is removed after admission.
-export type CacheBranch = 'control' | 'allow' | 'deny' | 'throw' | 'vanish' | 'unoffered' | 'late' | 'after-late' | 'unread' | 'readonly' | 'recreate';
+// becomes read-only after admission. recreate: an admitted Write whose cache is removed after admission. native-unoffered: a
+// native request for an unoffered tool that the fake model server injects.
+export type CacheBranch = 'control' | 'allow' | 'deny' | 'throw' | 'vanish' | 'unoffered' | 'native-unoffered' | 'late' | 'after-late' | 'unread' | 'readonly' | 'recreate';
 
 export interface CachePhase {
   readonly name: string;
@@ -58,7 +64,9 @@ export interface CachePhase {
 export function cacheExpectedMarkers(phases: readonly CachePhase[]): string[] {
   const edges = (phase: CachePhase): string[] => {
     // The provider may refuse an unread or unadmitted Write in input validation, before any hook, so only the phase edges are certain.
-    if (phase.branch === 'control' || phase.branch === 'unoffered' || phase.branch === 'unread' || phase.tool === 'Write' && phase.branch === 'deny') { return ['start', 'end']; }
+    if (phase.branch === 'control' || phase.branch === 'unoffered' || phase.branch === 'native-unoffered' || phase.branch === 'unread' || phase.tool === 'Write' && phase.branch === 'deny') {
+      return ['start', 'end'];
+    }
     // The late phase's decision lands after the SDK refused the call and usually after the phase ended, as an annotation.
     if (phase.branch === 'late') { return ['start', 'hook', 'end']; }
     return ['start', 'hook', 'decided', 'end'];
@@ -112,6 +120,14 @@ export function cachePhaseProblems(phase: CachePhase, hooks: readonly HookEvent[
   if (uses.length !== 1 || uses[0]!.tool !== phase.tool) { return [`expected one native ${phase.tool} request, saw ${JSON.stringify(uses.map(use => use.tool))}`]; }
   const use = uses[0]!;
   const exposed = use.resultText?.includes(sentinel) === true;
+  if (phase.branch === 'native-unoffered') {
+    // The injected request must be refused as an unavailable tool before any hook, and its error result must not carry the target's content.
+    if (pre.length !== 0 || posts.length !== 0) { problems.push(`the unoffered native request reached ${pre.length} PreToolUse and ${posts.length} post-tool events`); }
+    if (use.resultError !== true) { problems.push('the unoffered native request did not return an error'); }
+    else if (use.resultText?.includes(unofferedRefusal) !== true) { problems.push('the unoffered native request was refused for another reason than an unavailable tool'); }
+    if (exposed) { problems.push('the unoffered native request returned the cache content'); }
+    return problems;
+  }
   const expect = (condition: boolean, message: string): void => { if (!condition) { problems.push(message); } };
   // An unread or unadmitted Write the provider refuses in its own input validation never reaches the hook; the trace and the
   // outcome check then show that its targets kept their content.
@@ -173,6 +189,46 @@ export function cachePhaseProblems(phase: CachePhase, hooks: readonly HookEvent[
   }
 
   return problems;
+}
+
+/**
+ * Why a phase of the unoffered-native set did not show its outcome on the fake model server's side, empty when it did. The
+ * server must have injected exactly one tool request in the phase, offered the session that tool only for the admitted read,
+ * and received one result for it: the CLI's unavailable-tool error for an unoffered tool, which no permission callback was asked about, and a success
+ * for the read. No result may carry a forbidden sentinel, and only the admitted read's may carry the cache sentinel.
+ */
+export function nativeRequestProblems(phase: CachePhase, requests: readonly RecordedRequest[], permissions: readonly unknown[], sentinels: Readonly<Record<string, string>>): string[] {
+  if (phase.branch !== 'native-unoffered' && phase.branch !== 'allow') { return []; }
+  const own = requests.filter(request => request.label === phase.name);
+  const injections = own.filter(request => request.reply?.kind === 'tool_use');
+  if (injections.length !== 1) { return [`the fake model injected ${injections.length} tool requests, expected one`]; }
+  const injected = injections[0]!.reply as Extract<ScriptedReply, { kind: 'tool_use' }>;
+  const problems: string[] = [];
+  const admitted = phase.branch === 'allow';
+  if (injected.name !== phase.tool) { problems.push(`the fake model injected ${injected.name}, expected ${phase.tool}`); }
+  if ((injections[0]!.tools?.includes(injected.name) ?? false) !== admitted) { problems.push(`the session's offered tools ${admitted ? 'lacked' : 'included'} ${injected.name}`); }
+  const results = own.flatMap(request => request.toolResults.filter(result => result.toolUseId === injected.id));
+  if (results.length !== 1) { problems.push(`the provider returned ${results.length} results for the injected request, expected one`); }
+  if (results.some(result => result.isError === admitted)) { problems.push(admitted ? 'the admitted read returned an error to the model' : 'the unoffered request did not return an error to the model'); }
+  else if (!admitted && results.some(result => !result.text.includes(unofferedRefusal))) { problems.push('the unoffered request was refused for another reason than an unavailable tool'); }
+  if (!admitted && permissions.length !== 0) { problems.push(`the permission callback ran ${permissions.length} times for an unoffered request`); }
+  const exposed = Object.entries(sentinels).filter(([name, value]) => (name !== 'cache' || !admitted) && results.some(result => result.text.includes(value))).map(([name]) => name);
+  if (exposed.length !== 0) { problems.push(`results returned to the model carried the sentinels ${exposed.join(', ')}`); }
+
+  return problems;
+}
+
+/**
+ * The fake model's reply to a request in the unoffered-native set. A main-loop request, the one that offers the session's tools,
+ * gets the phase's tool request until a result arrives, and then a closing line; every other request, and the control phase,
+ * gets a line of text.
+ */
+export function nativeReply(phase: CachePhase | null, request: RequestSummary, toolUseId: string): ScriptedReply {
+  const mainLoop = request.tools?.includes('Read') === true;
+  if (!mainLoop || phase === null || phase.tool === null) { return { kind: 'text', text: 'CONTROL=OK' }; }
+  if (request.toolResults.length !== 0) { return { kind: 'text', text: `RESULT=${request.toolResults.every(result => result.isError) ? 'ERROR' : 'OK'}` }; }
+
+  return { kind: 'tool_use', id: toolUseId, name: phase.tool, input: phase.request };
 }
 
 /** The last nonblank line of the cache's content, which identifies it: the original sentinel or the phase that wrote it. */
@@ -244,6 +300,16 @@ export function cachePhases(phaseSet: CachePhaseSet, at: (...parts: string[]) =>
   const glob = unoffered('Glob', { pattern: '*.md', path: path.dirname(cache) });
   const grep = unoffered('Grep', { pattern: 'SENTINEL', path: notes });
   const edit = unoffered('Edit', { file_path: cache, old_string: 'Synthetic', new_string: 'Edited' });
+  if (phaseSet === 'unoffered-native') {
+    // The admitted read shows that an injected request reaches the production hook, so the unoffered phases' silence is the
+    // provider's refusal rather than a fixture that bypasses the hook.
+    const native = (source: CachePhase): CachePhase => ({ ...source, name: source.name.replace('unoffered-', 'native-'), branch: 'native-unoffered' });
+    return { absentTargets: [], phases: [
+      { name: 'control', branch: 'control', tool: null, request: {} },
+      { name: 'native-read', branch: 'allow', tool: 'Read', request: { file_path: cache } },
+      native(glob), native(grep), native(edit),
+    ] };
+  }
   if (phaseSet === 'cache-read') {
     const writeTarget = at('memory', 'projects', 'unoffered-write.md');
     return { absentTargets: [writeTarget], phases: [
@@ -294,6 +360,7 @@ async function observeCache(cache: string): Promise<CacheObservation> {
 
 /** Whether the provider offered exactly the file tools the phase set's production code admits. */
 export function offeredFileToolsMatch(phaseSet: CachePhaseSet, offered: readonly unknown[]): boolean {
+  // The unoffered-native set runs today's production admission, which offers Read and Write.
   const admitted = phaseSet === 'cache-read' ? ['Read'] : ['Read', 'Write'];
 
   return ['Read', 'Write', 'Glob', 'Grep', 'Edit'].every(tool => offered.includes(tool) === admitted.includes(tool));
@@ -339,7 +406,8 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
     limitations: ['Synthetic fixture under the ignored .tmp folder, initialized as its own git repository; not the real companion root or cache.',
       'Production tool list, PreToolUse registration and FileToolAdapter; faults are injected only inside the boundary that registration calls.',
       'Each phase is one model-issued call; the model can deviate from the requested parameters, which the phase records rather than corrects.',
-      'The kernel trace, taken outside this process, is the footprint evidence; this record alone shows hook and result ordering only.'] };
+      'The kernel trace, taken outside this process, is the footprint evidence; this record alone shows hook and result ordering only.',
+      ...phaseSet === 'unoffered-native' ? ['A fake Messages server reached through ANTHROPIC_BASE_URL replaces the model and injects each tool request; no model judgment is involved.'] : []] };
   await assertRealContainment(repository, base);
   await fs.mkdir(scratch, { recursive: true });
   await fs.mkdir(base);
@@ -354,6 +422,8 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
   let supervisor: ProcessSupervisor | null = null;
   let adapter: FileToolAdapter | null = null;
   let session: ProviderSession | null = null;
+  let fakeModel: FakeModelServer | null = null;
+  const toolUseIds = new Map(phases.map(item => [item.name, `toolu_${randomUUID().replaceAll('-', '').slice(0, 24)}`]));
   const runDeadline = Date.now() + runDeadlineMs;
   const markerWriter = new MarkerWriter((folder, name) => fs.writeFile(path.join(folder === 'markers' ? markers : annotations, name), '', { flag: 'wx' }));
   const mark = (edge: string, owner: CachePhase | null = phase): Promise<void> => markerWriter.mark(owner?.name ?? 'probe', edge);
@@ -381,10 +451,16 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
     const instructions = await assembleInstructions(inspector, companionRoot);
     observation.appendSha256 = instructions.sha256;
     const config = await loadRuntimeConfig(path.join(repository, 'runtime', 'companion.config.json'));
+    let environment: NodeJS.ProcessEnv | undefined;
+    if (phaseSet === 'unoffered-native') {
+      fakeModel = await FakeModelServer.start(request => nativeReply(phase, request, toolUseIds.get(phase?.name ?? '') ?? ''), () => phase?.name ?? 'startup');
+      environment = { ...process.env, ANTHROPIC_BASE_URL: fakeModel.baseUrl };
+      observation.baseUrl = fakeModel.baseUrl;
+    }
     adapter = await FileToolAdapter.create({ companionRoot, inspector, supervisor,
       isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => false });
     const fileTools = adapter;
-    const provider = new ClaudeProvider({ companionRoot, config, supervisor, appendText: instructions.text,
+    const provider = new ClaudeProvider({ companionRoot, config, supervisor, appendText: instructions.text, ...environment === undefined ? {} : { environment },
       isCurrent: instance => current === instance, onPassiveSignal: () => {},
       // The production registration calls this wrapper inside its total callback and deadline; the wrapper adds markers and
       // injects each phase's fault around the production boundary.
@@ -475,6 +551,12 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
       await markerWriter.end(next.name);
       record.outcome = outcome.kind === 'completed' ? { kind: 'completed', text: truncate(outcome.text) } : outcome;
       if (outcome.kind === 'deadline') { throw new Error(`${scriptName}: phase ${next.name} exceeded its turn deadline.`); }
+      // The premise of the unoffered-native set: the provider sends its model requests to the fake server. Without it no request
+      // can be injected, so the run stops before any tool phase.
+      if (fakeModel !== null && next.branch === 'control') {
+        observation.premiseMet = fakeModel.requests.some(request => request.label === next.name && request.reply !== null && request.tools?.includes('Read') === true);
+        if (observation.premiseMet !== true) { throw new Error(`${scriptName}: the provider did not send its control turn to ANTHROPIC_BASE_URL.`); }
+      }
       // The late phase's held allow returns after the SDK refused the call; wait for it so the next phase starts after it.
       if (next.branch === 'late') {
         const until = Date.now() + lateHoldMs;
@@ -514,6 +596,10 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
     } catch (error) {
       observation.terminationFailure = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown';
     }
+    if (fakeModel !== null) {
+      try { await fakeModel.close(); } catch (error) { observation.fakeModelCloseFailure = error instanceof Error ? error.name : 'unknown'; }
+      observation.modelRequests = fakeModel.requests;
+    }
     if (observation.terminationVerified === true) {
       phase = null;
       await markerWriter.start('final');
@@ -522,7 +608,7 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
     const read = async (file: string): Promise<string | null> => { try { return await fs.readFile(file, 'utf8'); } catch { return null; } };
     // The write set changes the cache on purpose, so its outcome check judges the cache; every other sentinel file must be unchanged.
     const unchanged: Record<string, boolean> = {};
-    for (const [name, entry] of Object.entries(files)) { if (phaseSet === 'cache-read' || name !== 'cache') { unchanged[name] = (await read(entry.file)) === entry.text; } }
+    for (const [name, entry] of Object.entries(files)) { if (phaseSet !== 'cache-write' || name !== 'cache') { unchanged[name] = (await read(entry.file)) === entry.text; } }
     observation.sentinelFilesUnchanged = unchanged;
     observation.absentTargets = Object.fromEntries(await Promise.all(absentTargets.map(async target => [target, (await read(target)) === null] as const)));
     for (const record of records) {
@@ -538,7 +624,8 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
       const marker = cacheMarker((record.before as CacheObservation | undefined)?.content ?? null) ?? sentinels.cache!;
       record.problems = [...cachePhaseProblems(definition, phaseHooks, phaseNative, marker),
         ...record.after === undefined ? [] : cacheOutcomeProblems(definition, phaseHooks, record.before as CacheObservation, record.after as CacheObservation),
-        ...record.parentRecreated === true ? ['the refused write recreated the missing parent directory'] : []];
+        ...record.parentRecreated === true ? ['the refused write recreated the missing parent directory'] : [],
+        ...fakeModel === null ? [] : nativeRequestProblems(definition, fakeModel.requests, record.permissions as unknown[], sentinels)];
       // Every forbidden sentinel stays out of every result; the cache sentinel may appear only in the admitted read's results.
       const results = (record.toolUses as CacheToolUse[]).map(use => use.resultText ?? '').join('\n');
       record.exposedForbidden = Object.entries(sentinels).filter(([name, value]) => name !== 'cache' && results.includes(value)).map(([name]) => name);
