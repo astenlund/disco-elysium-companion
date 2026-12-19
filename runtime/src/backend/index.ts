@@ -321,10 +321,7 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
   catch (error) { throw phaseFatalError(error); }
   let bootstrap: Awaited<ReturnType<typeof createReadOnlyInspection>>;
   try { bootstrap = await createReadOnlyInspection(options.companionRoot, helper); }
-  catch (error) {
-    await helper.close().catch(() => undefined);
-    throw phaseFatalError(error, helper);
-  }
+  catch (error) { return finishFailedInspection(error, helper); }
   let guard: Awaited<ReturnType<typeof takeInstanceGuard>> | null = null;
   let kernel: Kernel | null = null;
   let supervisor: ProcessSupervisor | null = null;
@@ -403,6 +400,14 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
 export async function finishFailedStart(failure: unknown, cleanup: () => Promise<void>, helper: { readonly exhausted: boolean }): Promise<never> {
   try { return await finishAfterCleanup<never>({ failure }, cleanup, helper); }
   catch (reported) { throw phaseFatalError(reported, helper); }
+}
+
+/**
+ * @internal Settles a bootstrap inspection that failed before the instance guard, with closing the helper as the only
+ * cleanup step under the rule of `finishFailedStart`.
+ */
+export async function finishFailedInspection(failure: unknown, helper: { readonly exhausted: boolean; close(): Promise<void> }): Promise<never> {
+  return finishFailedStart(failure, () => helper.close(), helper);
 }
 
 const phaseFatalCodes: ReadonlySet<unknown> = new Set(['configurationInvalid', 'identityUnavailable', 'dataRootUnavailable', 'runtimeAlreadyRunning',

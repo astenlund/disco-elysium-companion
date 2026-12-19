@@ -5,7 +5,7 @@ import { DataRootUnavailableError, NativeOperationError, PathInspector } from '.
 import { HelperRequestFailedError } from '../../src/native-helper.ts';
 import { ResourceAuthority, type ResourceObservation } from '../../src/resource-lifecycle/resources.ts';
 import { Kernel, type KernelInput } from '../../src/backend/kernel.ts';
-import { CoordinatorBackend, finishFailedStart, phaseFatalError } from '../../src/backend/index.ts';
+import { CoordinatorBackend, finishFailedInspection, finishFailedStart, phaseFatalError } from '../../src/backend/index.ts';
 import { NativeHelperUnavailableError } from '../../src/native-helper-error.ts';
 import { RuntimeAlreadyRunningError } from '../../src/guard.ts';
 import { SupervisorError } from '../../src/process.ts';
@@ -165,6 +165,27 @@ describe('bounded capacity presentation', () => {
     assert.ok(reported[0] instanceof DataRootUnavailableError && reported[0].cause === cleanupFailure, String(reported[0]));
     assert.ok(reported[1] instanceof NativeHelperUnavailableError && reported[1].reason === 'unavailable' && reported[1].cause === startFailure, String(reported[1]));
     assert.ok(reported[2] instanceof DataRootUnavailableError && reported[2].cause === startFailure, String(reported[2]));
+  });
+
+  it('settles a failed bootstrap inspection by closing the helper under the shared cleanup rule', async () => {
+    // Arrange
+    const inspectionFailure = new Error('The bootstrap inspection could not read the runtime identity.');
+    const closeFailure = new Error('The native helper service exit could not be observed.');
+    const helper = (exhausted: boolean, close: () => Promise<void>) => ({ exhausted, close });
+    const failingClose = async (): Promise<void> => { throw closeFailure; };
+
+    // Act
+    const [serving, exhausted, clean] = await Promise.allSettled([
+      finishFailedInspection(inspectionFailure, helper(false, failingClose)),
+      finishFailedInspection(inspectionFailure, helper(true, failingClose)),
+      finishFailedInspection(inspectionFailure, helper(false, async () => {}))]);
+
+    // Assert: a close that fails while the helper serves is reported rather than swallowed; one that fails while it is
+    // exhausted leaves the inspection failure standing as the refusal's cause.
+    const reported = [serving, exhausted, clean].map(result => { assert.equal(result.status, 'rejected'); return (result as PromiseRejectedResult).reason as Error; });
+    assert.ok(reported[0] instanceof DataRootUnavailableError && reported[0].cause === closeFailure, String(reported[0]));
+    assert.ok(reported[1] instanceof NativeHelperUnavailableError && reported[1].reason === 'unavailable' && reported[1].cause === inspectionFailure, String(reported[1]));
+    assert.ok(reported[2] instanceof DataRootUnavailableError && reported[2].cause === inspectionFailure, String(reported[2]));
   });
 
   it('emits unavailable and measured exhaustion distinctly from actual resource assessments', async () => {
