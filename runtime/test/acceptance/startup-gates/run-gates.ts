@@ -6,7 +6,8 @@
 // Usage: node run-gates.ts <folder of save copies>
 //   The absolute folder holds at least three `.ntwtf.zip` save copies; they are only read, and the run fails if any changes. The live save folder
 //   the repository's adapter names is refused, so the game's own saves are never read or touched.
-//   GATES_ONLY=<fragment,...> runs only the runs whose labels contain a fragment, plus the baseline new save.
+//   GATES_ONLY=<fragment,...> runs only the runs whose labels contain a fragment, plus the baseline new save. A run that
+//   depends on an earlier fault run, such as a recovery run, records a miss when the filter leaves that fault run out.
 // Each run records a verdict: `met`, or `missed: <reason>` against that run's gate check. Prints one JSON line per run
 // start, end and timeout, and finally the report path; watch-log.mjs follows that output and summarize.mjs reads the report.
 import assert from 'node:assert/strict';
@@ -31,6 +32,8 @@ interface RunOptions {
   readonly onStart?: () => Promise<unknown> | undefined;
   readonly timeoutMs?: number;
   readonly expect?: Expectation;
+  /** The label of the earlier fault run that this run depends on; the run records a miss when that run did not run. */
+  readonly after?: string;
 }
 
 const execute = promisify(execFile);
@@ -49,6 +52,8 @@ const routineBoundMs = 30000;
 const recoveryBoundMs = 180000;
 // Fault cases whose settling predecessor did not leave ready safety.
 const unsettled = new Set<string>();
+// Labels of the runs that ran in this invocation, so a run that depends on a fault run can tell whether the fault happened.
+const ran = new Set<string>();
 const only = (process.env['GATES_ONLY'] ?? '').split(',').map(part => part.trim()).filter(part => part !== '');
 const selected = (label: string): boolean => only.length === 0 || label === 'new-save' || only.some(part => label.includes(part));
 const hash = async (location: string): Promise<string> => createHash('sha256').update(await fs.readFile(location)).digest('hex');
@@ -128,6 +133,7 @@ const killTree = (pid: number | undefined): Promise<unknown> => pid === undefine
 
 async function run(label: string, args: string[], options: RunOptions = {}): Promise<Event> {
   if (!selected(label)) { console.log(JSON.stringify({ label, event: 'skipped' })); return { label, skipped: true }; }
+  ran.add(label);
   const started = performance.now();
   const child = spawn(process.execPath, [main, root, ...args], { cwd: root, env: options.env ?? product(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   // Registered at spawn: a child killed by a signal has no exit code, and its exit event can precede the end of its output.
@@ -168,7 +174,9 @@ async function run(label: string, args: string[], options: RunOptions = {}): Pro
       attached: events.find(event => event['event'] === 'attached') ?? null,
       phases: events.filter(event => event['event'] === 'phase').map(event => `${String(event['phase'])}@${(Number(event['processMs']) / 1000).toFixed(1)}`),
       acted: acted.filter(item => item !== undefined), stderr: code === 0 ? '' : stderr };
-    const missed = timedOut ? 'the run timed out' : unsettled.has(label) ? 'its settling predecessor did not leave ready safety'
+    const missed = timedOut ? 'the run timed out'
+      : options.after !== undefined && !ran.has(options.after) ? `its fault run ${options.after} did not run`
+      : unsettled.has(label) ? 'its settling predecessor did not leave ready safety'
       : (options.expect ?? (args[0] === 'chat' ? healthyWithin(routineBoundMs) : () => 'no gate check was given'))(record);
     record['verdict'] = missed === null ? 'met' : `missed: ${missed}`;
     runs.push(record);
@@ -259,12 +267,12 @@ await run('cli-consumer-bridge', ['cli', 'consumer', 'bridge'], { expect: exitCo
 await run('cli-chat-not-owner', ['cli', 'chat'], { env: refusingEnv, expect: record => exitCode(1, 'notOwner:')(record)
   ?? (((resultOf(record)['progress'] as Event[] | undefined) ?? []).some(event => String(event['phase'] ?? '').startsWith('provider')) ? 'a provider phase ran' : null) });
 await run('cli-consumer-runtime', ['cli', 'consumer', 'runtime'], { expect: exitCode(0) });
-await run('restart-after-rehandover', ['chat', '1']);
+await run('restart-after-rehandover', ['chat', '1'], { after: 'cli-consumer-runtime' });
 
 // Gate: provider-start refusal, then a healthy start.
 await run('provider-refusal', ['provider-refusal'], { expect: record => resultOf(record)['result'] !== 'providerUnavailable' ? `chat startup returned ${String(resultOf(record)['result'])}`
   : Number(resultOf(record)['starts'] ?? 0) >= 1 ? null : 'the refusing provider was never started' });
-await run('restart-after-provider-refusal', ['chat', '0']);
+await run('restart-after-provider-refusal', ['chat', '0'], { after: 'provider-refusal' });
 
 // Gate: a real warm core reply worker failure before its first reply, killed as soon as it appears and killed during
 // startup acquisition; each restart is a recovery run.
@@ -272,7 +280,7 @@ await settle('worker-killed-on-sight');
 await run('worker-killed-on-sight', ['chat', '0'], { onStart: () => act('StartupCoreReplyWorker.ps1', 'kill', 30000), expect: record => killed(record)
   ?? (resultOf(record)['status'] === 'failed' && resultOf(record)['name'] === 'DataRootUnavailableError' && resultOf(record)['message'] === 'Startup worker transport is unavailable.'
     ? null : 'the start did not fail closed with the transport refusal') });
-await run('restart-after-worker-kill-on-sight', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy });
+await run('restart-after-worker-kill-on-sight', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy, after: 'worker-killed-on-sight' });
 await settle('worker-killed-at-acquisition');
 let acquisitionKilled = false;
 await run('worker-killed-at-acquisition', ['chat', '0'], { onEvent: async event => {
@@ -280,7 +288,7 @@ await run('worker-killed-at-acquisition', ['chat', '0'], { onEvent: async event 
   return undefined;
 }, expect: noHealthyAttachment });
 // The kill leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
-await run('restart-after-worker-kill-at-acquisition', ['chat', '1'], { expect: recoveredByTurn });
+await run('restart-after-worker-kill-at-acquisition', ['chat', '1'], { expect: recoveredByTurn, after: 'worker-killed-at-acquisition' });
 
 // Gate: the 120-second interaction gate. A complete acknowledged turn over a newly staged save, then one whose settlement
 // core child is suspended so the gate must close the turn, then a restart that must recover.
@@ -309,7 +317,7 @@ await run('interaction-settlement-suspended', ['chat', '1', goFailure], { timeou
   ? null : 'the settlement was not suspended, or the gate did not fail the turn after 120 s with settlementPending and unready safety' });
 await endSuspendedSettlement();
 // The failed turn leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
-await run('recovery-after-suspended-settlement', ['chat', '1'], { timeoutMs: longRunTimeoutMs, expect: recoveredByTurn });
+await run('recovery-after-suspended-settlement', ['chat', '1'], { timeoutMs: longRunTimeoutMs, expect: recoveredByTurn, after: 'interaction-settlement-suspended' });
 
 // Gate: enabled-watcher recovery after a kill at attachment, compared with the same recovery with the watcher disabled. A
 // disabled watcher never satisfies the healthy predicate, so its runs record timing and state without awaiting health.
@@ -319,12 +327,12 @@ async function killAtAttachment(label: string): Promise<void> {
 }
 await settle('killed-at-attachment-watcher-enabled');
 await killAtAttachment('killed-at-attachment-watcher-enabled');
-await run('recovery-watcher-enabled', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy });
+await run('recovery-watcher-enabled', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy, after: 'killed-at-attachment-watcher-enabled' });
 await settle('clean-start-watcher-disabled');
 await fs.writeFile(configPath, JSON.stringify({ ...config, watcher: { ...config.watcher, enabled: false } }) + newline);
 await run('clean-start-watcher-disabled', ['chat', '0'], { expect: disabledWatcherStart });
 await killAtAttachment('killed-at-attachment-watcher-disabled');
-await run('recovery-watcher-disabled', ['chat', '0'], { expect: disabledWatcherStart });
+await run('recovery-watcher-disabled', ['chat', '0'], { expect: disabledWatcherStart, after: 'killed-at-attachment-watcher-disabled' });
 await fs.writeFile(configPath, JSON.stringify(config) + newline);
 await run('clean-start-watcher-reenabled', ['chat', '1']);
 
@@ -378,7 +386,7 @@ if (selected('status-only-safety-held')) {
   try { await run('status-only-safety-held', ['chat', '0'], { onStart: () => Promise.resolve(holder.held), expect: statusOnlyAttachment }); }
   finally { report['safetyRelease'] = await holder.release(); }
 }
-await run('restart-after-status-only-safety-held', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy });
+await run('restart-after-status-only-safety-held', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy, after: 'status-only-safety-held' });
 
 report['stagedUnchanged'] = await Promise.all(stagedSaves.map(async save => {
   const location = path.join(saveDirectory, save.name);
