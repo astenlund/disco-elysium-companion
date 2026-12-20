@@ -11,7 +11,7 @@ The vectors that existed when the core-reply slice of the Go native helper shipp
 
 ## Adding a corpus entry
 
-The drift test asks for a new entry when the core adds a registry entry, such as a new reason or warning code. The removed validator does not know such an addition, so a new entry takes its vector from the Go service instead:
+The drift test asks for a new entry when the core adds a registry entry, such as a new reason, warning code or admitted value. The removed validator does not know such an addition, so a new entry takes its vector from the Go service instead:
 
 1. Update the Go port in `corereply.go` and `registry.go` to match the core change.
 2. Append the entry to `corpus.json`.
