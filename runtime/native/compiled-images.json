@@ -12,8 +12,8 @@
   },
   "helper": {
     "file": "companion-helper.exe",
-    "bytes": 4678656,
-    "sha256": "aa06872a4b1a5f2b2e8b7c4ccff111cedcc0e99c70598561ace45acefd4ccb81",
+    "bytes": 4752384,
+    "sha256": "b4543fe3ad9f79274078fbfbf979fbdd89a8e9368b16ba146944bd1dbd475e2d",
     "sources": [
       {
         "path": "runtime/native/helper/go.mod",
@@ -41,7 +41,7 @@
       },
       {
         "path": "runtime/native/helper/internal/broker/job_windows.go",
-        "sha256": "a7add9476420f03e91e465467a31856956d3d60e8b94eb6eebf51ad1ea097baf"
+        "sha256": "eaa1cefbf5878dc3778ecc76d6259ce5cf12b439df17e47aa011d3b6dcbb17b2"
       },
       {
         "path": "runtime/native/helper/internal/broker/job_windows_test.go",
@@ -74,6 +74,18 @@
       {
         "path": "runtime/native/helper/internal/context/selection.go",
         "sha256": "29bf8b2ea72612e15b661f0e36720d8d63e99c9b3c8aba59fce190cb4354e38c"
+      },
+      {
+        "path": "runtime/native/helper/internal/corereply/corereply.go",
+        "sha256": "ff2ee9f408b51e93a451934c8dcd75f6b859d5cb9dd9e65e58106326867504d3"
+      },
+      {
+        "path": "runtime/native/helper/internal/corereply/parity_test.go",
+        "sha256": "40f5b51636f03cc3e0b03b4b71b906d23c3f8a439aaa0ab9d901cb3ed92fb485"
+      },
+      {
+        "path": "runtime/native/helper/internal/corereply/registry.go",
+        "sha256": "db0897dd326a076fff7671bf0648fc1b020d54a93f28fc2682c26263c2e3f5ec"
       },
       {
         "path": "runtime/native/helper/internal/events/codec.go",
@@ -213,7 +225,7 @@
       },
       {
         "path": "runtime/native/helper/internal/service/handlers.go",
-        "sha256": "cec17ad2ddabfdceed4aacf3d6551c91825800af8d08c25a0caa0d9bb770488d"
+        "sha256": "703bf8809218e027b7b98ade93be107221fa417d2a35c9b8838b87ccaa79288d"
       },
       {
         "path": "runtime/native/helper/internal/service/inventory_failure_test.go",
@@ -225,11 +237,7 @@
       },
       {
         "path": "runtime/native/helper/internal/service/service_test.go",
-        "sha256": "98b41da5161fa0e83221065e4b55e2570e6860d810145e71155011bf365deb2b"
-      },
-      {
-        "path": "runtime/native/helper/internal/sources/sources.go",
-        "sha256": "ff1f5b52a5603eccfe22517bc1adc4f87aa4b95509e8a1dc6e2af581bbf7b1f9"
+        "sha256": "85ee33420da3aa08d14106d7dcc503912feea5a54671965d826daee772c6a3ed"
       },
       {
         "path": "runtime/native/helper/internal/winproc/winproc.go",

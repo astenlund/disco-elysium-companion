@@ -22,20 +22,19 @@ export interface PrivateRuntimeStartupOptions {
   };
 }
 
-/** @internal Chat opens the warm core reply worker; the verified image comes from the build step that ran before. */
+/** @internal The verified image comes from the build step that ran before. */
 export function chatBackendOptions(companionRoot: string, onStatus: () => void, onInvalidated: (reason: Correction['reason']) => void,
   onStartupPhase: ((phase: StartupPhase) => void) | undefined, nativeImage?: HelperImage): Parameters<typeof openBackend>[0] {
-  return { companionRoot, startupCoreReply: true, onStatus, onInvalidated, onStartupPhase, ...(nativeImage === undefined ? {} : { nativeImage }) };
+  return { companionRoot, onStatus, onInvalidated, onStartupPhase, ...(nativeImage === undefined ? {} : { nativeImage }) };
 }
 
 /**
- * @internal Cleanup must continue even when the worker cannot close. A pending provider candidate whose stop is unproved
- * still lets startup workers close, but then fails closed: no shutdown, so the guard stays held and no clean marker is written.
- * Without a host, the tool proof runs before the backend shutdown closes the helper, so the file-tool namespace is then released
+ * @internal A pending provider candidate whose stop is unproved fails closed: no shutdown, so the guard stays held and no clean
+ * marker is written. Without a host, the tool proof runs before the backend shutdown closes the helper, so the file-tool namespace is then released
  * without a second proof; a failed proof skips the shutdown and keeps both guards.
  */
 export async function cleanupFailedChatRuntime(error: unknown, backend: RuntimeBackend | null, host: SessionHost | null, files: FileToolAdapter | null,
-  onStartupPhase?: (phase: StartupPhase) => void, pending: Pick<PendingProviderStart, 'cancel'> | null = null): Promise<never> {
+  pending: Pick<PendingProviderStart, 'cancel'> | null = null): Promise<never> {
   let candidateFailure: { readonly reason: unknown } | null = null;
   try { await pending?.cancel(); }
   catch (failure) { candidateFailure = { reason: failure }; }
@@ -46,9 +45,6 @@ export async function cleanupFailedChatRuntime(error: unknown, backend: RuntimeB
   // reaches its release.
   const helper = backend?.supervisor?.nativeHelper ?? null;
   const helperExhausted = (): boolean => helper?.exhausted === true;
-  if (backend !== null) { reportStartupPhase(onStartupPhase, 'startupWorkerClosure'); }
-  try { await backend?.closeStartupWorkers(); }
-  catch (failure) { cleanupFailed = true; cleanupFailure = failure; }
   if (candidateFailure !== null) { throw classifyHelperFailure(helperExhausted() ? error : candidateFailure.reason, helper); }
   try {
     if (host !== null) { await host.shutdown(); }
@@ -106,14 +102,10 @@ export async function startChatProvider(host: SessionHost, backend: RuntimeBacke
   reportPhase?.('providerSelection');
   const providerStarted = await host.start(reportPhase);
   if (!providerStarted && host.status.provider.state === 'failed') {
-    reportPhase?.('startupWorkerClosure');
-    await backend.closeStartupWorkers();
     await host.shutdown();
     return { result: 'providerUnavailable' };
   }
   if (providerStarted) { reportPhase?.('attachmentSafety'); await finalizeAttachmentSafety(host, backend); }
-  reportPhase?.('startupWorkerClosure');
-  await backend.closeStartupWorkers();
   return { result: 'ready', host, helper: backend.supervisor.nativeHelper };
 }
 
@@ -149,7 +141,7 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
         () => invalidatedBeforeHost !== null);
     }
     const startup = await backend.startup({ kind: 'chat' });
-    if (startup.notOwner) { await pending?.cancel(); pending = null; reportPhase?.('startupWorkerClosure'); await backend.closeStartupWorkers(); await files?.close(); await backend.shutdown(true); return { result: 'notOwner' }; }
+    if (startup.notOwner) { await pending?.cancel(); pending = null; await files?.close(); await backend.shutdown(true); return { result: 'notOwner' }; }
     if (!startup.requiredWorkCompleted) { await pending?.cancel(); pending = null; }
     reportPhase?.('providerPreparation');
     const instructions = await assembleInstructions(backend.inspector, backend.scope.companionRoot);
@@ -167,6 +159,6 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
     // A phase D-H fault cancelled the unbound candidate above; the final start still runs and providerSafety decides.
     return await startChatProvider(host, backend, reportPhase);
   } catch (error) {
-    return cleanupFailedChatRuntime(error, backend, host, files, reportPhase, pending);
+    return cleanupFailedChatRuntime(error, backend, host, files, pending);
   }
 }

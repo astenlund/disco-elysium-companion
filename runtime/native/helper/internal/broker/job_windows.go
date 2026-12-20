@@ -73,7 +73,7 @@ type parentGuard struct {
 }
 
 var processRoles = map[string]bool{
-	"core": true, "provider": true, "watcher": true, "metadata": true, "startupCoreReply": true,
+	"core": true, "provider": true, "watcher": true,
 }
 
 func validJobName(name string) bool {

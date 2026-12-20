@@ -112,7 +112,7 @@ async function measureColdHistory(context: TestContext, count: number): Promise<
           rawPayloadBytes: kind === 'full' ? Buffer.byteLength(rawPayloadSuffix.slice(11, -1)) : 0,
           elapsedMs, nativeMetadataCalls: batches.length, batches, maximumReplyBytes: Math.max(...batches.map(batch => batch.replyBytes)), completeHashesVerified: count }));
       }
-    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
+    } finally { await releaseAll(() => openedJournal?.idle(), () => testNative?.close(), () => fixture.close()); }
 }
 
 describe('native journal cache admission', () => {
@@ -179,6 +179,6 @@ describe('native journal cache admission', () => {
       await fs.link(path.join(root, 'journal', 'journal.json'), controlLink);
       await assert.rejects(journal.read(), DataRootUnavailableError);
       await fs.unlink(controlLink);
-    } finally { await releaseAll(() => openedJournal?.idle(), () => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
+    } finally { await releaseAll(() => openedJournal?.idle(), () => testNative?.close(), () => fixture.close()); }
   });
 });

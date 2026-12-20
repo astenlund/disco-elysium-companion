@@ -120,14 +120,14 @@ describe('source-bound capacity ownership', () => {
     assert.ok(value.boundaries.includes('write:runtimeMarker:runtime.json'));
   });
 
-  it('takes a fresh marker reservation at shutdown and verifies the resulting helpers before release', async () => {
+  it('takes a fresh marker reservation at shutdown and closes the helper service before release', async () => {
     const value = model(); value.resources.reportFailure(refusal('ordinary'));
     await value.backend.shutdown(true);
     const write = value.boundaries.indexOf('write:runtimeMarker:runtime.json');
     assert.ok(write >= 0);
-    assert.ok(value.boundaries.lastIndexOf('quiet:metadata') > write && value.boundaries.lastIndexOf('quiet:startupCoreReply') > write);
-    // The helper service closes after every role is verified, and the guard is released only after its exit.
-    assert.ok(value.boundaries.indexOf('helper:close') > value.boundaries.lastIndexOf('quiet:startupCoreReply'));
+    // Every launch role is verified before the marker write, the helper service closes after it, and the guard is released only after its exit.
+    const coreQuiet = value.boundaries.lastIndexOf('quiet:core');
+    assert.ok(coreQuiet >= 0 && coreQuiet < write && value.boundaries.indexOf('helper:close') > write);
     assert.equal(value.boundaries.at(-2), 'helper:close');
     assert.equal(value.boundaries.at(-1), 'release'); assert.equal(value.resources.capacity.current.ordinary.state, 'unavailable');
   });

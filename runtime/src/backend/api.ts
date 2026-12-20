@@ -77,8 +77,6 @@ export interface CapacityRewindResult {
 export interface BackendStartup { readonly notOwner: boolean; readonly consumerResult: CoreResult<ConsumerReceipt> | null; readonly requiredWorkCompleted: boolean; readonly capacityRewind: CapacityRewindResult | null }
 export interface BackendOptions {
   readonly companionRoot: string;
-  /** Opens the warm core reply worker beside marker publication; chat sets it. */
-  readonly startupCoreReply?: boolean;
   /** The helper image the build step verified; without it the backend checks the image without building. */
   readonly nativeImage?: HelperImage;
   /** @internal Tests only: starts each helper service process, so a test can stand between the runtime and the service. */
@@ -115,6 +113,5 @@ export interface RuntimeBackend {
   markSent(handle: DeliveryHandle): Promise<boolean>;
   acknowledge(handle: DeliveryHandle, binding: AgentSessionBinding, provider: ProviderIdentity, options: AcknowledgementOptions): Promise<BoundSession | null>;
   beginShutdown(): Promise<void>;
-  closeStartupWorkers(): Promise<void>;
   shutdown(providerAndToolsQuiescent: boolean): Promise<void>;
 }

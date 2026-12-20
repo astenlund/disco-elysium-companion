@@ -19,8 +19,8 @@ try {
     elseif ($Context -or $ContextEvent) {
         $eventBytes = [byte[]]@()
         if ($ContextEvent) {
-            Add-Type -Path @('JsonDocuments.cs', 'EventDocuments.cs', 'PayloadCodec.cs' | ForEach-Object { Join-Path $repoRoot ('runtime/scripts/' + $_) })
-            $eventBytes = (New-RuntimeAcceptedPayloadSample).Accepted
+            # An accepted event whose bytes the retired C# payload codec produced for the shared raw transport sample.
+            $eventBytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'context-event-accepted.json'))
         }
         $root = (New-StagedRuntimeContextRoot -Prefix 'runtime-fixture' -EventBytes $eventBytes).Root
     }

@@ -232,10 +232,6 @@ const exitCode = (expected: number, firstLine?: string): Expectation => record =
   if (resultOf(record)['code'] !== expected) { return `exit code ${String(resultOf(record)['code'])}`; }
   return firstLine === undefined || lines[0]?.startsWith(firstLine) === true ? null : `first line ${JSON.stringify(lines[0] ?? null)}`;
 };
-const killed = (record: Event): string | null => firstAction(record)['found'] === true ? null : 'the worker was not found and killed';
-const noHealthyAttachment: Expectation = record => killed(record)
-  ?? (resultOf(record)['status'] !== 'completed' || attachedSnapshot(record) === null ? `the run did not complete attached (${String(resultOf(record)['status'])})`
-    : attachedSnapshot(record)?.['healthy'] === true ? 'a healthy status was reported after the fault' : null);
 // The kill must be what ended the run: an attached run that exited on its own, or reported a result, was not killed attached.
 const killedAtAttachment: Expectation = record => attachedSnapshot(record) === null ? 'the run never attached'
   : record['code'] === null && record['result'] === null ? null : 'the run ended on its own rather than by the kill at attachment';
@@ -246,7 +242,7 @@ const disabledWatcherStart: Expectation = record => {
 };
 
 // A settling run takes one acknowledged turn, which clears any outstanding correction, and must end with ready safety. One
-// precedes each worker fault, the interaction gate's success and failure pair, and each watcher comparison sequence; if it
+// precedes the interaction gate's success and failure pair and each watcher comparison sequence; if it
 // does not end ready, the run it names records a missed verdict. Its label carries that run's own so a GATES_ONLY filter keeps it.
 async function settle(before: string): Promise<void> {
   const record = await run(`settle-before-${before}`, ['chat', '1'], { expect: settled });
@@ -273,22 +269,6 @@ await run('restart-after-rehandover', ['chat', '1'], { after: 'cli-consumer-runt
 await run('provider-refusal', ['provider-refusal'], { expect: record => resultOf(record)['result'] !== 'providerUnavailable' ? `chat startup returned ${String(resultOf(record)['result'])}`
   : Number(resultOf(record)['starts'] ?? 0) >= 1 ? null : 'the refusing provider was never started' });
 await run('restart-after-provider-refusal', ['chat', '0'], { after: 'provider-refusal' });
-
-// Gate: a real warm core reply worker failure before its first reply, killed as soon as it appears and killed during
-// startup acquisition; each restart is a recovery run.
-await settle('worker-killed-on-sight');
-await run('worker-killed-on-sight', ['chat', '0'], { onStart: () => act('StartupCoreReplyWorker.ps1', 'kill', 30000), expect: record => killed(record)
-  ?? (resultOf(record)['status'] === 'failed' && resultOf(record)['name'] === 'DataRootUnavailableError' && resultOf(record)['message'] === 'Startup worker transport is unavailable.'
-    ? null : 'the start did not fail closed with the transport refusal') });
-await run('restart-after-worker-kill-on-sight', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy, after: 'worker-killed-on-sight' });
-await settle('worker-killed-at-acquisition');
-let acquisitionKilled = false;
-await run('worker-killed-at-acquisition', ['chat', '0'], { onEvent: async event => {
-  if (event['event'] === 'phase' && event['phase'] === 'startupAcquisition' && !acquisitionKilled) { acquisitionKilled = true; return act('StartupCoreReplyWorker.ps1', 'kill', 5000); }
-  return undefined;
-}, expect: noHealthyAttachment });
-// The kill leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
-await run('restart-after-worker-kill-at-acquisition', ['chat', '1'], { expect: recoveredByTurn, after: 'worker-killed-at-acquisition' });
 
 // Gate: the 120-second interaction gate. A complete acknowledged turn over a newly staged save, then one whose settlement
 // core child is suspended so the gate must close the turn, then a restart that must recover.

@@ -157,7 +157,6 @@ assert.deepEqual(await fs.readFile(bindingPath), bindingBefore);
 assert.deepEqual(await fs.readFile(indexPath), indexBefore);
 assert.equal(publicationCalls, 1);
 await session.close();
-await backend.inspector.idle();
 for (const role of processRoles) { await backend.supervisor.verifyQuiescent(role); }
 assert.equal(JSON.parse(await fs.readFile(path.join(backend.scope.dataRoot, 'runtime.json'), 'utf8')).cleanShutdown, false);
 assert.equal(internal.kernel.guard.held, true);

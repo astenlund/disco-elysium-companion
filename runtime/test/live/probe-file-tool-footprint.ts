@@ -390,7 +390,7 @@ export class MarkerWriter {
 export async function shutDownAndMark(supervisor: Pick<ProcessSupervisor, 'stop' | 'verifyQuiescent'> | null, markers: Pick<MarkerWriter, 'end'>,
   observation: Record<string, unknown>): Promise<void> {
   try {
-    if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); await supervisor.verifyQuiescent('metadata'); }
+    if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); }
     observation.terminationVerified = true;
   } catch (error) {
     observation.terminationFailure = error instanceof Error ? error.name : 'unknown';

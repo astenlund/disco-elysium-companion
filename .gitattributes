@@ -2,4 +2,4 @@ runtime/native/compiled-images.json text eol=lf
 runtime/native/helper/**/*.go text eol=lf
 runtime/native/helper/go.mod text eol=lf
 runtime/native/helper/**/testdata/** -text
-runtime/scripts/NativeFiles.cs text eol=crlf
+runtime/test/fixtures/context-event-accepted.json -text

@@ -269,6 +269,23 @@ describe('native helper service client', () => {
     } finally { await fake.close(); }
   });
 
+  it('answers a core reply validation failed by its service on the replacement', { timeout: 60000 }, async () => {
+    // Arrange
+    const fake = await fakeHelper([{ ops: { validateCore: [{ kind: 'exit', delayMs: 100 }] } }, {}]);
+    try {
+      const helper = await fake.start();
+
+      // Act
+      const reply = await helper.request('validateCore', { operation: 'Consumer', exitCode: 0, stdout: '{}', stderr: '' }, 10000);
+
+      // Assert: the request has no effect and the runtime still holds its input, so it was sent once more, to the replacement.
+      assert.equal(reply.status, 'ok');
+      const validations = (await fake.requests()).filter(request => request.op === 'validateCore');
+      assert.deepEqual(validations.map(request => request.pid), [fake.children[0]!.pid, fake.children[1]!.pid]);
+      await helper.close();
+    } finally { await fake.close(); }
+  });
+
   it('fails a missed request alone, accepts slow peers and proofs during the drain, discards the late reply and then replaces the service', { timeout: 60000 }, async () => {
     // Arrange: the read misses its deadline plus grace, its reply arrives during the drain, and a slow publish answers after it.
     const fake = await fakeHelper([{ ops: { hash: [{ kind: 'ok', delayMs: 6000 }], publish: [{ kind: 'ok', delayMs: 7500 }] } }, { ops: { codec: [{ kind: 'exit' }] } }]);

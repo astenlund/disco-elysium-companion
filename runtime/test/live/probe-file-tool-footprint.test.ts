@@ -398,13 +398,13 @@ test('refuses a target below a junction that leaves the root, and accepts a not-
   }
 });
 
-test('writes the final end marker only after provider stop and both quiescence checks pass, and never without a supervisor', async () => {
+test('writes the final end marker only after provider stop and its quiescence check pass, and never without a supervisor', async () => {
   // Arrange
   const unverified = new SupervisorError('termination-unverified', 'Owned process termination did not become verifiable.');
   const supervisors = [
     { stop: async () => {}, verifyQuiescent: async () => {} },
     { stop: async () => { throw unverified; }, verifyQuiescent: async () => {} },
-    { stop: async () => {}, verifyQuiescent: async (role: string) => { if (role === 'metadata') { throw unverified; } } },
+    { stop: async () => {}, verifyQuiescent: async (role: string) => { if (role === 'provider') { throw unverified; } } },
     null,
   ];
   const outcomes: { markers: string[]; observation: Record<string, unknown> }[] = [];

@@ -13,7 +13,7 @@ function binding(sessionId = 'saved-session') {
     needsState: false, instructionsSha256: instructionHash, stateGeneration: generation };
 }
 
-test('chat backend options open the core reply worker and carry only a supplied verified image', () => {
+test('chat backend options carry only a supplied verified image', () => {
   // Arrange
   const image = { path: 'C:/fixture/runtime/native/companion-helper.exe', sha256: 'a'.repeat(64), volume: '1', fileId: '2' };
 
@@ -22,7 +22,6 @@ test('chat backend options open the core reply worker and carry only a supplied 
   const built = chatBackendOptions('C:/fixture', () => {}, () => {}, undefined, image);
 
   // Assert
-  assert.equal(ordinary.startupCoreReply, true);
   assert.equal(ordinary.nativeImage, undefined);
   assert.equal(built.nativeImage, image);
   assert.equal(Object.getOwnPropertySymbols(ordinary).length + Object.getOwnPropertySymbols(built).length, 0);
@@ -220,7 +219,7 @@ test('invalidation during candidate liveness proof cannot bind or restart in the
 
 test('an invalidation during the initial provider start keeps chat as a status-only client', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); } });
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, requireVerifiedAttach: true,
     providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {} });
@@ -238,7 +237,7 @@ test('an invalidation during the initial provider start keeps chat as a status-o
 
 test('an invalidation during the last provider retry keeps chat as a status-only client', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); } });
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   let host: SessionHost | null = null;
   provider.start = async (resume: string | null) => {
@@ -258,7 +257,7 @@ test('an invalidation during the last provider retry keeps chat as a status-only
 
 test('an invalidated initial start with an unproved provider stop cannot attach status-only', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { closeStartupWorkers: async () => { backend.events.push('workers'); }, supervisor: { nativeHelper: { verifyLive: async () => {} },
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} },
     verifyQuiescent: async (role: string) => { if (role === 'provider') { throw new Error('Provider job absence is unproved.'); } } } });
   const provider = new FakeProvider();
   let host: SessionHost | null = null;
@@ -273,7 +272,7 @@ test('an invalidated initial start with an unproved provider stop cannot attach 
 
 test('a provider exit followed by an initial-start invalidation still attaches status-only', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); } });
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   let host: SessionHost | null = null;
   const bind = backend.sessions.bind.bind(backend.sessions);
@@ -352,7 +351,7 @@ test('invalidation before initial host start leaves only status authority', asyn
 for (const trigger of ['invalidation', 'safety refusal'] as const) {
   test(`an unproved candidate stop after ${trigger} keeps the guard through host cleanup`, async () => {
     const backend = new FakeBackend();
-    Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); } });
+    Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} } });
     const provider = new FakeProvider();
     provider.configure = session => { session.close = async () => { throw new Error('Close failed.'); }; };
     const pending = await selectPendingProviderStart(backend.asRuntime(), provider, instructionHash);
@@ -365,7 +364,6 @@ for (const trigger of ['invalidation', 'safety refusal'] as const) {
     assert.ok(startFailure instanceof PendingProviderStopError);
     await assert.rejects(cleanupFailedChatRuntime(startFailure, backend.asRuntime(), host, null), PendingProviderStopError);
     assert.equal(backend.held, true);
-    assert.equal(backend.events.includes('workers'), true);
     assert.equal(backend.events.includes('shutdown'), false);
   });
 }
@@ -496,8 +494,8 @@ test('unproved provider job absence rejects candidate cancellation', async () =>
 test('production attachment requires final safety and live proof', async () => {
   const backend = new FakeBackend();
   Object.assign(backend.status, { watcher: 'running' });
-  let workerProofs = 0;
-  let workerFailure = false;
+  let helperProofs = 0;
+  let helperFailure = false;
   let clock = 0;
   let proofClockAdvance = 0;
   let expireFreshProof = false;
@@ -511,12 +509,12 @@ test('production attachment requires final safety and live proof', async () => {
     if (expireFreshProof) { proofClockAdvance = 3_100; }
     return providerSafety();
   } });
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {
-    workerProofs += 1;
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {
+    helperProofs += 1;
     clock += proofClockAdvance;
     proofClockAdvance = 0;
-    if (workerFailure) { throw new Error('startup worker remains'); }
-  } } });
+    if (helperFailure) { throw new Error('helper service is not live'); }
+  } }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, requireVerifiedAttach: true,
     providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, monotonicNow: () => clock });
@@ -528,7 +526,7 @@ test('production attachment requires final safety and live proof', async () => {
   assert.equal((await host.attachVerified(() => {})).result, 'attached');
   assert.equal(safetyCalls, warmSafetyCalls);
   assert.equal(directSafetyCalls, warmDirectSafetyCalls);
-  assert.equal(workerProofs, 1);
+  assert.equal(helperProofs, 1);
   host.detach();
   await host.prepareAttachmentWitness();
   clock = 4_000;
@@ -537,19 +535,19 @@ test('production attachment requires final safety and live proof', async () => {
   host.detach();
   await host.prepareAttachmentWitness();
   const callsBeforeLateExpiry = safetyCalls;
-  const proofsBeforeLateExpiry = workerProofs;
+  const proofsBeforeLateExpiry = helperProofs;
   proofClockAdvance = 3_100;
   assert.equal((await host.attachVerified(() => {})).result, 'attached');
   assert.equal(safetyCalls, callsBeforeLateExpiry + 1);
-  assert.equal(workerProofs, proofsBeforeLateExpiry + 2);
+  assert.equal(helperProofs, proofsBeforeLateExpiry + 2);
   host.detach();
   expireFreshProof = true;
   await host.prepareAttachmentWitness();
   const callsBeforeFreshExpiry = safetyCalls;
-  const proofsBeforeFreshExpiry = workerProofs;
+  const proofsBeforeFreshExpiry = helperProofs;
   await assert.rejects(host.attachVerified(() => {}));
   assert.equal(safetyCalls, callsBeforeFreshExpiry + 1);
-  assert.equal(workerProofs, proofsBeforeFreshExpiry + 2);
+  assert.equal(helperProofs, proofsBeforeFreshExpiry + 2);
   expireFreshProof = false;
   await host.prepareAttachmentWitness();
   const healthyStatus = backend.status;
@@ -565,9 +563,9 @@ test('production attachment requires final safety and live proof', async () => {
   Object.assign(backend, { status: healthyStatus });
   backend.safetyValue = { ...backend.safetyValue, generation };
   await host.prepareAttachmentWitness();
-  workerFailure = true;
+  helperFailure = true;
   await assert.rejects(host.attachVerified(() => {}));
-  workerFailure = false;
+  helperFailure = false;
   backend.held = false;
   await assert.rejects(host.attachVerified(() => {}));
   backend.held = true;
@@ -625,38 +623,41 @@ test('shutdown waits for a cancelled attachment proof before guard release', asy
 
 test('shutdown waits for every attachment proof after one proof fails', async () => {
   const backend = new FakeBackend();
-  const workerEntered = deferred<void>();
-  const releaseWorker = deferred<void>();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async (role: string) => {
-    if (role === 'startupCoreReply') { workerEntered.resolve(); await releaseWorker.promise; }
-  } } });
+  const helperEntered = deferred<void>();
+  const releaseHelper = deferred<void>();
+  let armed = false;
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {
+    if (armed) { helperEntered.resolve(); await releaseHelper.promise; }
+  } }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, requireVerifiedAttach: true,
     providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {} });
   assert.equal(await host.start(), true);
   await host.prepareAttachmentWitness();
   provider.current.verifyLive = async () => { throw new Error('Provider liveness failed.'); };
+  armed = true;
   const attaching = host.attachVerified(() => {}).then(() => null, (error: unknown) => error);
-  await workerEntered.promise;
+  await helperEntered.promise;
   const stopping = host.shutdown();
   await new Promise<void>(resolve => setTimeout(resolve, 20));
   assert.equal(backend.events.includes('shutdown'), false);
-  releaseWorker.resolve();
+  releaseHelper.resolve();
   await attaching;
   await stopping;
   assert.equal(backend.events.includes('shutdown'), true);
 });
 
-test('status-only proof cannot install a provider that becomes ready while workers are checked', async () => {
+test('status-only proof cannot install a provider that becomes ready while the helper is checked', async () => {
   const backend = new FakeBackend();
-  const workerEntered = deferred<void>();
-  const releaseWorker = deferred<void>();
+  const helperEntered = deferred<void>();
+  const releaseHelper = deferred<void>();
   let safetyCalls = 0;
   const providerSafety = backend.providerSafety.bind(backend);
   Object.assign(backend, { providerSafety: async () => { safetyCalls += 1; return providerSafety(); } });
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async (role: string) => {
-    if (role === 'startupCoreReply') { workerEntered.resolve(); await releaseWorker.promise; }
-  } } });
+  let armed = false;
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {
+    if (armed) { armed = false; helperEntered.resolve(); await releaseHelper.promise; }
+  } }, verifyQuiescent: async () => {} } });
   const provider = new FakeProvider();
   let liveCalls = 0;
   provider.configure = session => { session.verifyLive = async () => { liveCalls += 1; if (!session.isLive()) { throw new Error('Provider stopped.'); } }; };
@@ -666,8 +667,9 @@ test('status-only proof cannot install a provider that becomes ready while worke
     assert.equal(await host.start(), true);
     host.invalidate('contextUncertain');
     let delivered = 0;
+    armed = true;
     const attaching = host.attachVerified(() => { delivered += 1; });
-    await workerEntered.promise;
+    await helperEntered.promise;
     backend.safetyValue = { ...backend.safetyValue, generation: 'f'.repeat(32) };
     for (let attempt = 0; attempt < 100 && (backend.binding?.stateGeneration !== 'f'.repeat(32) || host.status.provider.state !== 'ready'); attempt += 1) {
       await new Promise<void>(resolve => setTimeout(resolve, 10));
@@ -675,7 +677,7 @@ test('status-only proof cannot install a provider that becomes ready while worke
     assert.equal(backend.binding?.stateGeneration, 'f'.repeat(32));
     assert.equal(host.status.provider.state, 'ready');
     await new Promise<void>(resolve => setImmediate(resolve));
-    releaseWorker.resolve();
+    releaseHelper.resolve();
     assert.equal((await attaching).result, 'attachStateChanged');
     assert.equal(delivered, 0);
     const safetyBeforeReadyAttach = safetyCalls;
@@ -683,7 +685,7 @@ test('status-only proof cannot install a provider that becomes ready while worke
     assert.equal((await host.attachVerified(() => {})).result, 'attached');
     assert.equal(safetyCalls, safetyBeforeReadyAttach + 1);
     assert.equal(liveCalls, liveBeforeReadyAttach + 1);
-  } finally { releaseWorker.resolve(); await host.shutdown(); }
+  } finally { releaseHelper.resolve(); await host.shutdown(); }
 });
 
 for (const refusal of ['rejected', 'changedGeneration'] as const) {
@@ -971,7 +973,7 @@ test('a provider that keeps exiting during the final check attaches from its set
 
 test('after a failed startup phase, valid provider safety still starts and attaches the provider', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); } });
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} } });
   Object.assign(backend.status, { journal: { state: 'fault', fault: 'journalUnavailable', unacknowledgedEvents: 0 },
     freshness: { ...backend.status.freshness, state: 'failed', class: 'journal', reason: 'journalUnavailable' } });
   const provider = new FakeProvider();
@@ -981,7 +983,6 @@ test('after a failed startup phase, valid provider safety still starts and attac
   assert.equal(started.result, 'ready');
   assert.equal(provider.calls.length, 1);
   assert.equal(host.status.provider.state, 'ready');
-  assert.equal(backend.events.includes('workers'), true);
   const attached = await host.attachVerified(() => {});
   assert.equal(attached.result, 'attached');
   assert.equal(host.submitChat({ text: 'question', questionOverride: false }).result, 'admitted');
@@ -990,7 +991,7 @@ test('after a failed startup phase, valid provider safety still starts and attac
 
 test('after a failed startup phase, refused provider safety leaves a status-only client', async () => {
   const backend = new FakeBackend();
-  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} }, closeStartupWorkers: async () => { backend.events.push('workers'); },
+  Object.assign(backend, { supervisor: { nativeHelper: { verifyLive: async () => {} }, verifyQuiescent: async () => {} },
     providerSafety: async () => { throw new Error('Context safety authority is unavailable.'); } });
   const provider = new FakeProvider();
   const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash, requireVerifiedAttach: true,

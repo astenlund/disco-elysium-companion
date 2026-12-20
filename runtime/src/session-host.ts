@@ -314,9 +314,8 @@ export class SessionHost implements SessionHostV1 {
 
   private async attachVerifiedReserved(sink: ClientSink, reservation: AttachmentReservation): Promise<VerifiedAttachResult> {
     if (!this.options.backend.guardHeld()) { throw new Error('Client attachment lost the runtime guard.'); }
-    // The startup core reply worker must be absent and the process-long helper service live, as its handshake named it.
-    const verifyWorkers = () => allProofs([this.options.backend.supervisor.verifyQuiescent('startupCoreReply'),
-      this.options.backend.supervisor.nativeHelper.verifyLive()]);
+    // The process-long helper service must be live, as its handshake named it.
+    const verifyHelper = () => this.options.backend.supervisor.nativeHelper.verifyLive();
     const expectedStatus = this.options.backend.status;
     const expectedStatusBytes = JSON.stringify(expectedStatus);
     const expectedBinding = this.lifecycle.binding;
@@ -351,7 +350,7 @@ export class SessionHost implements SessionHostV1 {
       if (witness === null || !usedWarmWitness) { witness = await observeColdSafety(); }
       for (let attempt = 0; attempt < 2; attempt += 1) {
         let livenessObservedAt = Number.NEGATIVE_INFINITY;
-        await allProofs([this.lifecycle.verifyLive().then(() => { livenessObservedAt = this.monotonicNow(); }), verifyWorkers()]);
+        await allProofs([this.lifecycle.verifyLive().then(() => { livenessObservedAt = this.monotonicNow(); }), verifyHelper()]);
         const observedAt = this.monotonicNow();
         if (this.options.backend.status !== status || this.lifecycle.binding !== binding || !this.options.backend.guardHeld() || !this.providerReady
           || witness.generation !== binding.stateGeneration || !this.lifecycle.isCurrent(this.lifecycle.session?.providerInstanceId ?? '')) {
@@ -364,7 +363,7 @@ export class SessionHost implements SessionHostV1 {
     } else {
       // A status-only client may exist only beside a provider job proved absent; an unproved stop fails closed instead,
       // unless a state change during the proof, such as a replacement starting its provider, explains the failure.
-      try { await allProofs([verifyWorkers(), this.options.backend.supervisor.verifyQuiescent('provider')]); }
+      try { await allProofs([verifyHelper(), this.options.backend.supervisor.verifyQuiescent('provider')]); }
       catch (error) {
         if (cancelled()) { return { result: 'attachCancelled' }; }
         if (stateChanged()) { return { result: 'attachStateChanged' }; }

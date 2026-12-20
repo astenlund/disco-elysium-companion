@@ -141,7 +141,6 @@ export class FileToolAdapter {
 
   async verifyQuiescent(): Promise<void> {
     await this.options.supervisor.verifyQuiescent('provider');
-    await this.options.inspector.idle();
     if (this.operations.identity !== null) { throw new Error('File-operation completion is unverified.'); }
   }
 

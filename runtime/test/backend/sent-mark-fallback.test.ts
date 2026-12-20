@@ -38,8 +38,6 @@ it('sends the precomputed redelivery bytes after a blocked sent publication and 
     // available; the parent never reset the failed publication authority.
     const guard = await takeInstanceGuard(admitted.path, error => { throw error; });
     await guard.release();
-    await inspector.idle();
-    await supervisor.verifyQuiescent('metadata');
   } finally {
     await releaseAll(
       async () => { if (!quiescent) { await native?.supervisor.verifyQuiescent('core'); quiescent = true; } },

@@ -28,7 +28,6 @@ import type { RuntimeRecord } from '../runtime-records.ts';
 import { discoverScope, initializeScope } from '../scope.ts';
 import { SerialQueue } from '../serial.ts';
 import { ScopeStorage } from '../storage.ts';
-import { StartupWorkerGroup } from '../startup-workers.ts';
 import type { BackendCommand, BackendOptions, BackendStartup, RuntimeBackend } from './api.ts';
 import { ConsumerCoordinator } from './consumer.ts';
 import { PendingStateCheckError } from './api.ts';
@@ -271,20 +270,12 @@ export class CoordinatorBackend implements RuntimeBackend {
     return this.shuttingDown;
   }
 
-  /** Closes the startup core reply worker and proves it absent; the helper service stays for the whole process. */
-  async closeStartupWorkers(): Promise<void> {
-    const k = this.kernel;
-    await k.inspector.closeStartupSession();
-    await k.supervisor.verifyQuiescent('startupCoreReply');
-  }
-
   async shutdown(providerAndToolsQuiescent: boolean): Promise<void> {
     await this.beginShutdown();
     requireControl(providerAndToolsQuiescent);
     await this.queue.idle();
     const k = this.kernel;
-    await k.core.idle(); await k.journal.idle(); await k.storage.idle(); await k.publisher.idle(); await k.inspector.idle();
-    await this.closeStartupWorkers();
+    await k.core.idle(); await k.journal.idle(); await k.storage.idle(); await k.publisher.idle();
     for (const role of processRoles) { await k.supervisor.verifyQuiescent(role); }
     // The clean marker attests the quiescence of every role except the helper service, which writes it and retains no
     // handle or state between requests; the next start's predecessor proof blocks while that service survives.
@@ -294,7 +285,6 @@ export class CoordinatorBackend implements RuntimeBackend {
       const sha256 = await k.storage.write('runtime.json', value, 'config', this.runtime.sha256);
       this.runtime = { value, sha256 };
     }).catch(error => { throw this.recordFailure(error); });
-    await k.supervisor.verifyQuiescent('metadata'); await k.supervisor.verifyQuiescent('startupCoreReply');
     k.journal.invalidate();
     // The guard is released only after the service's exit is observed; otherwise it stays held while this process lives.
     await k.supervisor.nativeHelper.close();
@@ -326,8 +316,6 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
   let kernel: Kernel | null = null;
   let supervisor: ProcessSupervisor | null = null;
   let resources: ResourceAuthority | null = null;
-  let startupInspector: PathInspector | null = null;
-  let startupGroup: StartupWorkerGroup | null = null;
   try {
     let principal: string;
     try { principal = await resolvePrincipal(bootstrap.inspector); }
@@ -340,7 +328,6 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
     try { await helper.bind({ token: supervisor.scopeToken, companionRoot: candidate.companionRoot, dataRoot: candidate.dataRoot }); }
     catch (error) { throw error instanceof NativeHelperUnavailableError ? error : new NativeHelperUnavailableError('bindFailed'); }
     const inspector = new PathInspector(supervisor);
-    startupInspector = inspector;
     const prospectiveFailure = (error: ProspectiveJsonBudgetError): Error => resources?.prospectiveFailure(error) ?? error;
     const publisher = new FilePublisher({ root: candidate.dataRoot, guard, inspector, supervisor, prospectiveFailure,
       bind: action => resources?.bind(action) ?? action, beforeWrite: (relative, deadline) => resources?.beforeWrite(relative, deadline) ?? Promise.resolve(),
@@ -362,31 +349,22 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
       beforeWrite: (relative, deadline) => resources?.beforeWrite(relative, deadline) ?? Promise.resolve() });
     const operations = new OperationStore(storage, prospectiveFailure, action => resources?.bind(action) ?? action);
     resources = new ResourceAuthority(scope, inspector, operations);
-    const markerSupervisor = supervisor;
-    const { identities, runtime, sha256, previous, startupWorker } = await initializeRuntimeMarker(
-      { scope, guard, inspector, supervisor: markerSupervisor, storage, resources }, undefined,
-      options.startupCoreReply === true ? () => StartupWorkerGroup.prepare(inspector, markerSupervisor, scope) : undefined);
-    startupGroup = startupWorker;
-    if (startupGroup !== null) { inspector.attachStartupCoreReplySession(startupGroup.coreReply); }
+    const { identities, runtime, sha256, previous } = await initializeRuntimeMarker({ scope, guard, inspector, supervisor, storage, resources });
     kernel = new Kernel({ config, identities, scope, guard, supervisor, inspector, publisher, storage, resources, options });
     kernel.emit({ previousShutdownClean: previous.status === 'valid' && previous.value.cleanShutdown });
     await bootstrap.close();
     return new CoordinatorBackend(kernel, { value: runtime, sha256 }, options.onStartupPhase);
   } catch (error) {
     return finishFailedStart(resources?.captureFailure(error) ?? error, async () => {
-      const closed = await Promise.allSettled([startupInspector?.closeStartupSession(), startupGroup?.close()]);
-      const closeFailure = closed.find(result => result.status === 'rejected');
       await bootstrap.close();
       if (guard !== null && supervisor !== null) {
         // Failed native termination retains the instance guard while this process
         // lives. A second writer must never race a possibly active predecessor.
         for (const role of processRoles) { await supervisor.verifyQuiescent(role); }
-        if (closeFailure?.status === 'rejected') { throw closeFailure.reason; }
         await helper.close();
         await guard.release();
       } else {
         await helper.close();
-        if (closeFailure?.status === 'rejected') { throw closeFailure.reason; }
       }
     }, helper);
   }

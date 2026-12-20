@@ -5,11 +5,11 @@ import (
 	"errors"
 
 	ctx "companion-helper/internal/context"
+	"companion-helper/internal/corereply"
 	"companion-helper/internal/events"
 	"companion-helper/internal/inventory"
 	j "companion-helper/internal/jsondoc"
 	"companion-helper/internal/nativefs"
-	"companion-helper/internal/sources"
 	"companion-helper/internal/winproc"
 )
 
@@ -34,7 +34,7 @@ var handlers = map[string]handler{
 	"jobStates":          {[]string{"names", "owner"}, false, jobStates},
 	"ownedProcessLive":   {[]string{"jobName", "pid", "created"}, false, ownedProcessLive},
 	"stopOrphanWatcher":  {[]string{"pid", "created", "jobName"}, true, stopOrphanWatcher},
-	"coreReplySource":    {[]string{"companionRoot", "dataRoot", "sourceRoot"}, false, coreReplySource},
+	"validateCore":       {[]string{"operation", "exitCode", "stdout", "stderr"}, false, validateCore},
 	"bindScope":          {[]string{"token", "companionRoot", "dataRoot"}, false, bindScope},
 }
 
@@ -477,17 +477,17 @@ func stopOrphanWatcher(c *call, request *j.Value) ([]byte, string) {
 	return j.NewObject().String("state", result).Int("pid", int64(processID)).String("created", created).Bytes(), ""
 }
 
-// coreReplySource reads its companion and data roots only inside the service's companion root; its installation-root
-// bundle under sourceRoot is the one exemption from the admitted-root rule.
-func coreReplySource(c *call, request *j.Value) ([]byte, string) {
-	const code = "sourceUnavailable"
-	companionRoot, ok := text(request, "companionRoot")
-	dataRoot, okData := text(request, "dataRoot")
-	sourceRoot, okSource := text(request, "sourceRoot")
-	if !ok || !okData || !okSource || !c.state.withinCompanion(companionRoot) || !c.state.withinCompanion(dataRoot) {
+// validateCore reads no file and keeps nothing between requests, so it is served before binding too. A refusal carries
+// only its code, never stream content.
+func validateCore(_ *call, request *j.Value) ([]byte, string) {
+	const code = "coreReplyInvalid"
+	operation, okOperation := text(request, "operation")
+	exitCode, err := j.AnyInteger(request.Get("exitCode"))
+	stdout, stderr := request.Get("stdout"), request.Get("stderr")
+	if !okOperation || err != nil || stdout.Kind != j.String || stderr.Kind != j.String {
 		return nil, code
 	}
-	result, err := sources.CoreReplySource(companionRoot, dataRoot, sourceRoot)
+	result, err := corereply.Validate(operation, exitCode, stdout.Str, stderr.Str)
 	if err != nil {
 		return nil, code
 	}

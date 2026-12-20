@@ -590,7 +590,6 @@ export async function cacheFootprintMain(phaseSet: CachePhaseSet): Promise<void>
           await adapter.close();
           observation.guardDischargedAfterTermination = true;
         }
-        await supervisor.verifyQuiescent('metadata');
       }
       observation.terminationVerified = true;
     } catch (error) {

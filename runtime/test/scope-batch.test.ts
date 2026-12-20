@@ -45,6 +45,6 @@ test('discovers and reads a scope with one fresh path batch per operation', { ti
     await fs.writeFile(binding, JSON.stringify({ runtimeScopeVersion: 1, game: 'stub', principal: 'other-principal' }));
     await assert.rejects(readScope(inspector, candidate), DataRootUnavailableError);
   } finally {
-    await releaseAll(() => inspector?.idle(), () => native?.supervisor.verifyQuiescent('metadata'), () => native?.close(), () => fixture.close());
+    await releaseAll(() => native?.close(), () => fixture.close());
   }
 });

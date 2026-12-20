@@ -243,7 +243,7 @@ async function main(): Promise<void> {
     try { await session?.close(); }
     catch (error) { observation.closeFailure = error instanceof Error ? error.name : 'unknown'; }
     try {
-      if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); await supervisor.verifyQuiescent('metadata'); }
+      if (supervisor !== null) { await supervisor.stop('provider'); await supervisor.verifyQuiescent('provider'); }
       observation.terminationVerified = true;
     } catch (error) { observation.terminationFailure = error instanceof Error ? error.name : 'unknown'; }
     current = null;

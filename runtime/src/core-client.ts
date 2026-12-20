@@ -1,11 +1,10 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { Deadline } from './deadline.ts';
-import { PathInspector } from './admission.ts';
+import { NativeOperationError, PathInspector } from './admission.ts';
 import { isOpaqueToken } from './identity.ts';
 import { logicalOutboxSequence } from './journal-records.ts';
-import { asInt64, asInteger, hasExactKeys, isCanonicalUtc, isLowerHex, isObject, parseStrictJson, stringifyJson, type ControlInt64, type JsonValue } from './json.ts';
+import { asInt64, asInteger, hasExactKeys, isCanonicalUtc, isLowerHex, isObject, type ControlInt64, type JsonValue } from './json.ts';
 import { ProcessSupervisor, SupervisorError, type CommandResult } from './process.ts';
 import { SerialQueue } from './serial.ts';
 
@@ -52,7 +51,6 @@ export interface CoreClientOptions {
   readonly admit: (request: CoreRequest, deadline: number | Deadline) => Promise<void>;
 }
 
-const replyScript = fileURLToPath(new URL('../scripts/Read-CoreReply.ps1', import.meta.url));
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const invalid = (): never => { throw new SupervisorError('result-invalid', 'Core result could not be admitted.'); };
 
@@ -100,10 +98,16 @@ export class CoreClient {
     let stderr: string;
     try { stdout = decoder.decode(result.stdout); stderr = decoder.decode(result.stderr); }
     catch { return invalid(); }
-    const input = Buffer.from(stringifyJson({ exitCode: result.exitCode, stdout, stderr }), 'utf8');
-    const response = await this.options.inspector.metadata(replyScript, ['-CompanionRoot', this.options.companionRoot, '-Operation', operation], this.options.companionRoot, this.remaining(deadline, 30000), input);
-    if (response.exitCode !== 0) { return invalid(); }
-    const value = parseStrictJson(response.stdout);
+    // The client's own budget expiry stays a deadline failure; only the helper's answer is translated below.
+    const budget = this.remaining(deadline, 30000);
+    let value: JsonValue;
+    try { value = await this.options.inspector.native('validateCore', { operation, exitCode: result.exitCode, stdout, stderr }, budget); }
+    catch (error) {
+      // A refused reply is an invalid core result; a helper that could not answer fails as the replaced validation process did.
+      const code = error instanceof NativeOperationError ? error.code : null;
+      if (code === 'coreReplyInvalid' || code === 'requestTooLarge') { return invalid(); }
+      throw new SupervisorError(code === 'deadlineExceeded' ? 'deadline' : 'abnormal-exit', 'Core reply validation is unavailable.', { cause: error });
+    }
     if (!hasExactKeys(value, ['coreReplyVersion', 'success', 'class', 'reason', 'targetIdentitySha256', 'data']) || asInteger(value['coreReplyVersion']) !== 1
       || typeof value['success'] !== 'boolean' || !isObject(value['data']) || value['targetIdentitySha256'] !== null && !isLowerHex(value['targetIdentitySha256'], 64)
       || value['success'] !== (result.exitCode === 0)) { return invalid(); }

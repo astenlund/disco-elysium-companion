@@ -424,7 +424,6 @@ async function main(): Promise<void> {
         await supervisor.stop('provider');
         await supervisor.verifyQuiescent('provider');
         if (adapter !== null) { if (current !== null) { await adapter.providerTerminated(current); } await adapter.close(); }
-        await supervisor.verifyQuiescent('metadata');
       }
       observation.terminationVerified = true;
     } catch (error) { observation.terminationFailure = error instanceof Error ? error.name : 'unknown'; }

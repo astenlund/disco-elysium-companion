@@ -9,7 +9,7 @@ import { observeImageFile, type HelperImage } from './native-image.ts';
 
 /** Requests a caller may send; bindScope belongs to this module. */
 export type HelperOperation = 'admit' | 'hash' | 'inventory' | 'eventMetadata' | 'eventBatch' | 'publish' | 'codec' | 'contextPreparation'
-  | 'fileAction' | 'principal' | 'processIdentity' | 'jobStates' | 'ownedProcessLive' | 'stopOrphanWatcher' | 'coreReplySource';
+  | 'fileAction' | 'principal' | 'processIdentity' | 'jobStates' | 'ownedProcessLive' | 'stopOrphanWatcher' | 'validateCore';
 export type HelperReply = { readonly status: 'ok'; readonly result: JsonValue } | { readonly status: 'error'; readonly code: string };
 export interface HelperIdentity { readonly pid: number; readonly created: string }
 export interface HelperBinding { readonly token: string; readonly companionRoot: string; readonly dataRoot: string }
@@ -37,6 +37,8 @@ const exitWaitMs = 10_000;
 const helperJobPollMs = 5_000;
 const creationToken = /^[1-9][0-9]{0,18}$/;
 const proofOperations: ReadonlySet<string> = new Set(['jobStates', 'processIdentity', 'ownedProcessLive']);
+/** Requests sent once more to the replacement when only their service failed: the proofs, and core reply validation, which has no effect. */
+const resentOperations: ReadonlySet<string> = new Set([...proofOperations, 'validateCore']);
 const mutatingOperations: ReadonlySet<string> = new Set(['publish', 'codec', 'contextPreparation', 'fileAction', 'stopOrphanWatcher']);
 
 const deadlineExceeded: HelperReply = Object.freeze({ status: 'error', code: 'deadlineExceeded' });
@@ -469,7 +471,7 @@ export class NativeHelper {
   /**
    * Sends one request within the caller's budget. A request below the send floor is refused locally with deadlineExceeded,
    * and one too large to frame with requestTooLarge.
-   * A proof failed only because its service failed is sent once more to the replacement; a failed mutating request
+   * A proof or a core reply validation failed only because its service failed is sent once more to the replacement; a failed mutating request
    * rejects only after the service's exit has been observed, so no caller inspects a target the service may still change.
    */
   async request(op: HelperOperation, fields: Record<string, unknown>, budgetMs: number): Promise<HelperReply> {
@@ -500,7 +502,7 @@ export class NativeHelper {
           released = true;
           failure.exitObserved = await service.retired;
         }
-        if (proof && !retried && failure.kind === 'fault') { retried = true; continue; }
+        if (resentOperations.has(op) && !retried && failure.kind === 'fault') { retried = true; continue; }
         throw failure;
       } finally { if (!released) { this.release(service, proof); } }
     }

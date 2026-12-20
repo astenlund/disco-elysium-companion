@@ -2,9 +2,7 @@ import path from 'node:path';
 
 import { asInteger, hasExactKeys, isLowerHex, type JsonValue } from './json.ts';
 import type { HelperOperation, NativeHelper } from './native-helper.ts';
-import { SupervisorError, type CommandResult, type ProcessSupervisor } from './process.ts';
-import { SerialQueue } from './serial.ts';
-import type { StartupCoreReplySession } from './startup-core-reply.ts';
+import { SupervisorError, type ProcessSupervisor } from './process.ts';
 
 export class DataRootUnavailableError extends Error {
   override readonly name = 'DataRootUnavailableError';
@@ -50,30 +48,9 @@ export class NativeOperationError extends Error {
 }
 
 export class PathInspector {
-  private readonly supervisor: ProcessSupervisor;
   private readonly helper: NativeHelper;
-  // Only retained core reply validation runs here; helper requests go through the helper's own queue, never this one.
-  private readonly queue = new SerialQueue();
-  private coreReplySession: StartupCoreReplySession | null = null;
-  private coreReplyClosing: Promise<void> | null = null;
 
-  constructor(supervisor: ProcessSupervisor) { this.supervisor = supervisor; this.helper = supervisor.nativeHelper; }
-
-  idle(): Promise<void> { return this.queue.idle(); }
-
-  attachStartupCoreReplySession(session: StartupCoreReplySession): void {
-    if (this.coreReplySession !== null || this.coreReplyClosing !== null) { throw new DataRootUnavailableError('Startup core reply session is already attached.'); }
-    this.coreReplySession = session;
-  }
-
-  closeStartupSession(): Promise<void> {
-    if (this.coreReplyClosing !== null) { return this.coreReplyClosing; }
-    const session = this.coreReplySession;
-    this.coreReplySession = null;
-    if (session === null) { return Promise.resolve(); }
-    this.coreReplyClosing = this.queue.idle().then(() => session.close());
-    return this.coreReplyClosing;
-  }
+  constructor(supervisor: ProcessSupervisor) { this.helper = supervisor.nativeHelper; }
 
   /**
    * Sends one native helper request within a bounded budget and returns its result. A service error code, a local
@@ -92,26 +69,6 @@ export class PathInspector {
     const results = await this.inspectMany(root, [target], allowMissing, timeoutMs);
 
     return results[0]!;
-  }
-
-  /** Runs retained core reply validation: through the warm worker while it is open, otherwise one-shot under the metadata role. */
-  metadata(scriptPath: string, args: readonly string[], cwd: string, timeoutMs = 30000, input?: Uint8Array): Promise<CommandResult> {
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000) { return Promise.reject(new DataRootUnavailableError('Invalid metadata deadline.')); }
-    const deadline = performance.now() + timeoutMs;
-    const frozenArgs = [...args];
-    const frozenInput = input === undefined ? undefined : Buffer.from(input);
-    const coreReplySession = this.coreReplySession;
-    const closing = this.coreReplyClosing;
-    const run = async (): Promise<CommandResult> => {
-      const remaining = Math.floor(deadline - performance.now());
-      if (remaining <= 0) { throw new DataRootUnavailableError('Metadata deadline expired.'); }
-      if (coreReplySession !== null && coreReplySession.supports(scriptPath, frozenArgs, frozenInput)) {
-        if (coreReplySession.canFallBack) { this.coreReplySession = null; }
-        else { return coreReplySession.invoke(scriptPath, frozenArgs, cwd, remaining, frozenInput); }
-      }
-      return this.supervisor.run('metadata', { command: 'pwsh', args: ['-NoProfile', '-File', scriptPath, ...frozenArgs], cwd }, remaining, frozenInput);
-    };
-    return closing === null ? this.queue.run(run) : closing.then(() => this.queue.run(run));
   }
 
   async inspectMany(root: string, targets: readonly string[], allowMissing = false, timeoutMs = 30000): Promise<readonly PathAdmission[]> {

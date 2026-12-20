@@ -10,10 +10,10 @@ import { boundServiceOwner, withoutHome, type NativeHelper } from './native-help
 import { SupervisorError, type SupervisorReason } from './supervisor-error.ts';
 
 /** Roles the supervisor launches through a broker. */
-export const processRoles = ['core', 'provider', 'watcher', 'metadata', 'startupCoreReply'] as const;
+export const processRoles = ['core', 'provider', 'watcher'] as const;
 export type ProcessRole = typeof processRoles[number];
 /** Job names that no longer launch but still take part in predecessor proof. */
-export const retiredJobRoles = ['publication', 'startupMetadata', 'startupMutation'] as const;
+export const retiredJobRoles = ['publication', 'startupMetadata', 'startupMutation', 'metadata', 'startupCoreReply'] as const;
 export type RetiredJobRole = typeof retiredJobRoles[number];
 export type JobRole = ProcessRole | RetiredJobRole | 'helper';
 export { SupervisorError, type SupervisorReason } from './supervisor-error.ts';

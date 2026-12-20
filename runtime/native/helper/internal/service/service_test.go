@@ -255,21 +255,11 @@ func TestReadsAndBindingAreConfinedToTheCompanionRoot(t *testing.T) {
 		s.send(fmt.Sprintf(`{"version":1,"seq":%d,"op":"bindScope","deadlineMs":5000,"token":"%s","companionRoot":%s,"dataRoot":%s}`, seq, strings.Repeat("a", 32), encoded, data))
 		return s.read()
 	}
-	source := func(seq int, root, data string) map[string]any {
-		encoded, _ := json.Marshal(root)
-		dataRoot, _ := json.Marshal(data)
-		sourceRoot, _ := json.Marshal(outside)
-		s.send(fmt.Sprintf(`{"version":1,"seq":%d,"op":"coreReplySource","deadlineMs":5000,"companionRoot":%s,"dataRoot":%s,"sourceRoot":%s}`, seq, encoded, dataRoot, sourceRoot))
-		return s.read()
-	}
 
 	// Act
 	inside := admit(1, companion)
 	refused := admit(2, outside)
 	foreignBinding := bind(3, outside)
-	insideSource := source(4, companion, companion+`/data`)
-	foreignSource := source(5, outside, outside+`/data`)
-	foreignData := source(6, companion, outside+`/data`)
 
 	// Assert
 	if inside["status"] != "ok" {
@@ -281,13 +271,33 @@ func TestReadsAndBindingAreConfinedToTheCompanionRoot(t *testing.T) {
 	if foreignBinding["status"] != "error" || foreignBinding["code"] != "jobUnavailable" {
 		t.Fatalf("a binding of another companion root answered %v", foreignBinding)
 	}
-	if insideSource["status"] != "ok" {
-		t.Fatalf("a core-reply source inside the companion root answered %v", insideSource)
+	if code := s.exitCode(); code != exitClean {
+		t.Fatalf("exit %d", code)
 	}
-	for _, reply := range []map[string]any{foreignSource, foreignData} {
-		if reply["status"] != "error" || reply["code"] != "sourceUnavailable" {
-			t.Fatalf("a core-reply source outside the companion root answered %v", reply)
-		}
+}
+
+func TestUnboundServiceValidatesCoreRepliesWithoutEchoingThem(t *testing.T) {
+	// Arrange
+	s := startIn(t, companionFor(t))
+	validate := func(seq int, exitCode int, stdout, stderr string) map[string]any {
+		out, _ := json.Marshal(stdout)
+		errText, _ := json.Marshal(stderr)
+		s.send(fmt.Sprintf(`{"version":1,"seq":%d,"op":"validateCore","deadlineMs":5000,"operation":"Settlement","exitCode":%d,"stdout":%s,"stderr":%s}`, seq, exitCode, out, errText))
+		return s.read()
+	}
+	settled := `{"outcome":"settled","logicalOutboxId":"` + strings.Repeat("c", 32) + `-7"}`
+
+	// Act
+	admitted := validate(1, 0, settled, "")
+	refused := validate(2, 0, `{"outcome":"secret-stream-content"}`, "")
+
+	// Assert
+	result, ok := admitted["result"].(map[string]any)
+	if admitted["status"] != "ok" || !ok || result["success"] != true || result["coreReplyVersion"] != float64(1) {
+		t.Fatalf("an unbound service answered a valid settlement reply with %v", admitted)
+	}
+	if refused["status"] != "error" || refused["code"] != "coreReplyInvalid" || len(refused) != 5 {
+		t.Fatalf("a refused reply answered %v", refused)
 	}
 	if code := s.exitCode(); code != exitClean {
 		t.Fatalf("exit %d", code)

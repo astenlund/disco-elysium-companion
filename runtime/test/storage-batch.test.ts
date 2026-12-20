@@ -107,7 +107,7 @@ describe('native storage batch admission', () => {
       await fs.unlink(path.join(fixture.root, 'alias.json'));
       await assert.rejects(storage.readMany(['.'], 'config', value => value), DataRootUnavailableError);
       await assert.rejects(storage.readMany(['../outside.json'], 'config', value => value), DataRootUnavailableError);
-    } finally { await releaseAll(() => inspector?.idle(), () => testNative?.close(), () => fixture.close()); }
+    } finally { await releaseAll(() => testNative?.close(), () => fixture.close()); }
   });
 
   it('refuses changed bytes, lost reads and expired proof before returning authority', { timeout: 90000 }, async () => {

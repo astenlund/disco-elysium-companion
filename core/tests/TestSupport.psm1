@@ -999,54 +999,6 @@ function Invoke-InCompanionModule {
     return & $module $ScriptBlock @ArgumentList
 }
 
-# Shared raw transport fixture; it is not a complete core digest admission fixture.
-function New-RuntimePayloadSample {
-    param([Parameter()] [ValidateRange(0, 16777216)] [int] $PaddingBytes = 0)
-
-    $utf8 = [Text.UTF8Encoding]::new($false, $true)
-    $escape = [string][char]92
-    $time = '2026-10-07T01:23:45.1234567Z'
-    $sourceIdentity = '{"domainId":"' + ('a' * 64) + '","saveFile":"save.zip","savedAt":"' + $time + '","byteLength":1,"contentSha256":"' + ('b' * 64) + '"}'
-    $floor = '{"domainId":"' + ('a' * 64) + '","saveFile":"save.zip","savedAt":"' + $time + '"}'
-    $padding = if ($PaddingBytes -gt 0) { '"padding":"' + ('x' * $PaddingBytes) + '",' } else { '' }
-    $rawState = '{"schemaVersion":2,"adapterVersion":1,"game":"game","generatedAt":"' + $time + '","source":' + $sourceIdentity + ',"extra":{' + $padding + '"number":9007199254740993,"decimal":0.123456789012345678901,"negativeZero":-0,"exponent":1e400,"escaped":"' + $escape + 'u0061","timestamp":"' + $time + '"}}'
-    $diff = '{"schemaVersion":2,"adapterVersion":1,"game":"game","currentGeneratedAt":"' + $time + '","currentSource":' + $sourceIdentity + ',"baselineGeneratedAt":null}'
-    $logical = ('c' * 32) + '-1'
-    $sourceText = '{"stateEventVersion":1,"logicalOutboxId":"' + $logical + '","incarnationId":"' + ('c' * 32) + '","sequence":1,"kind":"consumed","createdAt":"' + $time + '","principal":"principal","repairOperationId":null,"adapterVersion":1,"game":"game","baseline":null,"sourceFloor":' + $floor + ',"refresh":{"attempted":false,"commitObserved":false,"attempts":0},"warnings":[],"baselineReset":true,"diff":' + $diff + ',"state":' + $rawState + '}'
-    $source = $utf8.GetBytes($sourceText)
-    $hash = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($source))
-    $metadata = [ordered]@{
-        eventVersion = 1; journalId = 'journal'; sequence = 1; eventId = ('d' * 32); type = 'state.consumed'; occurredAt = $time
-        runtimeInstanceId = ('e' * 32); adapter = 'game'; adapterBindingEpoch = ('f' * 32); principal = 'principal'
-        logicalOutboxId = $logical; recordSha256 = $hash; coreRepairOperationId = $null; attemptRef = $null
-        schemaVersion = 2; adapterVersion = 1; settlement = 'pending'; acceptance = $null; acknowledgedAt = $null; compacted = $false
-    }
-
-    return @{ Time = $time; Floor = $floor; RawState = $rawState; Diff = $diff; SourceText = $sourceText; Source = $source; Hash = $hash; Metadata = $metadata }
-}
-
-function New-RuntimeAcceptedPayloadSample {
-    param()
-
-    $utf8 = [Text.UTF8Encoding]::new($false, $true)
-    $sample = New-RuntimePayloadSample
-    $escape = [string][char]92
-    $nested = '"redelivery":false,"nested":{"redelivery":false},"events":[{"redelivery":false}],"text":"' + $escape + '"redelivery' + $escape + '":false",'
-    $rawState = $sample.RawState.Replace('"extra":{', ('"extra":{' + $nested))
-    $rawDiff = $sample.Diff.Insert(1, $nested)
-    $sample.Source = $utf8.GetBytes($sample.SourceText.Replace($sample.RawState, $rawState).Replace($sample.Diff, $rawDiff))
-    $sample.RawState = $rawState
-    $sample.Diff = $rawDiff
-    $sample.Metadata.recordSha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($sample.Source))
-    $metadata = $sample.Metadata
-    $pending = [Companion.Runtime.PayloadCodec]::CreateEvent($sample.Source, $utf8.GetBytes((ConvertTo-Json -InputObject $metadata -Depth 8 -Compress)))
-    $metadata.settlement = 'accepted'
-    $metadata.acceptance = [ordered]@{ journalId = 'journal'; eventId = ('d' * 32); generation = ('1' * 32) }
-    $accepted = [Companion.Runtime.PayloadCodec]::RewriteEvent($pending, $utf8.GetBytes((ConvertTo-Json -InputObject $metadata -Depth 8 -Compress)), $false)
-
-    return @{ Sample = $sample; Metadata = $metadata; Pending = $pending; Accepted = $accepted }
-}
-
 function New-StagedRuntimeCoordinatorRoot {
     param(
         [Parameter(Mandatory)] [string] $Prefix,
@@ -1097,4 +1049,4 @@ function New-StagedRuntimeContextRoot {
     return [pscustomobject]@{ Root = $root; ScopeSha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($scopeBytes)); SafetySha256 = [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($safetyBytes)) }
 }
 
-Export-ModuleMember -Function Assert-True, Assert-False, Assert-Equal, Assert-OrdinalEqual, Assert-ThrowsType, Invoke-BoundedPwsh, Invoke-BoundedPwshBytes, Start-BoundedPwsh, Complete-BoundedPwsh, Stop-BoundedPwsh, Wait-TestSentinel, Copy-CompanionCoreTree, Add-StagedCoreOverride, Add-StagedCoreFault, Install-StubAdapterRelease, New-StubAdapterCommandConfig, New-StagedStubAcquisitionRoot, New-StagedStateEventRoot, New-StagedRuntimeContextRoot, New-StagedRuntimeCoordinatorRoot, New-ScratchCompanionRoot, Remove-ScratchCompanionRoot, Remove-OwnedScratchRoots, Complete-ScratchHarness, Exit-HarnessFailure, Get-ExactLengthPath, Get-AdapterConfigReason, Get-TreeFingerprint, Assert-TreeFingerprintEqual, Invoke-InCompanionModule, New-AdapterFixtureTree, New-ConsumePrivateSuccess, New-RuntimePayloadSample, New-RuntimeAcceptedPayloadSample, New-TestRunnerCopy
+Export-ModuleMember -Function Assert-True, Assert-False, Assert-Equal, Assert-OrdinalEqual, Assert-ThrowsType, Invoke-BoundedPwsh, Invoke-BoundedPwshBytes, Start-BoundedPwsh, Complete-BoundedPwsh, Stop-BoundedPwsh, Wait-TestSentinel, Copy-CompanionCoreTree, Add-StagedCoreOverride, Add-StagedCoreFault, Install-StubAdapterRelease, New-StubAdapterCommandConfig, New-StagedStubAcquisitionRoot, New-StagedStateEventRoot, New-StagedRuntimeContextRoot, New-StagedRuntimeCoordinatorRoot, New-ScratchCompanionRoot, Remove-ScratchCompanionRoot, Remove-OwnedScratchRoots, Complete-ScratchHarness, Exit-HarnessFailure, Get-ExactLengthPath, Get-AdapterConfigReason, Get-TreeFingerprint, Assert-TreeFingerprintEqual, Invoke-InCompanionModule, New-AdapterFixtureTree, New-ConsumePrivateSuccess, New-TestRunnerCopy

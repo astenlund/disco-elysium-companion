@@ -40,14 +40,14 @@ describe('owned process transport', () => {
       APPDATA: profile, LOCALAPPDATA: profile, USERPROFILE: profile, HOME: profile };
     try {
       // Act
-      const metadata = await supervisor.run('metadata', { ...options('environment'), env: supplied }, 15000);
+      const core = await supervisor.run('core', { ...options('environment'), env: supplied }, 15000);
       const provider = await supervisor.run('provider', { ...options('environment'), env: supplied }, 15000);
 
       // Assert
-      for (const result of [metadata, provider]) {
+      for (const result of [core, provider]) {
         assert.deepEqual(JSON.parse(result.stdout.toString('utf8')), { TEMP: profile, APPDATA: profile, HOME: profile });
       }
-      await supervisor.verifyQuiescentMany(['metadata', 'provider']);
+      await supervisor.verifyQuiescentMany(['core', 'provider']);
     } finally {
       assert.equal(path.relative(root, scratch).startsWith('..'), false);
       await fs.rm(scratch, { recursive: true, force: true });
@@ -125,10 +125,10 @@ describe('owned process transport', () => {
   it('forwards bounded finite control input after the private broker frame', { timeout: 30000 }, async () => {
     const supervisor = await create();
     const input = Buffer.from('{"control":"first"}\n{"ownedProcessVersion":1}\n');
-    const result = await supervisor.run('metadata', options('echo'), 15000, input);
+    const result = await supervisor.run('core', options('echo'), 15000, input);
     assert.deepEqual(result.stdout, input);
-    await assert.rejects(supervisor.run('metadata', options('echo'), 15000, Buffer.alloc(1048577)), SupervisorError);
-    await supervisor.verifyQuiescent('metadata');
+    await assert.rejects(supervisor.run('core', options('echo'), 15000, Buffer.alloc(1048577)), SupervisorError);
+    await supervisor.verifyQuiescent('core');
   });
 
   it('terminates on capture overflow and admits the next command only after quiescence', { timeout: 40000 }, async () => {
