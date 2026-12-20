@@ -242,7 +242,8 @@ const disabledWatcherStart: Expectation = record => {
 };
 
 // A settling run takes one acknowledged turn, which clears any outstanding correction, and must end with ready safety. One
-// precedes the interaction gate's success and failure pair and each watcher comparison sequence; if it
+// precedes the interaction gate's success and failure pair, the acquisition fault, each watcher comparison sequence and the
+// status-only control; if it
 // does not end ready, the run it names records a missed verdict. Its label carries that run's own so a GATES_ONLY filter keeps it.
 async function settle(before: string): Promise<void> {
   const record = await run(`settle-before-${before}`, ['chat', '1'], { expect: settled });
@@ -298,6 +299,17 @@ await run('interaction-settlement-suspended', ['chat', '1', goFailure], { timeou
 await endSuspendedSettlement();
 // The failed turn leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
 await run('recovery-after-suspended-settlement', ['chat', '1'], { timeoutMs: longRunTimeoutMs, expect: recoveredByTurn, after: 'interaction-settlement-suspended' });
+
+// Gate: a startup fault at acquisition. The publisher core call that startup acquisition makes is killed as soon as it
+// appears after the phase starts, and the restart is a recovery run.
+await settle('publisher-killed-at-acquisition');
+let acquisitionKilled = false;
+await run('publisher-killed-at-acquisition', ['chat', '0'], { onEvent: event => {
+  if (event['event'] === 'phase' && event['phase'] === 'startupAcquisition' && !acquisitionKilled) { acquisitionKilled = true; return act('Publish-StateEvent.ps1', 'kill', 10000); }
+  return undefined;
+}, expect: record => firstAction(record)['found'] === true ? null : 'the publisher was not found and killed during startup acquisition' });
+// The kill leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
+await run('recovery-after-publisher-kill', ['chat', '1'], { expect: recoveredByTurn, after: 'publisher-killed-at-acquisition' });
 
 // Gate: enabled-watcher recovery after a kill at attachment, compared with the same recovery with the watcher disabled. A
 // disabled watcher never satisfies the healthy predicate, so its runs record timing and state without awaiting health.
