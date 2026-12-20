@@ -631,7 +631,6 @@ Assert-OrdinalEqual -Actual ([System.IO.File]::ReadAllText($teardownFailureTrace
 
 # Arrange
 $blockingTeardownTracePath = Join-Path $root 'validated-blocking-teardown-trace.txt'
-$blockingTeardownStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 # Act
 $blockingTeardownResult = Invoke-BoundedPwsh -Arguments @('-File', (Join-Path $core 'Get-ValidatedTurnContext.ps1'), '-CompanionRoot', $root, '-TimeoutSeconds', '2', '-TeardownFailureOperation', 'BlockKill') -WorkingDirectory $root -TimeoutMilliseconds 12000 -Environment @{
@@ -639,11 +638,15 @@ $blockingTeardownResult = Invoke-BoundedPwsh -Arguments @('-File', (Join-Path $c
     COMPANION_TEST_VALIDATED_SCENARIO = 'hang'
     COMPANION_TEST_VALIDATED_TRACE = $blockingTeardownTracePath
 }
-$blockingTeardownStopwatch.Stop()
+$blockingTeardownEnded = [DateTime]::UtcNow
 
 # Assert
 Assert-Equal -Actual $blockingTeardownResult.ExitCode -Expected 1 -Message 'A blocking teardown operation retains the latched transport failure.'
-Assert-True -Condition ($blockingTeardownStopwatch.ElapsedMilliseconds -lt 9000) -Message 'The complete teardown remains within the deadline plus five-second grace.'
+# Timed from the child's own start, which its trace line marks, so the launch of pwsh and the core module import do not
+# count: a teardown that honors the grace ends at most two seconds plus five after it, and one blocked for the injected
+# ten seconds ends well beyond the bound.
+$blockingTeardownElapsed = $blockingTeardownEnded - [System.IO.File]::GetLastWriteTimeUtc($blockingTeardownTracePath)
+Assert-True -Condition ($blockingTeardownElapsed.TotalMilliseconds -lt 9000) -Message 'The complete teardown remains within the deadline plus five-second grace.'
 $blockingTeardownJson = $blockingTeardownResult.StdErr.Substring('[turn-context:protocol] '.Length).TrimEnd("`r", "`n")
 $blockingTeardownDiagnostic = Read-TurnContextDiagnostic -Json $blockingTeardownJson -ExpectedClass protocol -HostGenerated
 Assert-OrdinalEqual -Actual $blockingTeardownDiagnostic.Materialized['consumptionState'] -Expected 'unknown' -Message 'A blocking teardown operation preserves unknown consumption.'
