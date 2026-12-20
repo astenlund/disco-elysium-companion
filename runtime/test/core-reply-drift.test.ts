@@ -23,10 +23,18 @@ interface Registries {
   readonly detailAtoms: Record<string, string[]>;
   readonly receiptWarnings: string[];
   readonly operationalWarnings: string[];
+  readonly receiptOutcomes: string[];
+  readonly settlementOutcomes: string[];
+  readonly consumerOwners: string[];
+  readonly previousOwners: string[];
+  readonly consumptionStates: string[];
+  readonly lockStages: Record<string, string[]>;
+  readonly reaperWarningDetails: string[];
 }
 
-const warningCodes = (data: JsonValue | undefined): string[] => isObject(data) && Array.isArray(data['warnings'])
-  ? data['warnings'].flatMap(warning => isObject(warning) && typeof warning['code'] === 'string' ? [warning['code']] : []) : [];
+const warningsOf = (data: JsonValue | undefined): JsonValue[] => isObject(data) && Array.isArray(data['warnings']) ? data['warnings'] : [];
+const warningCodes = (data: JsonValue | undefined): string[] => warningsOf(data).flatMap(warning => isObject(warning) && typeof warning['code'] === 'string' ? [warning['code']] : []);
+const textField = (data: JsonValue | undefined, field: string): string[] => isObject(data) && typeof data[field] === 'string' ? [data[field]] : [];
 
 // The core sources are the reply grammar's authority: the helper must decide every corpus entry outside the runtime's envelope
 // rules as the core's own readers do, and the corpus must exercise every entry of the registries the grammar reads.
@@ -70,12 +78,31 @@ test('the helper reply grammar matches the core readers on the corpus and the co
       }
     }
     const dataOf = (name: string): JsonValue | undefined => { const reply = replies.get(name); return isObject(reply) ? reply['data'] : undefined; };
-    const receiptCodes = new Set(admitted.filter(result => entries.get(result.name)!.operation === 'Publish' && result.class === null).flatMap(result => warningCodes(dataOf(result.name))));
-    const operationalCodes = new Set(admitted.filter(result => result.class !== null).flatMap(result => warningCodes(dataOf(result.name))));
-    const receiptKinds = new Set(admitted.filter(result => entries.get(result.name)!.operation === 'Publish' && result.class === null)
-      .flatMap(result => { const data = dataOf(result.name); return isObject(data) && typeof data['kind'] === 'string' ? [data['kind']] : []; }));
+    const successes = (operation: string): OracleResult[] => admitted.filter(result => entries.get(result.name)!.operation === operation && result.class === null);
+    const failures = admitted.filter(result => result.class !== null);
+    const receiptCodes = new Set(successes('Publish').flatMap(result => warningCodes(dataOf(result.name))));
+    const operationalCodes = new Set(failures.flatMap(result => warningCodes(dataOf(result.name))));
+    const values = (results: OracleResult[], field: string): Set<string> => new Set(results.flatMap(result => textField(dataOf(result.name), field)));
+    const receiptKinds = values(successes('Publish'), 'kind');
     for (const kind of oracle.registries.recordKinds) { assert.ok(receiptKinds.has(kind), `The corpus exercises no admitted receipt of record kind ${kind}.`); }
-    const details = admitted.filter(result => result.class !== null).flatMap(result => { const data = dataOf(result.name); return isObject(data) && typeof data['detail'] === 'string' ? [data['detail']] : []; });
+    const coverage: [string[], Set<string>, string][] = [
+      [oracle.registries.receiptOutcomes, values(successes('Publish'), 'outcome'), 'receipt outcome'],
+      [oracle.registries.settlementOutcomes, values(successes('Settlement'), 'outcome'), 'settlement outcome'],
+      [oracle.registries.consumerOwners, values(successes('Consumer'), 'owner'), 'consumer owner'],
+      [oracle.registries.previousOwners, values(successes('Consumer'), 'previousOwner'), 'consumer previous owner'],
+      [oracle.registries.consumptionStates, values(failures, 'consumptionState'), 'diagnostic consumption state'],
+    ];
+    for (const [registry, exercised, label] of coverage) {
+      for (const value of registry) { assert.ok(exercised.has(value), `The corpus exercises no admitted ${label} ${value}.`); }
+    }
+    for (const [operation, stages] of Object.entries(oracle.registries.lockStages)) {
+      const exercised = values(failures.filter(result => entries.get(result.name)!.operation === operation), 'lockStage');
+      for (const stage of stages) { assert.ok(exercised.has(stage), `The corpus exercises no admitted ${operation} failure with lock stage ${stage}.`); }
+    }
+    const reaperDetails = new Set(admitted.flatMap(result => warningsOf(dataOf(result.name)))
+      .flatMap(warning => isObject(warning) && warning['code'] === 'pipeline-reaper-discovery-limit-exceeded' ? textField(warning, 'detail') : []));
+    for (const detail of oracle.registries.reaperWarningDetails) { assert.ok(reaperDetails.has(detail), `The corpus exercises no admitted reaper warning detail ${detail}.`); }
+    const details = failures.flatMap(result => textField(dataOf(result.name), 'detail'));
     for (const [reason, atoms] of Object.entries(oracle.registries.detailAtoms)) {
       for (const atom of atoms) {
         assert.ok(details.some(detail => detail.startsWith(`${reason} [`) && new RegExp(`[[,]${atom}=`).test(detail)), `The corpus exercises no admitted ${reason} detail carrying the atom ${atom}.`);

@@ -24,6 +24,10 @@ $script:TurnContextInternalReasons = @{
 $script:TurnContextAttemptClasses = @('success', 'config', 'busy', 'lock', 'stale-target', 'no-saves', 'stability', 'source', 'dump', 'digest', 'refresh', 'freshness', 'compute', 'reset-write:not-consumed', 'reset-write:consumed', 'protocol')
 $script:TurnContextDiagnosticClasses = @($script:TurnContextAttemptClasses) + 'delivery'
 $script:TurnContextCycleCommitReasons = @('current-read-failed', 'current-write-failed')
+# The consumption states a turn-context or state-event diagnostic may report, and the lock stages a turn-context
+# diagnostic may name.
+$script:CompanionConsumptionStates = @('none', 'notConsumed', 'consumed', 'unknown')
+$script:TurnContextLockStages = @('cycle', 'consume')
 
 function Test-TurnContextReason {
     param([AllowNull()] $Reason, [Parameter(Mandatory)] [object[]] $Allowed)
@@ -141,7 +145,7 @@ function Assert-TurnContextWarnings {
             $code = Test-String (Get-Property $warning code)
             $detailElement = Get-Property $warning detail
             $detail = if ($detailElement.ValueKind -eq [Text.Json.JsonValueKind]::Null) { $null } else { Test-String $detailElement }
-            if ($code -cnotin $legal -or ($code -ceq 'pipeline-reaper-discovery-limit-exceeded' -and $detail -cnotin @('tmp', 'state')) -or ($code -ceq 'diff-exclude-path-unused' -and ($null -eq $detail -or -not $detail.StartsWith('/', [StringComparison]::Ordinal))) -or ($code -cnotin @('pipeline-reaper-discovery-limit-exceeded', 'diff-exclude-path-unused') -and $null -ne $detail)) { throw [TurnContextProtocolException]::new('Invalid turn-context warnings.') }
+            if ($code -cnotin $legal -or ($code -ceq 'pipeline-reaper-discovery-limit-exceeded' -and $detail -cnotin $script:CompanionReaperWarningDetails) -or ($code -ceq 'diff-exclude-path-unused' -and ($null -eq $detail -or -not $detail.StartsWith('/', [StringComparison]::Ordinal))) -or ($code -cnotin @('pipeline-reaper-discovery-limit-exceeded', 'diff-exclude-path-unused') -and $null -ne $detail)) { throw [TurnContextProtocolException]::new('Invalid turn-context warnings.') }
             $key = $code + [char]0 + [string] $detail
             if ($null -ne $previous -and [string]::CompareOrdinal($previous, $key) -ge 0) { throw [TurnContextProtocolException]::new('Invalid turn-context warnings.') }
             $previous = $key
@@ -266,10 +270,10 @@ function Read-TurnContextDiagnostic {
         Test-ExactFields $root @('outcomeClass', 'consumptionState', 'lockStage', 'sourceIdentity', 'generationTimestamp', 'detail', 'warnings')
         $class = Test-String (Get-Property $root outcomeClass)
         $consumption = Test-String (Get-Property $root consumptionState)
-        if (-not [string]::Equals($class, $ExpectedClass, [StringComparison]::Ordinal) -or $class -cnotin $script:TurnContextDiagnosticClasses -or $consumption -cnotin @('none', 'notConsumed', 'consumed', 'unknown')) { throw [TurnContextProtocolException]::new('Invalid turn-context diagnostic.') }
+        if (-not [string]::Equals($class, $ExpectedClass, [StringComparison]::Ordinal) -or $class -cnotin $script:TurnContextDiagnosticClasses -or $consumption -cnotin $script:CompanionConsumptionStates) { throw [TurnContextProtocolException]::new('Invalid turn-context diagnostic.') }
         $lock = Get-Property $root lockStage
         $lockStage = if ($lock.ValueKind -eq [Text.Json.JsonValueKind]::Null) { $null } else { Test-String $lock }
-        if (($class -cin @('busy', 'lock')) -ne ($null -ne $lockStage) -or ($null -ne $lockStage -and $lockStage -cnotin @('cycle', 'consume')) -or ($PSBoundParameters.ContainsKey('ExpectedLockStage') -and -not [string]::Equals($lockStage, $ExpectedLockStage, [StringComparison]::Ordinal))) { throw [TurnContextProtocolException]::new('Invalid turn-context diagnostic.') }
+        if (($class -cin @('busy', 'lock')) -ne ($null -ne $lockStage) -or ($null -ne $lockStage -and $lockStage -cnotin $script:TurnContextLockStages) -or ($PSBoundParameters.ContainsKey('ExpectedLockStage') -and -not [string]::Equals($lockStage, $ExpectedLockStage, [StringComparison]::Ordinal))) { throw [TurnContextProtocolException]::new('Invalid turn-context diagnostic.') }
         $source = Get-Property $root sourceIdentity; $generation = Get-Property $root generationTimestamp; $detailElement = Get-Property $root detail
         $detail = if ($detailElement.ValueKind -eq [Text.Json.JsonValueKind]::Null) { $null } else { Test-String $detailElement }
         if (($class -ceq 'success' -and ($consumption -cne 'consumed' -or $null -ne $detail)) -or ($class -ceq 'reset-write:not-consumed' -and $consumption -cne 'notConsumed') -or ($class -ceq 'reset-write:consumed' -and $consumption -cne 'consumed') -or ($class -ceq 'delivery' -and $consumption -cne 'consumed') -or ($class -cnotin @('success', 'reset-write:not-consumed', 'reset-write:consumed', 'protocol', 'delivery') -and $consumption -cne 'none') -or ($null -eq $detail -and $class -cne 'success')) { throw [TurnContextProtocolException]::new('Invalid turn-context diagnostic.') }

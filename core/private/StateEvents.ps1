@@ -27,6 +27,17 @@ $script:StateEventTombstoneFields = @('sequence', 'outcome', 'recordSha256', 'lo
 $script:StateEventRecordWarningCodes = @(@($script:CompanionWarningProfiles['TurnAttempt']) + @($script:CompanionWarningProfiles['TurnOperational']) | Where-Object { $_ -cne 'consume-cache-fallback' })
 $script:StateEventReceiptWarningCodes = @($script:CompanionWarningProfiles['TurnOperational']) + @($script:CompanionWarningProfiles['StateEventReceipt'])
 
+# The value sets the reply readers admit. The runtime's drift test reads them through its oracle, and the Go native
+# helper copies them in runtime/native/helper/internal/corereply/registry.go.
+$script:StateEventReceiptOutcomes = @('committed', 'unchanged', 'replayed')
+$script:StateEventSettlementOutcomes = @('settled', 'already-settled')
+$script:CompanionConsumerOwners = @('bridge', 'runtime')
+$script:CompanionConsumerPreviousOwners = @('absent') + $script:CompanionConsumerOwners + @('invalid')
+$script:StateEventLockStages = [hashtable]::new([StringComparer]::Ordinal)
+$script:StateEventLockStages['Publish'] = $script:TurnContextLockStages
+$script:StateEventLockStages['Settlement'] = @('consume')
+$script:StateEventLockStages['Consumer'] = @('consume')
+
 $script:StateEventConsumerReasons = @('consumer-not-owner', 'consumer-owner-invalid', 'consumer-owner-unreadable', 'consumer-outbox-pending')
 $script:StateEventOutboxReasons = @('outbox-setup-failed', 'outbox-record-invalid', 'outbox-apply-failed', 'outbox-full', 'outbox-sequence-exhausted', 'outbox-write-failed')
 
@@ -257,7 +268,7 @@ function Read-CompanionConsumerMarker {
         Test-ExactFields $root @('consumerVersion', 'owner', 'changedAt')
         if ((Test-Integer (Get-Property $root consumerVersion)) -ne 1) { Fail-Document }
         $owner = Test-String (Get-Property $root owner)
-        if ($owner -cnotin @('bridge', 'runtime')) { Fail-Document }
+        if ($owner -cnotin $script:CompanionConsumerOwners) { Fail-Document }
         Test-Utc (Get-Property $root changedAt)
     }
     catch [CompanionDocumentValidationException] { return [pscustomobject]@{ outcome = 'content-invalid'; owner = $null } }
@@ -478,7 +489,7 @@ function Test-StateEventWarningArray {
         $code = Test-String (Get-Property $warning code)
         $detailElement = Get-Property $warning detail
         $detail = if ($detailElement.ValueKind -eq [Text.Json.JsonValueKind]::Null) { $null } else { Test-String $detailElement }
-        if ($code -cnotin $Codes -or ($code -ceq 'pipeline-reaper-discovery-limit-exceeded' -and $detail -cnotin @('tmp', 'state')) -or ($code -ceq 'diff-exclude-path-unused' -and ($null -eq $detail -or -not $detail.StartsWith('/', [StringComparison]::Ordinal))) -or ($code -cnotin @('pipeline-reaper-discovery-limit-exceeded', 'diff-exclude-path-unused') -and $null -ne $detail)) { Fail-Document }
+        if ($code -cnotin $Codes -or ($code -ceq 'pipeline-reaper-discovery-limit-exceeded' -and $detail -cnotin $script:CompanionReaperWarningDetails) -or ($code -ceq 'diff-exclude-path-unused' -and ($null -eq $detail -or -not $detail.StartsWith('/', [StringComparison]::Ordinal))) -or ($code -cnotin @('pipeline-reaper-discovery-limit-exceeded', 'diff-exclude-path-unused') -and $null -ne $detail)) { Fail-Document }
         $key = $code + [char]0 + [string] $detail
         if ($null -ne $previous -and [string]::CompareOrdinal($previous, $key) -ge 0) { Fail-Document }
         $previous = $key
@@ -931,11 +942,10 @@ function Read-StateEventDiagnostic {
         $class = Test-String (Get-Property $root outcomeClass)
         $consumption = Test-String (Get-Property $root consumptionState)
         $registry = $script:StateEventReasons[$Script]
-        if (-not [string]::Equals($class, $ExpectedClass, [StringComparison]::Ordinal) -or -not $registry.ContainsKey($class) -or $consumption -cnotin @('none', 'notConsumed', 'consumed', 'unknown')) { throw [TurnContextProtocolException]::new('Invalid state-event diagnostic.') }
+        if (-not [string]::Equals($class, $ExpectedClass, [StringComparison]::Ordinal) -or -not $registry.ContainsKey($class) -or $consumption -cnotin $script:CompanionConsumptionStates) { throw [TurnContextProtocolException]::new('Invalid state-event diagnostic.') }
         $lock = Get-Property $root lockStage
         $lockStage = if ($lock.ValueKind -eq [Text.Json.JsonValueKind]::Null) { $null } else { Test-String $lock }
-        $legalStages = if ($Script -ceq 'Publish') { @('cycle', 'consume') } else { @('consume') }
-        if (($class -cin @('busy', 'lock')) -ne ($null -ne $lockStage) -or ($null -ne $lockStage -and $lockStage -cnotin $legalStages)) { throw [TurnContextProtocolException]::new('Invalid state-event diagnostic.') }
+        if (($class -cin @('busy', 'lock')) -ne ($null -ne $lockStage) -or ($null -ne $lockStage -and $lockStage -cnotin $script:StateEventLockStages[$Script])) { throw [TurnContextProtocolException]::new('Invalid state-event diagnostic.') }
         $detail = Test-String (Get-Property $root detail)
         $reason = Read-StateEventDetailReason -Script $Script -Class $class -Detail $detail
         $source = Get-Property $root sourceIdentity
@@ -1017,7 +1027,7 @@ function Test-StateEventReceiptResultFields {
     param([Parameter(Mandatory)] [Text.Json.JsonElement] $Root)
 
     $outcome = Test-String (Get-Property $Root outcome)
-    if ($outcome -cnotin @('committed', 'unchanged', 'replayed')) { Fail-Document }
+    if ($outcome -cnotin $script:StateEventReceiptOutcomes) { Fail-Document }
     $identified = $outcome -cin @('committed', 'replayed')
     $kind = Get-Property $Root kind; $logical = Get-Property $Root logicalOutboxId; $sequence = Get-Property $Root sequence; $target = Get-Property $Root target; $applied = Get-Property $Root baselineApplied
     if ($identified) {
@@ -1505,7 +1515,7 @@ function Read-StateEventSettlementResult {
     $document = Read-CompanionJson -Json $Json -Budget config
     $root = $document.RootElement
     Test-ExactFields $root @('outcome', 'logicalOutboxId')
-    if ((Test-String (Get-Property $root outcome)) -cnotin @('settled', 'already-settled') -or -not (Test-StateEventLogicalOutboxIdText -Value (Test-String (Get-Property $root logicalOutboxId)))) { Fail-Document }
+    if ((Test-String (Get-Property $root outcome)) -cnotin $script:StateEventSettlementOutcomes -or -not (Test-StateEventLogicalOutboxIdText -Value (Test-String (Get-Property $root logicalOutboxId)))) { Fail-Document }
 
     return $document
 }
@@ -1516,8 +1526,8 @@ function Read-CompanionConsumerResult {
     $document = Read-CompanionJson -Json $Json -Budget config
     $root = $document.RootElement
     Test-ExactFields $root @('owner', 'previousOwner', 'changed', 'baselineRemoved', 'abandonedCount')
-    if ((Test-String (Get-Property $root owner)) -cnotin @('bridge', 'runtime')) { Fail-Document }
-    if ((Test-String (Get-Property $root previousOwner)) -cnotin @('absent', 'bridge', 'runtime', 'invalid')) { Fail-Document }
+    if ((Test-String (Get-Property $root owner)) -cnotin $script:CompanionConsumerOwners) { Fail-Document }
+    if ((Test-String (Get-Property $root previousOwner)) -cnotin $script:CompanionConsumerPreviousOwners) { Fail-Document }
     Test-Boolean (Get-Property $root changed)
     Test-Boolean (Get-Property $root baselineRemoved)
     [void] (Test-Integer (Get-Property $root abandonedCount) $true)

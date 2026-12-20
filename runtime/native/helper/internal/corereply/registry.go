@@ -99,11 +99,28 @@ var receiptWarnings = join(turnOperationalWarnings, []string{"consume-cache-fall
 
 var recordKinds = []string{"consumed", "snapshot", "resync"}
 
+// The value sets the reply readers admit.
+var receiptOutcomes = []string{"committed", "unchanged", "replayed"}
+var settlementOutcomes = []string{"settled", "already-settled"}
+var consumerOwners = []string{"bridge", "runtime"}
+var consumerPreviousOwners = join([]string{"absent"}, consumerOwners, []string{"invalid"})
+var consumptionStates = []string{"none", "notConsumed", "consumed", "unknown"}
+
+// stateEventLockStages lists the lock stages each operation's busy or lock failure may name.
+var stateEventLockStages = map[string][]string{
+	"Publish":    {"cycle", "consume"},
+	"Settlement": {"consume"},
+	"Consumer":   {"consume"},
+}
+
+// reaperWarningDetails are the roots a pipeline-reaper-discovery-limit-exceeded warning may name.
+var reaperWarningDetails = []string{"tmp", "state"}
+
 const (
-	coreSchemaVersion = 2
+	coreSchemaVersion         = 2
 	stateEventDocumentByteCap = 4096
-	detailScalarCap   = 512
-	streamByteCap     = 65536
+	detailScalarCap           = 512
+	streamByteCap             = 65536
 )
 
 func join(lists ...[]string) []string {

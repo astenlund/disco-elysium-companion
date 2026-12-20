@@ -131,7 +131,7 @@ func readReceipt(text string) (*j.Value, error) {
 
 // receiptResultFields is Test-StateEventReceiptResultFields.
 func receiptResultFields(root *j.Value) error {
-	outcome, err := j.Choice(root.Get("outcome"), "committed", "unchanged", "replayed")
+	outcome, err := j.Choice(root.Get("outcome"), receiptOutcomes...)
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func warningArray(array *j.Value, codes []string) error {
 func warningDetailLegal(code string, detail *string) bool {
 	switch code {
 	case "pipeline-reaper-discovery-limit-exceeded":
-		return detail != nil && (*detail == "tmp" || *detail == "state")
+		return detail != nil && slices.Contains(reaperWarningDetails, *detail)
 	case "diff-exclude-path-unused":
 		return detail != nil && strings.HasPrefix(*detail, "/")
 	}
@@ -273,7 +273,7 @@ func readSettlement(text string) (*j.Value, error) {
 	if err := j.Fields(root, "outcome", "logicalOutboxId"); err != nil {
 		return nil, err
 	}
-	if _, err := j.Choice(root.Get("outcome"), "settled", "already-settled"); err != nil {
+	if _, err := j.Choice(root.Get("outcome"), settlementOutcomes...); err != nil {
 		return nil, err
 	}
 	if _, err := j.LogicalSequence(root.Get("logicalOutboxId")); err != nil {
@@ -292,10 +292,10 @@ func readConsumer(text string) (*j.Value, error) {
 	if err := j.Fields(root, "owner", "previousOwner", "changed", "baselineRemoved", "abandonedCount"); err != nil {
 		return nil, err
 	}
-	if _, err := j.Choice(root.Get("owner"), "bridge", "runtime"); err != nil {
+	if _, err := j.Choice(root.Get("owner"), consumerOwners...); err != nil {
 		return nil, err
 	}
-	if _, err := j.Choice(root.Get("previousOwner"), "absent", "bridge", "runtime", "invalid"); err != nil {
+	if _, err := j.Choice(root.Get("previousOwner"), consumerPreviousOwners...); err != nil {
 		return nil, err
 	}
 	for _, field := range []string{"changed", "baselineRemoved"} {
@@ -331,7 +331,7 @@ func readDiagnostic(operation, expectedClass, text string) (*j.Value, error) {
 		return nil, err
 	}
 	reasons, known := stateEventReasons[operation][class]
-	if class != expectedClass || !known || !slices.Contains([]string{"none", "notConsumed", "consumed", "unknown"}, consumption) {
+	if class != expectedClass || !known || !slices.Contains(consumptionStates, consumption) {
 		return nil, ErrInvalid
 	}
 	lockStage := ""
@@ -340,12 +340,8 @@ func readDiagnostic(operation, expectedClass, text string) (*j.Value, error) {
 			return nil, err
 		}
 	}
-	legalStages := []string{"consume"}
-	if operation == "Publish" {
-		legalStages = []string{"cycle", "consume"}
-	}
 	locking := class == "busy" || class == "lock"
-	if locking != (lockStage != "") || lockStage != "" && !slices.Contains(legalStages, lockStage) {
+	if locking != (lockStage != "") || lockStage != "" && !slices.Contains(stateEventLockStages[operation], lockStage) {
 		return nil, ErrInvalid
 	}
 	detail, err := j.Text(root.Get("detail"))

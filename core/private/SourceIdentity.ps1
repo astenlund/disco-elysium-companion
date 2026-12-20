@@ -53,6 +53,9 @@ $script:CompanionWarningProfiles = @{
     Walk = @('pipeline-cleanup-degraded', 'pipeline-reaper-discovery-limit-exceeded', 'diff-exclude-path-unused', 'walk-max-saves-clamped', 'walk-max-age-hours-clamped')
 }
 
+# The roots a pipeline-reaper-discovery-limit-exceeded warning may name as its detail.
+$script:CompanionReaperWarningDetails = @('tmp', 'state')
+
 class CompanionWarningProfileNames : System.Management.Automation.IValidateSetValuesGenerator {
     [string[]] GetValidValues() { return [string[]] $script:CompanionWarningProfiles.Keys }
 }
@@ -110,7 +113,7 @@ function Add-CompanionWarning {
 
     $detailIsValid = switch ($Code) {
         'diff-exclude-path-unused' { $null -ne $Detail -and $Detail.StartsWith('/', [StringComparison]::Ordinal) }
-        'pipeline-reaper-discovery-limit-exceeded' { $Detail -in @('tmp', 'state') }
+        'pipeline-reaper-discovery-limit-exceeded' { $Detail -in $script:CompanionReaperWarningDetails }
         default { $null -eq $Detail }
     }
     # A reaper 'state' detail on a pipeline-reaper-discovery-limit-exceeded warning is

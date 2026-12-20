@@ -58,8 +58,13 @@ $registries = & $module {
         $names = @(Get-TurnContextDetailAtomNames -Reason $reason)
         if ($names.Count -gt 0) { $atoms[$reason] = $names }
     }
+    $lockStages = [ordered]@{}
+    foreach ($operation in @($script:StateEventLockStages.Keys | Sort-Object -CaseSensitive)) { $lockStages[$operation] = @($script:StateEventLockStages[$operation]) }
     [ordered]@{ reasons = $reasons; recordKinds = @($script:StateEventRecordKinds); detailAtoms = $atoms
-        receiptWarnings = @($script:StateEventReceiptWarningCodes); operationalWarnings = @($script:CompanionWarningProfiles['TurnOperational']) }
+        receiptWarnings = @($script:StateEventReceiptWarningCodes); operationalWarnings = @($script:CompanionWarningProfiles['TurnOperational'])
+        receiptOutcomes = @($script:StateEventReceiptOutcomes); settlementOutcomes = @($script:StateEventSettlementOutcomes)
+        consumerOwners = @($script:CompanionConsumerOwners); previousOwners = @($script:CompanionConsumerPreviousOwners)
+        consumptionStates = @($script:CompanionConsumptionStates); lockStages = $lockStages; reaperWarningDetails = @($script:CompanionReaperWarningDetails) }
 }
 $output = [ordered]@{ results = @($results); registries = $registries }
 [IO.File]::WriteAllText($OutputPath, (ConvertTo-Json -InputObject $output -Depth 12 -Compress), [Text.UTF8Encoding]::new($false))
