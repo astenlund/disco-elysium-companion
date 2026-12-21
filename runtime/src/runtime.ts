@@ -19,13 +19,16 @@ export interface PrivateRuntimeStartupOptions {
   readonly [privateRuntimeStartup]?: {
     readonly allowUnboundProviderPrestart?: boolean;
     readonly providerFactory?: (text: string, fileTools: FileToolAdapter, backend: RuntimeBackend) => Provider;
+    /** The backend's default child environment, which only tests supply. */
+    readonly childEnvironment?: NodeJS.ProcessEnv;
   };
 }
 
 /** @internal The verified image comes from the build step that ran before. */
 export function chatBackendOptions(companionRoot: string, onStatus: () => void, onInvalidated: (reason: Correction['reason']) => void,
-  onStartupPhase: ((phase: StartupPhase) => void) | undefined, nativeImage?: HelperImage): Parameters<typeof openBackend>[0] {
-  return { companionRoot, onStatus, onInvalidated, onStartupPhase, ...(nativeImage === undefined ? {} : { nativeImage }) };
+  onStartupPhase: ((phase: StartupPhase) => void) | undefined, nativeImage?: HelperImage, childEnvironment?: NodeJS.ProcessEnv): Parameters<typeof openBackend>[0] {
+  return { companionRoot, onStatus, onInvalidated, onStartupPhase, ...(nativeImage === undefined ? {} : { nativeImage }),
+    ...(childEnvironment === undefined ? {} : { childEnvironment }) };
 }
 
 /**
@@ -120,7 +123,7 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
   try {
     const opened: RuntimeBackend = await openBackend(chatBackendOptions(companionRoot, () => host?.statusChanged(),
       (reason: Correction['reason']) => { pending?.abort(); if (host === null) { invalidatedBeforeHost = reason; } else { host.invalidate(reason); } }, reportPhase,
-      nativeImage));
+      nativeImage, privateOptions[privateRuntimeStartup]?.childEnvironment));
     backend = opened;
     let earlyInstructions: Awaited<ReturnType<typeof assembleInstructions>> | null = null;
     if (privateOptions[privateRuntimeStartup]?.allowUnboundProviderPrestart === true) {

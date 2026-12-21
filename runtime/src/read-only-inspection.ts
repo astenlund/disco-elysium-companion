@@ -27,9 +27,9 @@ export interface ReadOnlyInspection {
 // Status and pre-identity admission get a per-command supervisor namespace apart from
 // the live writer's scope. It is only a name; no directory or scope is created.
 // The helper belongs to the caller, which closes it.
-export async function createReadOnlyInspection(companionRoot: string, helper: NativeHelper): Promise<ReadOnlyInspection> {
+export async function createReadOnlyInspection(companionRoot: string, helper: NativeHelper, childEnvironment?: NodeJS.ProcessEnv): Promise<ReadOnlyInspection> {
   const namespace = path.join(companionRoot, '.tmp', `inspection-${process.pid}-${newIdentity()}`);
-  const supervisor = await ProcessSupervisor.create(namespace, helper);
+  const supervisor = await ProcessSupervisor.create(namespace, helper, undefined, childEnvironment);
   const inspector = new CommandInspector(supervisor);
   // The inspection launches no process, so closing it only stops new requests.
   return Object.freeze({ inspector, parentIdentity: supervisor.parentIdentity(), supervisorFor: (canonicalScope: string) => supervisor.forScope(canonicalScope),

@@ -310,7 +310,7 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
   try { helper = await NativeHelper.start(options.nativeImage ?? await ensureNativeHelperImage({ build: false }), options.companionRoot, undefined, options.nativeLauncher); }
   catch (error) { throw phaseFatalError(error); }
   let bootstrap: Awaited<ReturnType<typeof createReadOnlyInspection>>;
-  try { bootstrap = await createReadOnlyInspection(options.companionRoot, helper); }
+  try { bootstrap = await createReadOnlyInspection(options.companionRoot, helper, options.childEnvironment); }
   catch (error) { return finishFailedInspection(error, helper); }
   let guard: Awaited<ReturnType<typeof takeInstanceGuard>> | null = null;
   let kernel: Kernel | null = null;

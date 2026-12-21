@@ -81,6 +81,8 @@ export interface BackendOptions {
   readonly nativeImage?: HelperImage;
   /** @internal Tests only: starts each helper service process, so a test can stand between the runtime and the service. */
   readonly nativeLauncher?: ServiceSpawn;
+  /** @internal Tests only: the environment of every process the supervisor launches without one, in place of this process's own. */
+  readonly childEnvironment?: NodeJS.ProcessEnv;
   readonly onStatus?: (status: BackendStatus) => void;
   readonly onInvalidated?: (reason: CorrectionReason) => void;
   readonly onDiagnostic?: (phase: string, error: unknown) => void;

@@ -240,23 +240,29 @@ export class ProcessSupervisor {
   private readonly scope: string;
   private readonly helper: NativeHelper;
   private readonly createBroker: BrokerSpawn;
+  private readonly childEnvironment: NodeJS.ProcessEnv | undefined;
   private readonly active = new Map<ProcessRole, OwnedProcess | null>();
   private readonly stopping = new Map<ProcessRole, Promise<void>>();
 
-  private constructor(parent: ProcessIdentity, canonicalScope: string, helper: NativeHelper, createBroker: BrokerSpawn) {
-    this.parent = parent; this.scope = guardScopeToken(canonicalScope); this.helper = helper; this.createBroker = createBroker;
+  private constructor(parent: ProcessIdentity, canonicalScope: string, helper: NativeHelper, createBroker: BrokerSpawn, childEnvironment: NodeJS.ProcessEnv | undefined) {
+    this.parent = parent; this.scope = guardScopeToken(canonicalScope); this.helper = helper; this.createBroker = createBroker; this.childEnvironment = childEnvironment;
   }
 
-  static async create(canonicalScope: string, helper: NativeHelper, createBroker: BrokerSpawn = helperBrokerSpawn(helper)): Promise<ProcessSupervisor> {
+  /**
+   * `childEnvironment` is the environment of every child whose spawn names none, in place of this process's own; only tests set
+   * it, to keep their children's profile data inside the repository.
+   */
+  static async create(canonicalScope: string, helper: NativeHelper, createBroker: BrokerSpawn = helperBrokerSpawn(helper),
+    childEnvironment?: NodeJS.ProcessEnv): Promise<ProcessSupervisor> {
     // The runtime's own identity comes from the helper; children name it as the parent their job must outlive.
     const parent = await readProcessIdentity(helper, process.pid);
     if (parent === null) { throw new SupervisorError('termination-unverified', 'Runtime process identity is unavailable.'); }
 
-    return new ProcessSupervisor(parent, canonicalScope, helper, createBroker);
+    return new ProcessSupervisor(parent, canonicalScope, helper, createBroker, childEnvironment);
   }
 
   forScope(canonicalScope: string): ProcessSupervisor {
-    return new ProcessSupervisor(this.parent, canonicalScope, this.helper, this.createBroker);
+    return new ProcessSupervisor(this.parent, canonicalScope, this.helper, this.createBroker, this.childEnvironment);
   }
 
   parentIdentity(): ProcessIdentity { return Object.freeze({ ...this.parent }); }
@@ -457,7 +463,8 @@ export class ProcessSupervisor {
     this.active.set(role, null);
     try {
       let child: OwnedProcess;
-      child = new OwnedProcess(this.jobName(role), this.parent, options, () => this.verifyOwner(role, child), this.createBroker);
+      const spawnOptions = options.env === undefined && this.childEnvironment !== undefined ? { ...options, env: this.childEnvironment } : options;
+      child = new OwnedProcess(this.jobName(role), this.parent, spawnOptions, () => this.verifyOwner(role, child), this.createBroker);
       this.active.set(role, child);
       return child;
     }
