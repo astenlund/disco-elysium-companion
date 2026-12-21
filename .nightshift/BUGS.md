@@ -38,6 +38,12 @@ A 2026-12-03 pair review of the fswatch fix found, by static reading of the bund
 **Requires:** none.
 **External:** user decision on whether managed settings are in the provider contract's scope.
 
+### Spent-restart status refusal test fails
+
+The case "reports the helper refusal with its restart remedy when the status helper spends its restart" in `runtime/test/platform/platform-native.test.ts` fails on HEAD `ddf96d9c`. Nightshift run ec2e4486-14ec-4047-816e-d427a6459cb4 reproduced the failure on 2026-12-21 by running the file alone with every change of that run stashed. The test expects `readRuntimeStatus` to reject with `NativeHelperUnavailableError` and reason `unavailable`, but the call rejects with `StatusIdentityError` because the Windows principal is unavailable. That result suggests that the test's `jobStates` rule does not exhaust the replacement helper, but the run did not investigate the cause. Establish whether the test or the status path is wrong, and fix that side.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
