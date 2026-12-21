@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { testChildEnvironment } from './contained-environment.ts';
+
 const holderScript = fileURLToPath(new URL('../fixtures/Exclusive-FileHandle.ps1', import.meta.url));
 
 export interface ExclusiveHold { release(): Promise<void> }
@@ -11,7 +13,8 @@ export interface ExclusiveHold { release(): Promise<void> }
  * succeed meanwhile. Rejects, with the holder stopped, when the holder cannot take the file.
  */
 export async function holdExclusively(file: string): Promise<ExclusiveHold> {
-  const holder = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-File', holderScript, '-Path', file], { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const holder = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-File', holderScript, '-Path', file], { shell: false, windowsHide: true, env: testChildEnvironment(),
+    stdio: ['pipe', 'pipe', 'pipe'] });
   let error = '';
   holder.stderr.on('data', (chunk: Buffer) => { error = (error + chunk.toString('utf8')).slice(-2000); });
   const exited = new Promise<number | null>((resolve, reject) => { holder.once('close', resolve); holder.once('error', reject); });

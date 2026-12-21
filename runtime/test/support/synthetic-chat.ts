@@ -7,6 +7,7 @@ import type { HelperImage } from '../../src/native-image.ts';
 import { createChatRuntime, privateRuntimeStartup, type ChatRuntime } from '../../src/runtime.ts';
 import type { SessionHost } from '../../src/session-host.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
+import { testChildEnvironment } from './contained-environment.ts';
 import { releaseAfter, releaseAll } from './release.ts';
 import { SyntheticProvider } from './synthetic-provider.ts';
 
@@ -30,6 +31,7 @@ export async function openSyntheticChat(companionRoot: string, image: HelperImag
   const opened = await createChatRuntime(companionRoot, onStartupPhase, {
     [privateRuntimeStartup]: {
       allowUnboundProviderPrestart: prestart,
+      childEnvironment: testChildEnvironment(),
       providerFactory: (_text, tools, current) => {
         backend ??= current;
         if (current !== backend) { throw new Error('The fixture backend changed.'); }

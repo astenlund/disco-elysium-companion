@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { NativeHelper, type ServiceSpawn } from '../../src/native-helper.ts';
 import { ensureNativeHelperImage, goEnvironment, resolveGo, type HelperImage } from '../../src/native-image.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
+import { testChildEnvironment } from './contained-environment.ts';
 import type { ProxyLaunch, ProxyScenario } from './helper-proxy.ts';
 
 const proxyScript = fileURLToPath(new URL('./helper-proxy.ts', import.meta.url));
@@ -112,7 +113,7 @@ export async function createTestNative(scopeRoot: string, binding?: { readonly c
   companionRoot = binding?.companionRoot ?? repository): Promise<TestNative> {
   const helper = await NativeHelper.start(await testHelperImage(), companionRoot);
   try {
-    const supervisor = await ProcessSupervisor.create(scopeRoot, helper);
+    const supervisor = await ProcessSupervisor.create(scopeRoot, helper, undefined, testChildEnvironment());
     if (binding !== undefined) {
       await supervisor.proveBindable();
       await helper.bind({ token: supervisor.scopeToken, companionRoot: binding.companionRoot, dataRoot: binding.dataRoot });

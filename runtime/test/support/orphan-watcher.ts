@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { NativeHelper } from '../../src/native-helper.ts';
 import { readProcessIdentity, type ProcessIdentity } from '../../src/process.ts';
+import { testChildEnvironment } from './contained-environment.ts';
 import { createTestNative, startTestHelper, testHelperImage } from './native-helper.ts';
 
 const ownerScript = fileURLToPath(new URL('../fixtures/job-owner.ps1', import.meta.url));
@@ -63,7 +64,7 @@ export async function startOrphanWatcher(fixtureRoot: string, jobName: string, h
   const stopFile = path.join(fixtureRoot, 'stop');
   await fs.rm(stopFile, { force: true });
   const owner = spawn('pwsh', ['-NoProfile', '-File', ownerScript, '-JobName', jobName, '-BrokerImage', (await testHelperImage()).path,
-    '-FixtureRoot', fixtureRoot], { windowsHide: true, shell: false, cwd: fixtureRoot, stdio: ['ignore', 'pipe', 'ignore'] });
+    '-FixtureRoot', fixtureRoot], { windowsHide: true, shell: false, cwd: fixtureRoot, env: testChildEnvironment(), stdio: ['ignore', 'pipe', 'ignore'] });
   let ownerEnded = false;
   const ownerExited = new Promise<void>((resolve, reject) => {
     owner.once('close', () => { ownerEnded = true; resolve(); });

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { assertRootRemoved, companionFixture, FixtureResidueError, FixtureRetainedError, retainedRootMarker } from './support/companion.ts';
+import { testChildEnvironment } from './support/contained-environment.ts';
 import { holdExclusively } from './support/exclusive-hold.ts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -123,7 +124,7 @@ describe('companion fixture cleanup contract', () => {
       catch (error) { failure = error; }
       const closeFailure = await fixture.close().then(() => null, (error: unknown) => error);
       const marker = path.join(fixture.root, retainedRootMarker);
-      await promisify(execFile)('pwsh', ['-NoProfile', '-File', path.join(repository, 'core/tests/Invoke-ScratchSweep.ps1'), '-GoFile', marker], { windowsHide: true, timeout: 120000 });
+      await promisify(execFile)('pwsh', ['-NoProfile', '-File', path.join(repository, 'core/tests/Invoke-ScratchSweep.ps1'), '-GoFile', marker], { windowsHide: true, timeout: 120000, env: testChildEnvironment() });
 
       // Assert
       assert.ok(failure instanceof FixtureRetainedError, `expected FixtureRetainedError, got ${String(failure)}`);

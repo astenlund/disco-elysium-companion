@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { companionFixture } from '../support/companion.ts';
+import { testChildEnvironment } from '../support/contained-environment.ts';
 import { testHelperImage } from '../support/native-helper.ts';
 import { plantOrphanWatcher, type OrphanWatcher } from '../support/orphan-watcher.ts';
 import { releaseAll } from '../support/release.ts';
@@ -14,7 +15,7 @@ import { openSyntheticChat, startAndStopSyntheticChat, type SyntheticChat } from
 const openChild = fileURLToPath(new URL('../backend/fixtures/open-backend-child.ts', import.meta.url));
 
 async function openInChild(companionRoot: string): Promise<unknown> {
-  const child = spawn(process.execPath, [openChild, companionRoot], { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(process.execPath, [openChild, companionRoot], { windowsHide: true, shell: false, env: testChildEnvironment(), stdio: ['ignore', 'pipe', 'ignore'] });
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString('utf8'); });
   await new Promise<void>((resolve, reject) => { child.once('close', () => resolve()); child.once('error', reject); });

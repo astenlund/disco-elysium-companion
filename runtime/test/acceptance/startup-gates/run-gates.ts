@@ -22,6 +22,7 @@ import { promisify } from 'node:util';
 import { openBackend } from '../../../src/backend/index.ts';
 import { testHelperImage } from '../../support/native-helper.ts';
 import { healthy } from './healthy.ts';
+import { testChildEnvironment } from '../../support/contained-environment.ts';
 
 type Event = Record<string, unknown>;
 /** A gate check over a finished run's record: null when the run met its gate, otherwise the reason it did not. */
@@ -57,7 +58,7 @@ const ran = new Set<string>();
 const only = (process.env['GATES_ONLY'] ?? '').split(',').map(part => part.trim()).filter(part => part !== '');
 const selected = (label: string): boolean => only.length === 0 || label === 'new-save' || only.some(part => label.includes(part));
 const hash = async (location: string): Promise<string> => createHash('sha256').update(await fs.readFile(location)).digest('hex');
-const product = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'HOME'));
+const product = (): NodeJS.ProcessEnv => testChildEnvironment();
 const within = (parent: string, child: string): boolean => { const relative = path.relative(parent, child); return relative === '' || !relative.startsWith('..') && !path.isAbsolute(relative); };
 
 // Admit the save folder.
@@ -100,7 +101,7 @@ await fs.writeFile(path.join(root, 'CLAUDE.md'), 'Private copied-root acceptance
 const switchScript = path.join(root, 'core', 'Set-CompanionConsumer.ps1');
 await execute('pwsh', ['-NoProfile', '-File', switchScript, '-CompanionRoot', root, '-Owner', 'runtime'], { cwd: root, env: product(), windowsHide: true });
 await execute('pwsh', ['-NoProfile', '-File', switchScript, '-CompanionRoot', root, '-Owner', 'bridge', '-DeliveryConfirmed'], { cwd: root, env: product(), windowsHide: true });
-const backend = await openBackend({ companionRoot: root, nativeImage: await testHelperImage() });
+const backend = await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImage: await testHelperImage() });
 const handover = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
 assert.equal(handover.consumerResult?.success, true);
 const safetyRecord = path.join(backend.scope.dataRoot, 'state-safety.json');

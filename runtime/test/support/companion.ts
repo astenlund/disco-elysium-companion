@@ -4,6 +4,8 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { testChildEnvironment } from './contained-environment.ts';
+
 /**
  * A companion root owned by a PowerShell host. `close` removes the root. `retain` is for a teardown that cannot prove the
  * root's writers stopped: it ends the host but keeps the root for inspection. The first of the two to run decides the
@@ -99,7 +101,8 @@ export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 
   const script = fileURLToPath(new URL('../fixtures/companion-root.ps1', import.meta.url));
   const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
   const modes = { empty: [], core: ['-Core'], 'state-event': ['-StateEvent'], context: ['-Context'], 'context-event': ['-ContextEvent'], runtime: ['-Runtime'], 'runtime-owned': ['-RuntimeOwned'], 'runtime-owned-empty': ['-RuntimeOwnedEmpty'] };
-  const child = spawn('pwsh', ['-NoProfile', '-File', script, ...modes[mode]], { cwd: repository, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn('pwsh', ['-NoProfile', '-File', script, ...modes[mode]], { cwd: repository, windowsHide: true, shell: false, env: testChildEnvironment(),
+    stdio: ['pipe', 'pipe', 'pipe'] });
   let error = '';
   child.stderr.on('data', (chunk: Buffer) => { error = (error + chunk.toString('utf8')).slice(-4096); });
   const closed = new Promise<number | null>((resolve, reject) => { child.once('close', resolve); child.once('error', reject); });

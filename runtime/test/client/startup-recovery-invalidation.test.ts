@@ -12,6 +12,7 @@ import { companionFixture } from '../support/companion.ts';
 import { testHelperImage } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
 import { openSyntheticChat, type SyntheticChat } from '../support/synthetic-chat.ts';
+import { testChildEnvironment } from '../support/contained-environment.ts';
 
 describe('chat start after startup recovery invalidates context', () => {
   it('starts the provider in the same process with the published correction instead of requiring another restart', { timeout: 600000 }, async () => {
@@ -28,7 +29,7 @@ describe('chat start after startup recovery invalidates context', () => {
       await first.host.shutdown();
       assert.equal(firstProvider, 'ready');
       assert.deepEqual(firstCalls, [null]);
-      const backend = await openBackend({ nativeImage: image, companionRoot: fixture.root });
+      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: image, companionRoot: fixture.root });
       let armedGeneration: string;
       try {
         assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
@@ -79,7 +80,7 @@ describe('chat start after startup recovery invalidates context', () => {
       const first = await openSyntheticChat(fixture.root, image);
       safetyPath = path.join(first.backend.scope.dataRoot, 'state-safety.json');
       await first.host.shutdown();
-      const backend = await openBackend({ nativeImage: image, companionRoot: fixture.root });
+      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: image, companionRoot: fixture.root });
       try {
         assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
         const k = (backend as unknown as { readonly kernel: Kernel }).kernel;

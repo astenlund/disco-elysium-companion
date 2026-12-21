@@ -11,6 +11,7 @@ import { ConfigurationError, loadRuntimeConfig } from '../src/config.ts';
 import { admitLaunchRoot, installationRootBound, launchDirectoryRefusal, maxLaunchDirectoryLength, maxLaunchExecutableLength } from '../src/launch-directory.ts';
 import type { HelperImage } from '../src/native-image.ts';
 import { pathOfLength } from './support/launch-length.ts';
+import { testChildEnvironment } from './support/contained-environment.ts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const tmp = path.join(repository, '.tmp');
@@ -32,7 +33,7 @@ async function openWith(rootLength: number, imageLength = 120): Promise<Opened> 
     const image: HelperImage = { path: pathOfLength(scratch, 'image-', imageLength - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
     let launches = 0;
     try {
-      await openBackend({ companionRoot: root, nativeImage: image, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
+      await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImage: image, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
       throw new Error('The backend opened unexpectedly.');
     }
     catch (error) {

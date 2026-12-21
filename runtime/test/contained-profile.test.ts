@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { NativeHelper } from '../src/native-helper.ts';
 import { ProcessSupervisor } from '../src/process.ts';
-import { containedEnvironment } from './support/contained-environment.ts';
+import { childEnd, stopChild } from './support/child-end.ts';
+import { containedEnvironment, testChildEnvironment } from './support/contained-environment.ts';
 import { testHelperImage } from './support/native-helper.ts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const profileChild = fileURLToPath(new URL('./fixtures/profile-child.ts', import.meta.url));
 const profileData = 'StartupProfileData-NonInteractive';
 
 // Other PowerShell processes on the machine also rewrite the real file, so the test passes when one of a few contained launches
@@ -91,5 +95,46 @@ describe('contained PowerShell profile for supervised test children', () => {
       await helper.close();
       await Promise.all([contained.remove(), named.remove()]);
     }
+  });
+});
+
+describe('contained profile scratch folders', () => {
+  it('creates the .tmp folder of a root that has none', async () => {
+    // Arrange
+    await fs.mkdir(path.join(repository, '.tmp'), { recursive: true });
+    const root = await fs.mkdtemp(path.join(repository, '.tmp', 'contained-root-'));
+    try {
+      // Act
+      const contained = await containedEnvironment(root, 'profile-');
+
+      // Assert
+      assert.equal(path.dirname(contained.scratch), path.join(root, '.tmp'));
+      await contained.remove();
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('gives a killed child the scratch folder of its test process, so the child leaves no folder of its own', { timeout: 60000 }, async () => {
+    // Arrange
+    const environment = testChildEnvironment();
+    const child = spawn(process.execPath, [profileChild], { env: environment, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = childEnd(child);
+
+    // Act
+    let reported: string;
+    try {
+      reported = await new Promise<string>((resolve, reject) => {
+        createInterface({ input: child.stdout }).once('line', resolve);
+        child.once('exit', code => reject(new Error(`The profile child exited with ${code} before reporting.`)));
+      });
+    } finally {
+      await stopChild(child, ended);
+    }
+
+    // Assert
+    assert.equal(reported, environment['LOCALAPPDATA']);
+    const own = (await fs.readdir(path.join(repository, '.tmp'))).filter(name => name.startsWith(`test-profile-${child.pid}-`));
+    assert.deepEqual(own, []);
   });
 });

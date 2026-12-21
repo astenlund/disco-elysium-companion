@@ -8,6 +8,7 @@ import { resolvePrincipal } from '../src/core-client.ts';
 import { asInteger, isObject, type JsonValue } from '../src/json.ts';
 import { companionFixture } from './support/companion.ts';
 import { testHelperImage } from './support/native-helper.ts';
+import { testChildEnvironment } from './support/contained-environment.ts';
 
 type CoreOperation = 'Publish' | 'Settlement' | 'Consumer';
 interface CoreOutput { readonly exitCode: number | null; readonly stdout: string; readonly stderr: string }
@@ -17,7 +18,7 @@ test('the helper validates real consumer, publication and settlement replies, su
   const fixture = await companionFixture('runtime-owned-empty');
   let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
   try {
-    backend = await openBackend({ nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
     const opened = backend;
     const runCore = async (script: string, args: readonly string[]): Promise<CoreOutput> => {
       const result = await opened.supervisor.run('core', { command: 'pwsh', args: ['-NoProfile', '-File', path.join(fixture.root, 'core', script),
@@ -72,7 +73,7 @@ test('chat startup validates its own core calls through validateCore', { timeout
   const fixture = await companionFixture('runtime-owned-empty');
   let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
   try {
-    backend = await openBackend({ nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
     const helper = backend.supervisor.nativeHelper;
     const request = helper.request.bind(helper);
     const validations: string[] = [];

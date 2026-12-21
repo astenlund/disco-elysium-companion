@@ -8,6 +8,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { testChildEnvironment } from '../support/contained-environment.ts';
+
 const execute = promisify(execFile);
 const repository = path.win32.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const script = path.join(repository, 'runtime', 'test', 'live', 'kernel-trace.ps1');
@@ -15,7 +17,7 @@ const script = path.join(repository, 'runtime', 'test', 'live', 'kernel-trace.ps
 /** Runs the trace script unelevated; every case here must refuse before it needs elevation. Resolves with its error output. */
 async function refusal(action: 'start' | 'stop', directory: string): Promise<string> {
   try {
-    await execute('pwsh', ['-NoProfile', '-File', script, '-Action', action, '-Directory', directory], { windowsHide: true });
+    await execute('pwsh', ['-NoProfile', '-File', script, '-Action', action, '-Directory', directory], { windowsHide: true, env: testChildEnvironment() });
   } catch (error) {
     return String((error as { stderr?: string }).stderr ?? '');
   }
@@ -55,7 +57,7 @@ test('the trace script refuses a .tmp folder that a junction leads out of the re
 
 // The case below gets past containment, so in an elevated process it would start a real kernel trace; it runs only unelevated.
 const elevated = (await execute('pwsh', ['-NoProfile', '-Command',
-  '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'], { windowsHide: true }))
+  '([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'], { windowsHide: true, env: testChildEnvironment() }))
   .stdout.trim() === 'True';
 
 test('the containment check admits a folder under a .tmp folder that does not exist yet, so the first start can create it', { skip: elevated }, async () => {
@@ -67,7 +69,7 @@ test('the containment check admits a folder under a .tmp folder that does not ex
   try {
     // Act
     let message = '';
-    try { await execute('pwsh', ['-NoProfile', '-File', copy, '-Action', 'start', '-Directory', path.join(base, '.tmp', 'trace')], { windowsHide: true }); }
+    try { await execute('pwsh', ['-NoProfile', '-File', copy, '-Action', 'start', '-Directory', path.join(base, '.tmp', 'trace')], { windowsHide: true, env: testChildEnvironment() }); }
     catch (error) { message = String((error as { stderr?: string }).stderr ?? ''); }
 
     // Assert

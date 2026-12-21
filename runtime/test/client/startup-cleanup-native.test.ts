@@ -4,8 +4,9 @@ import { describe, it } from 'node:test';
 
 import { takeInstanceGuard } from '../../src/guard.ts';
 import { ProviderUnavailableError } from '../../src/provider-support.ts';
-import { createChatRuntime } from '../../src/runtime.ts';
+import { createChatRuntime, privateRuntimeStartup } from '../../src/runtime.ts';
 import { companionFixture } from '../support/companion.ts';
+import { testChildEnvironment } from '../support/contained-environment.ts';
 import { testHelperImage } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
 import { releaseUnexpectedStarts, settleRefusedStart, type UnexpectedStart } from '../support/synthetic-chat.ts';
@@ -21,7 +22,8 @@ describe('failed chat start cleanup on the native helper', () => {
       process.env['CLAUDE_CONFIG_DIR'] = fixture.root;
 
       // Act
-      const start = await settleRefusedStart(createChatRuntime(fixture.root, undefined, {}, image), unexpected);
+      const start = await settleRefusedStart(createChatRuntime(fixture.root, undefined, { [privateRuntimeStartup]: { childEnvironment: testChildEnvironment() } }, image),
+        unexpected);
 
       // Assert: the original refusal surfaces, not a cleanup failure through the closed helper, and the namespace is free.
       assert.equal(start.status, 'rejected');
