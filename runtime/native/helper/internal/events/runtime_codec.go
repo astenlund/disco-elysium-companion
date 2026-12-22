@@ -56,12 +56,12 @@ func ExecuteCodec(request CodecRequest) ([]byte, error) {
 		return nil, j.ErrInvalid
 	}
 	c := &checker{}
-	c.fields(control, "mode", "metadata", "compact", "expectedSequence", "createOnly", "binding")
-	mode := c.text(c.property(control, "mode"))
-	compact := c.boolean(c.property(control, "compact"))
-	createOnly := c.boolean(c.property(control, "createOnly"))
-	expectedSequence := c.integer(c.property(control, "expectedSequence"), 0, j.MaximumSequence)
-	if c.err != nil {
+	c.Fields(control, "mode", "metadata", "compact", "expectedSequence", "createOnly", "binding")
+	mode := c.Text(c.Property(control, "mode"))
+	compact := c.Boolean(c.Property(control, "compact"))
+	createOnly := c.Boolean(c.Property(control, "createOnly"))
+	expectedSequence := c.Integer(c.Property(control, "expectedSequence"), 0, j.MaximumSequence)
+	if c.Failed() {
 		return nil, j.ErrInvalid
 	}
 	metadata := control.Get("metadata")

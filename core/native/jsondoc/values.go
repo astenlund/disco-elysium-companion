@@ -199,26 +199,6 @@ func LogicalSequence(v *Value) (int64, error) {
 // IsEmptyArray reports an array with no items.
 func IsEmptyArray(v *Value) bool { return v != nil && v.Kind == Array && len(v.Items) == 0 }
 
-// IsDecimalZero reports a number that System.Text.Json's TryGetDecimal reads as zero: a mathematical zero, or a value
-// too small to keep a significant digit at the 28-digit decimal scale.
-func IsDecimalZero(v *Value) bool {
-	if v == nil || v.Kind != Number {
-		return false
-	}
-	digits, exponent := numberParts(v.Raw)
-	if digits == "" {
-		return true
-	}
-	// value = 0.digits * 10^(exponent); decimal keeps 28 fractional digits and rounds half away from zero.
-	if exponent < -28 {
-		return true
-	}
-	if exponent == -28 {
-		return digits[0] < '5'
-	}
-	return false
-}
-
 // numberParts returns the significant digits without leading or trailing zeros and the exponent e such that the
 // absolute value is 0.digits * 10^e.
 func numberParts(raw []byte) (string, int) {

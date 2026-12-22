@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	j "companion-core/jsondoc"
-	"companion-helper/internal/events"
 )
 
 type scope int
@@ -87,7 +86,7 @@ func appendValue(digest hash.Hash, value *j.Value, s scope) {
 				members = append(members, member)
 			}
 		}
-		sort.SliceStable(members, func(a, b int) bool { return events.CompareOrdinal(members[a].Name, members[b].Name) < 0 })
+		sort.SliceStable(members, func(a, b int) bool { return j.CompareOrdinal(members[a].Name, members[b].Name) < 0 })
 		atom(digest, 'o', strconv.Itoa(len(members)))
 		for _, member := range members {
 			atom(digest, 'k', member.Name)

@@ -69,34 +69,34 @@ func execute(root, inputPath, inputSha256, mode string, gate nativefs.Gate) ([]b
 	if err != nil {
 		return nil, err
 	}
-	c := checker{}
-	c.ok(j.Fields(value, requestFields...))
-	if c.err != nil {
-		return nil, c.err
+	c := j.Checker{}
+	c.Accept(j.Fields(value, requestFields...))
+	if c.Failed() {
+		return nil, c.Err()
 	}
 	version, err := j.AnyInteger(value.Get("contextRequestVersion"))
-	c.ok(err)
-	c.require(version == 1)
+	c.Accept(err)
+	c.Require(version == 1)
 	scopeHash, err := j.Hex(value.Get("scopeSha256"), 64)
-	c.ok(err)
+	c.Accept(err)
 	safetyHash, err := j.Hex(value.Get("safetySha256"), 64)
-	c.ok(err)
+	c.Accept(err)
 	generation, err := j.Hex(value.Get("generation"), 32)
-	c.ok(err)
+	c.Accept(err)
 	game, err := j.Token(value.Get("game"))
-	c.ok(err)
+	c.Accept(err)
 	principal, err := j.Token(value.Get("principal"))
-	c.ok(err)
+	c.Accept(err)
 	disclosure, err := j.Boolean(value.Get("disclosure"))
-	c.ok(err)
+	c.Accept(err)
 	stateWanted, err := j.Boolean(value.Get("stateWanted"))
-	c.ok(err)
+	c.Accept(err)
 	instructions, err := j.Hex(value.Get("instructionsSha256"), 64)
-	c.ok(err)
+	c.Accept(err)
 	provider, err := j.Hex(value.Get("providerFingerprint"), 64)
-	c.ok(err)
-	if c.err != nil {
-		return nil, c.err
+	c.Accept(err)
+	if c.Failed() {
+		return nil, c.Err()
 	}
 	var shape *int
 	if shapeValue := value.Get("shape"); shapeValue.Kind != j.Null {

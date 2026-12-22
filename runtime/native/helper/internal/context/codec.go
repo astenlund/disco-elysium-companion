@@ -177,76 +177,76 @@ func writeEvent(selection Selection, omitDiff, omitWarnings bool) []byte {
 func EventBytes(selection Selection) int64 { return int64(len(writeEvent(selection, false, false))) }
 
 func validateTemplate(root *j.Value) error {
-	c := checker{}
-	c.ok(j.Fields(root, templateFields...))
-	if c.err != nil {
-		return c.err
+	c := j.Checker{}
+	c.Accept(j.Fields(root, templateFields...))
+	if c.Failed() {
+		return c.Err()
 	}
 	version, err := j.AnyInteger(root.Get("companionTurnContextVersion"))
-	c.ok(err)
-	c.require(version == 1)
+	c.Accept(err)
+	c.Require(version == 1)
 	_, err = j.Token(root.Get("interactionId"))
-	c.ok(err)
+	c.Accept(err)
 	_, err = j.Utc(root.Get("requestReceivedAt"))
-	c.ok(err)
+	c.Accept(err)
 	_, err = j.Boolean(root.Get("sessionOpening"))
-	c.ok(err)
-	if c.err != nil {
-		return c.err
+	c.Accept(err)
+	if c.Failed() {
+		return c.Err()
 	}
 	freshness := root.Get("freshness")
-	c.ok(j.Fields(freshness, "state", "class", "reason", "lastGoodGeneratedAt"))
-	if c.err != nil {
-		return c.err
+	c.Accept(j.Fields(freshness, "state", "class", "reason", "lastGoodGeneratedAt"))
+	if c.Failed() {
+		return c.Err()
 	}
 	state, err := j.Choice(freshness.Get("state"), "fresh", "failed")
-	c.ok(err)
+	c.Accept(err)
 	fresh := state == "fresh"
 	for _, field := range []string{"class", "reason"} {
 		value := freshness.Get(field)
 		if fresh {
-			c.require(value.Kind == j.Null)
+			c.Require(value.Kind == j.Null)
 		} else {
-			c.require(value.Kind == j.String && value.Str != "")
+			c.Require(value.Kind == j.String && value.Str != "")
 		}
 	}
 	if generated := freshness.Get("lastGoodGeneratedAt"); generated.Kind != j.Null {
 		_, err = j.Utc(generated)
-		c.ok(err)
+		c.Accept(err)
 	}
 	operational := root.Get("operational")
-	c.ok(j.Fields(operational, "state", "warnings"))
-	if c.err != nil {
-		return c.err
+	c.Accept(j.Fields(operational, "state", "warnings"))
+	if c.Failed() {
+		return c.Err()
 	}
 	_, err = j.Choice(operational.Get("state"), "current", "unknown")
-	c.ok(err)
+	c.Accept(err)
 	warnings := operational.Get("warnings")
-	c.require(warnings.Kind == j.Array)
-	if c.err != nil {
-		return c.err
+	c.Require(warnings.Kind == j.Array)
+	if c.Failed() {
+		return c.Err()
 	}
 	for _, warning := range warnings.Items {
-		c.ok(j.Fields(warning, "code", "detail"))
-		if c.err != nil {
-			return c.err
+		c.Accept(j.Fields(warning, "code", "detail"))
+		if c.Failed() {
+			return c.Err()
 		}
 		_, err = j.Text(warning.Get("code"))
-		c.ok(err)
+		c.Accept(err)
 		detail := warning.Get("detail")
-		c.require(detail.Kind == j.String || detail.Kind == j.Null)
+		c.Require(detail.Kind == j.String || detail.Kind == j.Null)
 	}
 	if correction := root.Get("correction"); correction.Kind != j.Null {
-		c.ok(j.Fields(correction, "correctionId", "reason"))
-		if c.err != nil {
-			return c.err
+		c.Accept(j.Fields(correction, "correctionId", "reason"))
+		if c.Failed() {
+			return c.Err()
 		}
 		_, err = j.Hex(correction.Get("correctionId"), 32)
-		c.ok(err)
+		c.Accept(err)
 		_, err = j.Choice(correction.Get("reason"), "coreRejected", "contextUncertain")
-		c.ok(err)
+		c.Accept(err)
 	}
-	return c.err
+	return c.Err()
 }
 
 // Redeliver flips every carried redelivery false to true and requires the semantic fingerprint to stay unchanged.
@@ -331,20 +331,6 @@ func PackRedeliveryOffsets(candidates []*Redelivered) (PackedOffsets, error) {
 		binary.LittleEndian.PutUint32(packed[4*index:], offset)
 	}
 	return PackedOffsets{Encoded: packed, Deltas: deltas}, nil
-}
-
-type checker struct{ err error }
-
-func (c *checker) ok(err error) {
-	if c.err == nil && err != nil {
-		c.err = j.ErrInvalid
-	}
-}
-
-func (c *checker) require(condition bool) {
-	if c.err == nil && !condition {
-		c.err = j.ErrInvalid
-	}
 }
 
 // ErrUnavailable is the single failure class of context preparation.

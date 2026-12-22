@@ -1,4 +1,4 @@
-// Package jsondoc reproduces the runtime's strict JSON admission and byte-preserving document model.
+// Package jsondoc holds the project's strict JSON admission and byte-preserving document model.
 //
 // Its rules follow the C# JsonDocuments and System.Text.Json behavior the runtime used before: strict UTF-8 without a
 // byte-order mark, no comments or trailing commas, at most 64 levels of nesting, unique property names per object, and
@@ -23,13 +23,19 @@ type Budget struct {
 	TextBytes int64
 }
 
-// Profiles used by the runtime.
+// Profiles of the documents that the core, its adapters and the runtime exchange.
 var (
-	Config     = Budget{Bytes: 1048576, Tokens: 65536, TextBytes: 524288}
-	StateEvent = Budget{Bytes: 33554432, Tokens: 2000000, TextBytes: 16777216}
+	Config       = Budget{Bytes: 1048576, Tokens: 65536, TextBytes: 524288}
+	OutboxLedger = Budget{Bytes: 8388608, Tokens: 65536, TextBytes: 4194304}
+	Dump         = Budget{Bytes: 16777216, Tokens: 2000000, TextBytes: 8388608}
+	Digest       = Budget{Bytes: 8388608, Tokens: 500000, TextBytes: 4194304}
+	Diff         = Budget{Bytes: 16777216, Tokens: 1000000, TextBytes: 8388608}
+	WalkResult   = Diff
+	TurnContext  = Budget{Bytes: 33554432, Tokens: 2000000, TextBytes: 16777216}
+	StateEvent   = TurnContext
 )
 
-// ProfileBudget returns the named profile's budget.
+// ProfileBudget returns the budget of a profile that the runtime's requests name.
 func ProfileBudget(profile string) (Budget, bool) {
 	switch profile {
 	case "config":

@@ -314,7 +314,7 @@ func identitySetHash(identities map[string]bool) string {
 	for identity := range identities {
 		ordered = append(ordered, identity)
 	}
-	sort.Slice(ordered, func(a, b int) bool { return events.CompareOrdinal(ordered[a], ordered[b]) < 0 })
+	sort.Slice(ordered, func(a, b int) bool { return j.CompareOrdinal(ordered[a], ordered[b]) < 0 })
 	return events.Sha256Hex([]byte(strings.Join(ordered, "\n")))
 }
 
@@ -545,7 +545,7 @@ func TrimQuarantine(root, scopeSha256 string, protectedBytes []byte, gate native
 		if files[a].written != files[b].written {
 			return files[a].written < files[b].written
 		}
-		return events.CompareOrdinal(files[a].name, files[b].name) < 0
+		return j.CompareOrdinal(files[a].name, files[b].name) < 0
 	})
 	removed := 0
 	for _, file := range files {
