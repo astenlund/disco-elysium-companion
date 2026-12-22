@@ -1,6 +1,6 @@
 # State core in Go
 
-Status: proposed on 2026-12-22 and awaiting the user's approval. The user agreed to the direction on that day; implementation has not started. This design is the specification of the "State core in Go" slice of the [Go native helper](runtime-powershell-dependency.md). It revises [state extraction](state-extraction.md), and [Superseded passages](#superseded-passages) names what it replaces there. Every rule of the state extraction design that this document does not name stays in force, whatever language implements it.
+This design is the specification of the "State core in Go" slice of the [Go native helper](runtime-powershell-dependency.md). It revises [state extraction](state-extraction.md), and [Superseded passages](#superseded-passages) names what it replaces there. Every rule of the state extraction design that this document does not name stays in force, whatever language implements it.
 
 ## Problem
 
