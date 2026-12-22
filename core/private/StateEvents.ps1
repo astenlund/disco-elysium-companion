@@ -28,7 +28,7 @@ $script:StateEventRecordWarningCodes = @(@($script:CompanionWarningProfiles['Tur
 $script:StateEventReceiptWarningCodes = @($script:CompanionWarningProfiles['TurnOperational']) + @($script:CompanionWarningProfiles['StateEventReceipt'])
 
 # The value sets the reply readers admit. The runtime's drift test reads them through its oracle, and the Go native
-# helper copies them in runtime/native/helper/internal/corereply/registry.go.
+# helper copies them in core/native/reply/registry.go.
 $script:StateEventReceiptOutcomes = @('committed', 'unchanged', 'replayed')
 $script:StateEventSettlementOutcomes = @('settled', 'already-settled')
 $script:CompanionConsumerOwners = @('bridge', 'runtime')

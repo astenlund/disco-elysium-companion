@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	j "companion-core/jsondoc"
+	"companion-core/records"
 	"companion-helper/internal/events"
 )
 
@@ -37,7 +38,7 @@ type Record struct {
 
 // RecordFromFrozen verifies exact event bytes and extracts the parts a context renders.
 func RecordFromFrozen(data []byte, expectedSha256, generation string, includeState bool) (*Record, error) {
-	if !j.IsHex(expectedSha256, 64) || !j.IsHex(generation, 32) || events.Sha256Hex(data) != expectedSha256 {
+	if !j.IsHex(expectedSha256, 64) || !j.IsHex(generation, 32) || records.SHA256(data) != expectedSha256 {
 		return nil, j.ErrInvalid
 	}
 	if _, err := events.Verify(data); err != nil {

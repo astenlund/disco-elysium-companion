@@ -5,13 +5,8 @@ import (
 	"encoding/hex"
 
 	j "companion-core/jsondoc"
+	"companion-core/records"
 )
-
-// Sha256Hex returns the lowercase hex SHA-256 of data.
-func Sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
 
 func parseEvent(data []byte) (*j.Value, error) {
 	return j.Parse(data, j.StateEvent)
@@ -51,7 +46,7 @@ func CreateEvent(frozenSource, metadata []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateOutbox(source, 0); err != nil {
+	if err := records.Validate(source, 0); err != nil {
 		return nil, err
 	}
 	control, err := parseEvent(metadata)
@@ -64,9 +59,9 @@ func CreateEvent(frozenSource, metadata []byte) ([]byte, error) {
 	if err := CorrelateSource(source, control); err != nil {
 		return nil, err
 	}
-	sourceHash := Sha256Hex(frozenSource)
+	sourceHash := records.SHA256(frozenSource)
 	payload := j.NewObject()
-	for _, field := range PayloadFields {
+	for _, field := range records.PayloadFields {
 		payload.Raw(field, source.Get(field).Raw)
 	}
 	payloadBytes := payload.Bytes()
@@ -222,27 +217,4 @@ func writeEvent(metadata []byte, sourceHash, binding string, payload []byte, com
 		return nil, err
 	}
 	return result, nil
-}
-
-// TargetHash is the identity digest of a state's target save.
-func TargetHash(state *j.Value) (string, error) {
-	source := state.Get("source")
-	generated := state.Get("generatedAt")
-	if source == nil || generated == nil || generated.Kind != j.String {
-		return "", j.ErrInvalid
-	}
-	out := j.NewObject().String("generatedAt", generated.Str)
-	for _, field := range []string{"domainId", "saveFile", "savedAt", "contentSha256"} {
-		value := source.Get(field)
-		if value == nil || value.Kind != j.String {
-			return "", j.ErrInvalid
-		}
-		out.String(field, value.Str)
-	}
-	length, err := j.Integer(source.Get("byteLength"), 1, 1<<63-1)
-	if err != nil {
-		return "", err
-	}
-	out.Int("byteLength", length)
-	return Sha256Hex(out.Bytes()), nil
 }

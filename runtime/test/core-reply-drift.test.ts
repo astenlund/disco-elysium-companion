@@ -12,7 +12,7 @@ import { startTestHelper } from './support/native-helper.ts';
 
 const execute = promisify(execFile);
 const repository = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
-const corpusPath = path.join(repository, 'runtime/native/helper/internal/corereply/testdata/parity/corpus.json');
+const corpusPath = path.join(repository, 'core/native/reply/testdata/parity/corpus.json');
 const oracleScript = fileURLToPath(new URL('./fixtures/Invoke-CoreReplyOracle.ps1', import.meta.url));
 
 interface CorpusEntry { readonly name: string; readonly operation: string; readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly envelope: boolean }

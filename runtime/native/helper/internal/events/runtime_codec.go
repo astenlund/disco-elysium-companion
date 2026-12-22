@@ -6,6 +6,7 @@ import (
 
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/records"
 )
 
 // ErrCodecUnavailable marks a codec failure that is not a document defect, such as an inadmissible path or a failed
@@ -55,7 +56,7 @@ func ExecuteCodec(request CodecRequest) ([]byte, error) {
 	if err != nil {
 		return nil, j.ErrInvalid
 	}
-	c := &checker{}
+	c := &j.Checker{}
 	c.Fields(control, "mode", "metadata", "compact", "expectedSequence", "createOnly", "binding")
 	mode := c.Text(c.Property(control, "mode"))
 	compact := c.Boolean(c.Property(control, "compact"))
@@ -81,7 +82,7 @@ func ExecuteCodec(request CodecRequest) ([]byte, error) {
 		if err != nil {
 			return nil, j.ErrInvalid
 		}
-		if err := ValidateOutbox(source, expectedSequence); err != nil {
+		if err := records.Validate(source, expectedSequence); err != nil {
 			return nil, j.ErrInvalid
 		}
 		switch mode {
@@ -116,7 +117,7 @@ func ExecuteCodec(request CodecRequest) ([]byte, error) {
 			return nil, classify(err)
 		}
 	}
-	resultHash := Sha256Hex(result)
+	resultHash := records.SHA256(result)
 	description, err := describe(result, mode == "source")
 	if err != nil {
 		return nil, classify(err)
@@ -166,7 +167,7 @@ func readStaged(root, target, input, expectedHash string, budget j.Budget) ([]by
 	if err != nil {
 		return nil, classify(err)
 	}
-	if Sha256Hex(data) != expectedHash {
+	if records.SHA256(data) != expectedHash {
 		return nil, ErrCodecUnavailable
 	}
 	if err := j.Validate(data, budget); err != nil {
@@ -212,7 +213,7 @@ func describe(data []byte, source bool) ([]byte, error) {
 		out.Int("schemaVersion", schema)
 	}
 	if hasState {
-		target, err := TargetHash(state)
+		target, err := records.TargetHash(state)
 		if err != nil {
 			return nil, err
 		}
@@ -237,7 +238,7 @@ func InspectFrozen(data []byte, source bool, expectedSequence int64) ([]byte, er
 		if err != nil {
 			return nil, err
 		}
-		if err := ValidateOutbox(root, expectedSequence); err != nil {
+		if err := records.Validate(root, expectedSequence); err != nil {
 			return nil, err
 		}
 	} else if _, err := Verify(data); err != nil {

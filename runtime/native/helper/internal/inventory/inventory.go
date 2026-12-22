@@ -17,6 +17,7 @@ import (
 
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/records"
 	"companion-helper/internal/events"
 )
 
@@ -315,7 +316,7 @@ func identitySetHash(identities map[string]bool) string {
 		ordered = append(ordered, identity)
 	}
 	sort.Slice(ordered, func(a, b int) bool { return j.CompareOrdinal(ordered[a], ordered[b]) < 0 })
-	return events.Sha256Hex([]byte(strings.Join(ordered, "\n")))
+	return records.SHA256([]byte(strings.Join(ordered, "\n")))
 }
 
 func verifyScope(root, expected string) error {
@@ -324,7 +325,7 @@ func verifyScope(root, expected string) error {
 		return ErrUnavailable
 	}
 	data, err := nativefs.ReadBounded(binding.Path, j.Config.Bytes)
-	if err != nil || events.Sha256Hex(data) != expected {
+	if err != nil || records.SHA256(data) != expected {
 		return ErrUnavailable
 	}
 	return nil

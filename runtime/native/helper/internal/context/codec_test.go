@@ -14,6 +14,7 @@ import (
 
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/records"
 	"companion-helper/internal/events"
 )
 
@@ -75,7 +76,7 @@ func eventMetadata(sequence int64, eventID, recordSha256 string, accepted bool) 
 // sampleEvents returns the pending event and its accepted rewrite for a sample.
 func sampleEvents(t *testing.T, sample payloadSample) (pending, accepted []byte) {
 	t.Helper()
-	recordHash := events.Sha256Hex(sample.source)
+	recordHash := records.SHA256(sample.source)
 	pending, err := events.CreateEvent(sample.source, eventMetadata(1, strings.Repeat("d", 32), recordHash, false))
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +90,7 @@ func sampleEvents(t *testing.T, sample payloadSample) (pending, accepted []byte)
 
 func frozenRecord(t *testing.T, data []byte, includeState bool) *Record {
 	t.Helper()
-	record, err := RecordFromFrozen(data, events.Sha256Hex(data), generation, includeState)
+	record, err := RecordFromFrozen(data, records.SHA256(data), generation, includeState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestRecordFromFrozenRefusesPendingChangedAndForeignGenerationEvents(t *test
 	}
 	for name, c := range cases {
 		// Act
-		_, err := RecordFromFrozen(c.data, events.Sha256Hex(c.data), c.generation, true)
+		_, err := RecordFromFrozen(c.data, records.SHA256(c.data), c.generation, true)
 
 		// Assert
 		if err == nil {
@@ -342,7 +343,7 @@ func newContextScope(t *testing.T) *contextScope {
 		t.Fatal(err)
 	}
 	request := map[string]any{
-		"contextRequestVersion": 1, "scopeSha256": events.Sha256Hex([]byte(scopeDocument)), "safetySha256": events.Sha256Hex([]byte(safetyDocument)),
+		"contextRequestVersion": 1, "scopeSha256": records.SHA256([]byte(scopeDocument)), "safetySha256": records.SHA256([]byte(safetyDocument)),
 		"generation": generation, "journalId": "journal", "game": "game", "principal": "principal", "template": json.RawMessage(codecTemplate),
 		"stateWanted": true, "shape": nil, "failedBlockBytes": nil, "instructionsSha256": instructions, "providerFingerprint": provider, "disclosure": false,
 	}
@@ -384,7 +385,7 @@ func (s *contextScope) execute(t *testing.T, mode string) (contextReply, error) 
 		t.Fatal(err)
 	}
 	writeFile(t, s.input, input)
-	raw, err := Execute(s.root, s.input, events.Sha256Hex(input), mode, func() error { return nil })
+	raw, err := Execute(s.root, s.input, records.SHA256(input), mode, func() error { return nil })
 	if err != nil {
 		return contextReply{}, err
 	}
@@ -424,8 +425,8 @@ func TestExecutePreviewPublishAndVerifyIdentifyTheSameRedelivery(t *testing.T) {
 	}
 	scope := newContextScope(t)
 	scope.storeEvent(t, 1, accepted)
-	reference := map[string]any{"sequence": 1, "sha256": events.Sha256Hex(accepted)}
-	scope.request["events"] = []any{map[string]any{"sequence": 1, "sha256": events.Sha256Hex(accepted), "redelivery": false}}
+	reference := map[string]any{"sequence": 1, "sha256": records.SHA256(accepted)}
+	scope.request["events"] = []any{map[string]any{"sequence": 1, "sha256": records.SHA256(accepted), "redelivery": false}}
 	scope.request["state"] = reference
 	prepared := filepath.Join(scope.root, "prepared-context.txt")
 
@@ -454,7 +455,7 @@ func TestExecutePreviewPublishAndVerifyIdentifyTheSameRedelivery(t *testing.T) {
 				first = &reply.Candidates[index]
 			}
 		}
-		if first == nil || first.RedeliverySha256 != events.Sha256Hex(redelivered.Bytes) || first.RedeliveryBytes != len(redelivered.Bytes) || first.RedeliveryChanges != 1 {
+		if first == nil || first.RedeliverySha256 != records.SHA256(redelivered.Bytes) || first.RedeliveryBytes != len(redelivered.Bytes) || first.RedeliveryChanges != 1 {
 			t.Fatalf("a reply does not identify the same redelivery bytes: %+v", first)
 		}
 		if packedOffset(t, reply.RedeliveryOffsets, 0)+first.RedeliveryOffsetDelta != int(redelivered.Offsets[0]) {
@@ -467,7 +468,7 @@ func TestEveryShapeReconstructsItsAllTrueCandidateFromThePreviewPlan(t *testing.
 	// Arrange: four events from the same admitted payload, the second a redelivery.
 	sample := newPayloadSample(0, true)
 	pending, _ := sampleEvents(t, sample)
-	recordHash := events.Sha256Hex(sample.source)
+	recordHash := records.SHA256(sample.source)
 	scope := newContextScope(t)
 	var mixed, allTrue []Selection
 	var references []any
@@ -481,7 +482,7 @@ func TestEveryShapeReconstructsItsAllTrueCandidateFromThePreviewPlan(t *testing.
 		record := frozenRecord(t, data, true)
 		mixed = append(mixed, Selection{Record: record, Redelivery: sequence == 2})
 		allTrue = append(allTrue, Selection{Record: record, Redelivery: true})
-		references = append(references, map[string]any{"sequence": sequence, "sha256": events.Sha256Hex(data), "redelivery": sequence == 2})
+		references = append(references, map[string]any{"sequence": sequence, "sha256": records.SHA256(data), "redelivery": sequence == 2})
 		scope.storeEvent(t, sequence, data)
 		last = data
 	}
@@ -489,7 +490,7 @@ func TestEveryShapeReconstructsItsAllTrueCandidateFromThePreviewPlan(t *testing.
 	mixedFull := render(t, mixed, state, nil, false, false, MaximumBlockBytes)
 	failed := len(mixedFull.Bytes)
 	scope.request["events"] = references
-	scope.request["state"] = map[string]any{"sequence": 4, "sha256": events.Sha256Hex(last)}
+	scope.request["state"] = map[string]any{"sequence": 4, "sha256": records.SHA256(last)}
 	scope.request["failedBlockBytes"] = failed
 
 	// Act
@@ -528,7 +529,7 @@ func TestEveryShapeReconstructsItsAllTrueCandidateFromThePreviewPlan(t *testing.
 			sourceAt = offset + 5
 		}
 		reconstructed = append(reconstructed, primary.Bytes[sourceAt:]...)
-		if !bytes.Equal(reconstructed, expected.Bytes) || events.Sha256Hex(reconstructed) != candidate.RedeliverySha256 || len(reconstructed) != candidate.RedeliveryBytes {
+		if !bytes.Equal(reconstructed, expected.Bytes) || records.SHA256(reconstructed) != candidate.RedeliverySha256 || len(reconstructed) != candidate.RedeliveryBytes {
 			t.Fatalf("shape %d plan does not reproduce the all-true candidate", candidate.Shape)
 		}
 		if primary.Fingerprint != expected.Fingerprint {
@@ -628,8 +629,8 @@ func TestExecuteRefusesAChangedStateSafetyDocument(t *testing.T) {
 	_, accepted := sampleEvents(t, newPayloadSample(0, true))
 	scope := newContextScope(t)
 	scope.storeEvent(t, 1, accepted)
-	scope.request["events"] = []any{map[string]any{"sequence": 1, "sha256": events.Sha256Hex(accepted), "redelivery": false}}
-	scope.request["state"] = map[string]any{"sequence": 1, "sha256": events.Sha256Hex(accepted)}
+	scope.request["events"] = []any{map[string]any{"sequence": 1, "sha256": records.SHA256(accepted), "redelivery": false}}
+	scope.request["state"] = map[string]any{"sequence": 1, "sha256": records.SHA256(accepted)}
 	writeFile(t, filepath.Join(scope.root, "state-safety.json"), []byte("{}"))
 
 	// Act

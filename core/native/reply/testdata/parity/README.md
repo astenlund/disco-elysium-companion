@@ -13,10 +13,10 @@ The vectors that existed when the core-reply slice of the Go native helper shipp
 
 The drift test asks for a new entry when the core adds a registry entry, such as a new reason, warning code or admitted value. The removed validator does not know such an addition, so a new entry takes its vector from the Go service instead:
 
-1. Update the Go port in `corereply.go` and `registry.go` to match the core change.
+1. Update the Go port in `reader.go`, `diagnostic.go` and `registry.go` to match the core change.
 2. Append the entry to `corpus.json`.
 3. Produce its reply by calling `Validate` on the entry, for example from a temporary test that prints the result, and append `{"name": ..., "reply": ...}` to `vectors.json`, writing `null` as the reply when `Validate` refuses the entry.
-4. Delete the temporary test, then re-pin the helper image as the [Native helper section of the runtime README](../../../../../../README.md#native-helper) describes. The drift test runs the pinned image, and it refuses with `sourceMismatch` before comparing anything while any helper `.go` source differs from the pins, so the step 1 edits need a re-pin first. Files under `testdata` are not part of the pins.
+4. Delete the temporary test, then re-pin the helper image as the [Native helper section of the runtime README](../../../../../runtime/README.md#native-helper) describes. The drift test runs the pinned image, and it refuses with `sourceMismatch` before comparing anything while any helper `.go` source differs from the pins, so the step 1 edits need a re-pin first. Files under `testdata` are not part of the pins.
 5. Run the drift test, and run the parity test in the contained Go environment that the same section describes. Keep the vector only when the drift test passes, since its pass shows that the core's readers reach the same decision, `class`, `reason` and `data` as the service.
 
 The drift test does not check two parts of a vector, so review them by hand against the Go native helper design:

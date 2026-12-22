@@ -6,6 +6,7 @@ import (
 
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/records"
 )
 
 // ErrInspectionUnavailable is the inspection failure class.
@@ -48,7 +49,7 @@ func ReadBatch(root string, requestBytes []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	requestSha := Sha256Hex(requestBytes)
+	requestSha := records.SHA256(requestBytes)
 	documents := [][]byte{}
 	expanded := int64(len(replyDocuments(documents, 0, &requestSha)))
 	remainingWork := int64(j.StateEvent.Bytes)
@@ -128,7 +129,7 @@ func inspect(root string, request *j.Value, source bool, remainingWork int64, al
 		switch {
 		case err == nil:
 			observed = int64(len(data))
-			hash := Sha256Hex(data)
+			hash := records.SHA256(data)
 			sha256 = &hash
 			description, err = InspectFrozen(data, source, sequence)
 			if err == nil && !source && sequence != 0 {

@@ -6,8 +6,9 @@ import (
 
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/records"
+	"companion-core/reply"
 	ctx "companion-helper/internal/context"
-	"companion-helper/internal/corereply"
 	"companion-helper/internal/events"
 	"companion-helper/internal/inventory"
 	"companion-helper/internal/winproc"
@@ -74,7 +75,7 @@ func stagedEvent(root, inputFile, inputSha256 string) ([]byte, bool) {
 		return nil, false
 	}
 	data, err := nativefs.ReadBounded(source.Path, j.StateEvent.Bytes)
-	if err != nil || events.Sha256Hex(data) != inputSha256 {
+	if err != nil || records.SHA256(data) != inputSha256 {
 		return nil, false
 	}
 	return data, true
@@ -287,7 +288,7 @@ func publish(c *call, request *j.Value) ([]byte, string) {
 		return nil, code
 	}
 	data, err := nativefs.ReadBounded(source.Path, budget.Bytes)
-	if err != nil || j.Validate(data, budget) != nil || events.Sha256Hex(data) != hashText {
+	if err != nil || j.Validate(data, budget) != nil || records.SHA256(data) != hashText {
 		return nil, code
 	}
 	result, err := nativefs.PublishValidated(root, destination.Path, data, func(value []byte) error { return j.Validate(value, budget) }, createOnly, c.gate())
@@ -487,7 +488,7 @@ func validateCore(_ *call, request *j.Value) ([]byte, string) {
 	if !okOperation || err != nil || stdout.Kind != j.String || stderr.Kind != j.String {
 		return nil, code
 	}
-	result, err := corereply.Validate(operation, exitCode, stdout.Str, stderr.Str)
+	result, err := reply.Validate(operation, exitCode, stdout.Str, stderr.Str)
 	if err != nil {
 		return nil, code
 	}
