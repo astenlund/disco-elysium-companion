@@ -222,12 +222,13 @@ describe('native runtime platform', () => {
   });
 
   it('reports the helper refusal with its restart remedy when the status helper spends its restart', { timeout: 240000 }, async () => {
-    // Arrange: the first service dies on the principal request and its replacement on its first principal or job request.
+    // Arrange: the first service dies on the parent identity proof, which the helper sends again to its replacement, and the
+    // replacement dies on the principal request, so the principal fails once the helper has spent its single restart.
     const fixture = await companionFixture();
     try {
       await stageRuntimeConfig(fixture.root);
       const die = [{ die: 'beforeForward' as const }];
-      const proxies = await helperProxies(path.join(fixture.root, 'proxy.log'), [{ rules: { principal: die } }, { rules: { principal: die, jobStates: die } }]);
+      const proxies = await helperProxies(path.join(fixture.root, 'proxy.log'), [{ rules: { processIdentity: die } }, { rules: { principal: die } }]);
 
       // Act
       const read = await Promise.allSettled([readRuntimeStatus(fixture.root, { nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher })]);
@@ -236,7 +237,7 @@ describe('native runtime platform', () => {
       assert.equal(read[0]!.status, 'rejected');
       const failure = (read[0] as PromiseRejectedResult).reason;
       assert.ok(failure instanceof NativeHelperUnavailableError && failure.reason === 'unavailable', String(failure));
-      assert.ok(failure.cause instanceof StatusIdentityError, 'the principal failure survives the failing inspection close');
+      assert.ok(failure.cause instanceof StatusIdentityError, 'the principal failure survives as the cause of the exhausted-helper refusal');
       assert.match(formatCliError(failure), /^nativeHelperUnavailable \(unavailable\): .*Restart the runtime\.$/);
     } finally { await fixture.close(); }
   });
