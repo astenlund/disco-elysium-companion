@@ -33,7 +33,7 @@
       },
       {
         "path": "core/native/digests/documents.go",
-        "sha256": "8bdfffd3941e448d2286202efd30a7299230362388378d41d0aa4e28e2a4405a"
+        "sha256": "3deaadbdbc6d07481029546e528863ec8e13a6be7ca96894b7982a20fa8ab2f8"
       },
       {
         "path": "core/native/digests/extra.go",
@@ -41,7 +41,7 @@
       },
       {
         "path": "core/native/digests/vectors_test.go",
-        "sha256": "b991304e536a13e95f91ae52be85ccf14ed31a43a6f0c60a0c87cddfc079fbe5"
+        "sha256": "197a9a6f55ee44788999530ab0ac481419d290008378222e095ff64ca6af07f2"
       },
       {
         "path": "core/native/go.mod",

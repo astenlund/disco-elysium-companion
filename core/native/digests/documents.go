@@ -273,12 +273,13 @@ func (c *checker) objectiveChanges(v *j.Value) {
 }
 
 // objectiveKey is the composite key that identifies and orders a diff's objective entries. The prefix keeps an entry
-// without a parent apart from every parent id and sorts it first.
+// without a parent apart from every parent id and sorts it first. Two NUL characters end the parent, and a NUL inside the
+// parent is escaped, so that no two pairs share a key and the keys sort by parent and then by id.
 func objectiveKey(parent *string, id string) string {
 	if parent == nil {
 		return "\x00\x00" + id
 	}
-	return "\x01" + *parent + "\x00" + id
+	return "\x01" + strings.ReplaceAll(*parent, "\x00", "\x00\x01") + "\x00\x00" + id
 }
 
 // ascending requires strictly increasing ordinal keys, which also makes them unique.

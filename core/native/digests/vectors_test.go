@@ -113,6 +113,34 @@ func TestEquippedAndHighlightedItemsCompareAsSets(t *testing.T) {
 	}
 }
 
+// TestSubobjectivesOfDifferentParentsStayApart uses ids that hold the character which separates a parent from its child in
+// the composite key.
+func TestSubobjectivesOfDifferentParentsStayApart(t *testing.T) {
+	separator := string(rune(0))
+	entry := func(id string, children any) map[string]any {
+		return map[string]any{"id": id, "title": "title", "status": "active", "acquired": map[string]any{"day": 1, "time": "08:09"}, "resolved": nil, "subobjectives": children}
+	}
+	child := func(id string) any { return entry(id, nil) }
+	parent := func(id string, children ...any) any { return entry(id, append([]any{}, children...)) }
+	digest := func(objectives ...any) *j.Value {
+		raw, err := json.Marshal(objectives)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mustDigest(t, paritytest.Build(t, readVectors(t).Bases["digest"], []paritytest.Change{paritytest.Set("/objectives", string(raw))}))
+	}
+	first, second := "TASK.A", "TASK.A"+separator+"TASK.B"
+	unchanged := parent(second, child("TASK.C"))
+	diff, _, err := Compare(digest(parent(first), unchanged), digest(parent(first, child("TASK.B"+separator+"TASK.C")), unchanged), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := diff.Get("objectives").Get("added").Items
+	if len(added) != 1 || added[0].Get("parentId").Str != first || added[0].Get("id").Str != "TASK.B"+separator+"TASK.C" {
+		t.Errorf("added = %d entries, expected the new subobjective of the first parent", len(added))
+	}
+}
+
 func TestStatusIsCaseSensitive(t *testing.T) {
 	// The PowerShell core matched statuses without regard to case; the design's status vocabulary is exact.
 	base := readVectors(t).Bases["digest"]
