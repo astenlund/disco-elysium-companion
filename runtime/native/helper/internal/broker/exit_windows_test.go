@@ -9,7 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"testing"
+
+	"companion-core/containment"
 )
 
 const (
@@ -64,8 +67,11 @@ func runBrokerWithChild(t *testing.T, childExit int, childInput []byte) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	process, _, _ := currentProcess.Call()
-	created, err := processCreation(process)
+	process, err := syscall.GetCurrentProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := containment.CreationTime(process)
 	if err != nil {
 		t.Fatal(err)
 	}

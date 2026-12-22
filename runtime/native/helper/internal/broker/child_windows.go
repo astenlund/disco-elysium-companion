@@ -11,9 +11,10 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"companion-core/containment"
 )
 
-var isProcessInJob = jobKernel.NewProc("IsProcessInJob")
 var getSystemDirectory = jobKernel.NewProc("GetSystemDirectoryW")
 var getWindowsDirectory = jobKernel.NewProc("GetWindowsDirectoryW")
 
@@ -23,7 +24,7 @@ const createNoWindow = 0x08000000
 const brokenInputGraceMilliseconds = 2000
 
 // retainedJob keeps the claimed job handle reachable for the life of the broker process.
-var retainedJob *ownedJob
+var retainedJob *containment.Job
 
 type ownedHeader struct {
 	OwnedProcessVersion int    `json:"ownedProcessVersion"`
@@ -146,17 +147,12 @@ func childAttributes() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 }
 
-func inspectChild(handle uintptr, job uintptr) (string, error) {
-	if handle == 0 {
+func inspectChild(process syscall.Handle, job *containment.Job) (string, error) {
+	created, err := containment.CreationTime(process)
+	if err != nil {
 		return "", errOwnership
 	}
-	created, err := processCreation(handle)
-	if err != nil {
-		return "", err
-	}
-	var member uint32
-	ok, _, _ := isProcessInJob.Call(handle, job, uintptr(unsafe.Pointer(&member)))
-	if ok == 0 || member != 1 {
+	if member, err := job.Contains(process); err != nil || !member {
 		return "", errOwnership
 	}
 	return created, nil
@@ -247,15 +243,15 @@ func run(input io.Reader, output, errorOutput io.Writer) (code int, err error) {
 	if closeError := stderrWrite.Close(); closeError != nil {
 		return 125, closeError
 	}
-	created, err := inspectChild(handle, job.handle)
+	created, err := inspectChild(syscall.Handle(handle), job)
 	if err != nil || !parent.Alive() {
 		return 125, errOwnership
 	}
-	brokerHandle, _, _ := currentProcess.Call()
-	if brokerHandle == 0 {
+	broker, err := syscall.GetCurrentProcess()
+	if err != nil {
 		return 125, errOwnership
 	}
-	brokerCreated, err := processCreation(brokerHandle)
+	brokerCreated, err := containment.CreationTime(broker)
 	if err != nil {
 		return 125, err
 	}

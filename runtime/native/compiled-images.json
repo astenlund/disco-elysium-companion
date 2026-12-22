@@ -12,9 +12,17 @@
   },
   "helper": {
     "file": "companion-helper.exe",
-    "bytes": 5007360,
-    "sha256": "b688c840365c85a6463cf0b663dcd723e050488a84a7d0d988df952305c648ba",
+    "bytes": 5004288,
+    "sha256": "4c395eda7dae73c79e36ee329ed686a2677f261d3845e4fec6e189cdfb25cc26",
     "sources": [
+      {
+        "path": "core/native/containment/job.go",
+        "sha256": "3dd4aef3759d8d4fc67d5b2f7235664b634fd91c639ff4e5fd3ef9632a03e0d0"
+      },
+      {
+        "path": "core/native/containment/job_test.go",
+        "sha256": "f8805c0fa0055c7c53fa71ec84e471c4a04f0c684e93ec00e1aaf9d1e02d0efa"
+      },
       {
         "path": "core/native/digests/compare.go",
         "sha256": "de6ef755274f51b5fab4809dbb68f471c347cf4a17182f7ae36a4aa13277e95a"
@@ -157,7 +165,7 @@
       },
       {
         "path": "runtime/native/helper/internal/broker/child_windows.go",
-        "sha256": "844fad87d34edb3f551f66c745bc8c80f60f0d758e95417712ed206fcadcd9f9"
+        "sha256": "c0252c53e1c6ad0c66da7aca7ba28e5c0885324de1ce854f8cc5fce6d551c3df"
       },
       {
         "path": "runtime/native/helper/internal/broker/child_windows_test.go",
@@ -173,11 +181,11 @@
       },
       {
         "path": "runtime/native/helper/internal/broker/exit_windows_test.go",
-        "sha256": "6588e81e7c79a241754d7f0f2bfc18530f459d54f43781ac3d4e6d6023d76f58"
+        "sha256": "c1588b4ec232fcf0be8d7a637ab3ba369e2156af9b3c53997d79304c59b1fd04"
       },
       {
         "path": "runtime/native/helper/internal/broker/job_windows.go",
-        "sha256": "eaa1cefbf5878dc3778ecc76d6259ce5cf12b439df17e47aa011d3b6dcbb17b2"
+        "sha256": "7c1127ca973929b056cf137db2d33cbbba130e393e168d8310b683de14c1229e"
       },
       {
         "path": "runtime/native/helper/internal/broker/job_windows_test.go",
@@ -301,7 +309,7 @@
       },
       {
         "path": "runtime/native/helper/internal/winproc/winproc.go",
-        "sha256": "f95ad442f4826067ae9d5d63a6b373f3491bef7d853500bf9e7257394d784603"
+        "sha256": "de9128d71fc8eeb61ff7f6281510ea73d6e5eb6343d5dd74012fd1dbcc5e796d"
       },
       {
         "path": "runtime/native/helper/main.go",

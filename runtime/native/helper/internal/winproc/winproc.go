@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"companion-core/containment"
 )
 
 // ErrUnavailable marks an observation or action that could not be completed.
@@ -17,58 +19,32 @@ var ErrUnavailable = errors.New("native process operation unavailable")
 const (
 	jobQuery              = 0x0004
 	jobTerminate          = 0x0008
-	jobAssign             = 0x0001
 	processQueryLimited   = 0x1000
 	processSynchronize    = 0x00100000
 	accountingClass       = 1
 	processListClass      = 3
-	extendedLimitsClass   = 9
-	killOnJobClose        = 0x2000
 	waitTimeout           = 0x102
 	stillActive           = 259
-	errorAlreadyExists    = 183
 	errorInvalidParameter = 87
 )
 
 var (
-	kernel32              = syscall.NewLazyDLL("kernel32.dll")
-	procOpenJobObjectW    = kernel32.NewProc("OpenJobObjectW")
-	procCreateJobObjectW  = kernel32.NewProc("CreateJobObjectW")
-	procQueryJob          = kernel32.NewProc("QueryInformationJobObject")
-	procSetJob            = kernel32.NewProc("SetInformationJobObject")
-	procAssignProcess     = kernel32.NewProc("AssignProcessToJobObject")
-	procTerminateJob      = kernel32.NewProc("TerminateJobObject")
-	procIsProcessInJob    = kernel32.NewProc("IsProcessInJob")
-	procOpenProcess       = kernel32.NewProc("OpenProcess")
-	procGetProcessTimes   = kernel32.NewProc("GetProcessTimes")
-	procGetExitCode       = kernel32.NewProc("GetExitCodeProcess")
-	procWaitForSingle     = kernel32.NewProc("WaitForSingleObject")
-	procGetCurrentProcess = kernel32.NewProc("GetCurrentProcess")
-	jobName               = regexp.MustCompile(`^Global\\game-companion-process-[a-f0-9]{32}-(core|publication|provider|watcher|metadata|startupMetadata|startupCoreReply|startupMutation|helper)$`)
-	watcherJob            = regexp.MustCompile(`^Global\\game-companion-process-[a-f0-9]{32}-watcher$`)
-	creationToken         = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	procOpenJobObjectW = kernel32.NewProc("OpenJobObjectW")
+	procQueryJob       = kernel32.NewProc("QueryInformationJobObject")
+	procTerminateJob   = kernel32.NewProc("TerminateJobObject")
+	procIsProcessInJob = kernel32.NewProc("IsProcessInJob")
+	procOpenProcess    = kernel32.NewProc("OpenProcess")
+	procGetExitCode    = kernel32.NewProc("GetExitCodeProcess")
+	procWaitForSingle  = kernel32.NewProc("WaitForSingleObject")
+	jobName            = regexp.MustCompile(`^Global\\game-companion-process-[a-f0-9]{32}-(core|publication|provider|watcher|metadata|startupMetadata|startupCoreReply|startupMutation|helper)$`)
+	watcherJob         = regexp.MustCompile(`^Global\\game-companion-process-[a-f0-9]{32}-watcher$`)
+	creationToken      = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
 )
 
 type accounting struct {
 	UserTime, KernelTime, PeriodUserTime, PeriodKernelTime           int64
 	PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses uint32
-}
-
-type basicLimits struct {
-	processTime, jobTime int64
-	flags                uint32
-	minimumWorkingSet    uintptr
-	maximumWorkingSet    uintptr
-	activeLimit          uint32
-	affinity             uintptr
-	priority             uint32
-	scheduling           uint32
-}
-
-type extendedLimits struct {
-	basic                                          basicLimits
-	io                                             [6]uint64
-	processMemory, jobMemory, peakProcess, peakJob uintptr
 }
 
 // ValidJobName reports a runtime role job name, current or retired.
@@ -189,25 +165,12 @@ func pin(pid int) (syscall.Handle, string, error) {
 		syscall.CloseHandle(syscall.Handle(handle))
 		return 0, "", nil
 	}
-	created, err := creation(syscall.Handle(handle))
+	created, err := containment.CreationTime(syscall.Handle(handle))
 	if err != nil {
 		syscall.CloseHandle(syscall.Handle(handle))
-		return 0, "", err
+		return 0, "", ErrUnavailable
 	}
 	return syscall.Handle(handle), created, nil
-}
-
-func creation(handle syscall.Handle) (string, error) {
-	var created, exited, kernelTime, userTime syscall.Filetime
-	if ok, _, _ := procGetProcessTimes.Call(uintptr(handle), uintptr(unsafe.Pointer(&created)), uintptr(unsafe.Pointer(&exited)),
-		uintptr(unsafe.Pointer(&kernelTime)), uintptr(unsafe.Pointer(&userTime))); ok == 0 {
-		return "", ErrUnavailable
-	}
-	value := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
-	if value == 0 {
-		return "", ErrUnavailable
-	}
-	return strconv.FormatUint(value, 10), nil
 }
 
 // ReadIdentity returns a running process's identity, or nil when it does not run.
@@ -357,35 +320,16 @@ func CurrentPrincipal() (string, error) {
 }
 
 // boundJob keeps the scope job handle reachable for the life of the service.
-var boundJob syscall.Handle
+var boundJob *containment.Job
 
 // JoinScopeJob creates the named helper job exclusively and assigns the current process to it. The job closes when the
 // service exits; a job that already exists belongs to a predecessor and fails closed.
 func JoinScopeJob(name string) error {
-	if !ValidJobName(name) || boundJob != 0 {
+	if !ValidJobName(name) || boundJob != nil {
 		return ErrUnavailable
 	}
-	wide, err := syscall.UTF16PtrFromString(name)
+	job, err := containment.JoinNewJob(name)
 	if err != nil {
-		return ErrUnavailable
-	}
-	handle, _, callError := procCreateJobObjectW.Call(0, uintptr(unsafe.Pointer(wide)))
-	if handle == 0 {
-		return ErrUnavailable
-	}
-	job := syscall.Handle(handle)
-	if callError == syscall.Errno(errorAlreadyExists) {
-		syscall.CloseHandle(job)
-		return ErrUnavailable
-	}
-	limits := extendedLimits{basic: basicLimits{flags: killOnJobClose}}
-	if ok, _, _ := procSetJob.Call(uintptr(job), extendedLimitsClass, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits)); ok == 0 {
-		syscall.CloseHandle(job)
-		return ErrUnavailable
-	}
-	process, _, _ := procGetCurrentProcess.Call()
-	if ok, _, _ := procAssignProcess.Call(uintptr(job), process); ok == 0 {
-		syscall.CloseHandle(job)
 		return ErrUnavailable
 	}
 	boundJob = job

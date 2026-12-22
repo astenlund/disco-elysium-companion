@@ -3,66 +3,25 @@ package broker
 import (
 	"errors"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
-	"unsafe"
+
+	"companion-core/containment"
 )
 
 const (
-	killOnJobClose      = 0x2000
-	extendedLimitsClass = 9
-	parentAccess        = 0x00100000 | 0x1000
-	waitTimeout         = 0x102
-	parentPollMs        = 100
+	parentAccess = 0x00100000 | 0x1000
+	waitTimeout  = 0x102
+	parentPollMs = 100
 )
 
 var errOwnership = errors.New("native process ownership unavailable")
 
 var jobKernel = syscall.NewLazyDLL("kernel32.dll")
-var createJobObject = jobKernel.NewProc("CreateJobObjectW")
-var setJobInformation = jobKernel.NewProc("SetInformationJobObject")
-var assignProcessToJob = jobKernel.NewProc("AssignProcessToJobObject")
 var closeJobHandle = jobKernel.NewProc("CloseHandle")
-var currentProcess = jobKernel.NewProc("GetCurrentProcess")
 var openParentProcess = jobKernel.NewProc("OpenProcess")
-var queryProcessTimes = jobKernel.NewProc("GetProcessTimes")
 var waitForProcess = jobKernel.NewProc("WaitForSingleObject")
-
-type basicJobLimits struct {
-	processTime       int64
-	jobTime           int64
-	flags             uint32
-	minimumWorkingSet uintptr
-	maximumWorkingSet uintptr
-	activeLimit       uint32
-	affinity          uintptr
-	priority          uint32
-	scheduling        uint32
-}
-
-type jobIOCounters struct {
-	readOperations  uint64
-	writeOperations uint64
-	otherOperations uint64
-	readBytes       uint64
-	writeBytes      uint64
-	otherBytes      uint64
-}
-
-type extendedJobLimits struct {
-	basic             basicJobLimits
-	io                jobIOCounters
-	processMemory     uintptr
-	jobMemory         uintptr
-	peakProcessMemory uintptr
-	peakJobMemory     uintptr
-}
-
-type ownedJob struct {
-	handle uintptr
-}
 
 type parentGuard struct {
 	mu       sync.Mutex
@@ -94,56 +53,15 @@ func validJobName(name string) bool {
 	return true
 }
 
-func claimCurrentJob(name string) (*ownedJob, error) {
+func claimCurrentJob(name string) (*containment.Job, error) {
 	if !validJobName(name) {
 		return nil, errOwnership
 	}
-	wide, err := syscall.UTF16PtrFromString(name)
+	job, err := containment.JoinNewJob(name)
 	if err != nil {
 		return nil, errOwnership
 	}
-	handle, _, createError := createJobObject.Call(0, uintptr(unsafe.Pointer(wide)))
-	if handle == 0 {
-		return nil, errOwnership
-	}
-	claimed := false
-	defer func() {
-		if !claimed {
-			closeJobHandle.Call(handle)
-		}
-	}()
-	if createError == syscall.Errno(183) {
-		return nil, errOwnership
-	}
-	limits := extendedJobLimits{basic: basicJobLimits{flags: killOnJobClose}}
-	ok, _, _ := setJobInformation.Call(handle, extendedLimitsClass, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits))
-	if ok == 0 {
-		return nil, errOwnership
-	}
-	process, _, _ := currentProcess.Call()
-	if process == 0 {
-		return nil, errOwnership
-	}
-	ok, _, _ = assignProcessToJob.Call(handle, process)
-	if ok == 0 {
-		return nil, errOwnership
-	}
-	claimed = true
-	return &ownedJob{handle: handle}, nil
-}
-
-func processCreation(handle uintptr) (string, error) {
-	var created, exited, kernelTime, userTime syscall.Filetime
-	ok, _, _ := queryProcessTimes.Call(handle, uintptr(unsafe.Pointer(&created)), uintptr(unsafe.Pointer(&exited)),
-		uintptr(unsafe.Pointer(&kernelTime)), uintptr(unsafe.Pointer(&userTime)))
-	if ok == 0 {
-		return "", errOwnership
-	}
-	value := uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime)
-	if value == 0 {
-		return "", errOwnership
-	}
-	return strconv.FormatUint(value, 10), nil
+	return job, nil
 }
 
 func admitParent(pid int32, expectedCreated string) (*parentGuard, error) {
@@ -154,7 +72,7 @@ func admitParent(pid int32, expectedCreated string) (*parentGuard, error) {
 	if handle == 0 {
 		return nil, errOwnership
 	}
-	created, err := processCreation(handle)
+	created, err := containment.CreationTime(syscall.Handle(handle))
 	if err == nil && created == expectedCreated {
 		state, _, _ := waitForProcess.Call(handle, 0)
 		if state == waitTimeout {
