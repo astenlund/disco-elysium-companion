@@ -486,9 +486,16 @@ describe('native helper first-launch build', () => {
     const marker = path.join(scratch, `marker-${randomUUID()}`);
     const sleeping = await fakeToolchain({ build: 'sleep', marker });
     const child = spawn(process.execPath, [buildChild, root, sleeping], { shell: false, windowsHide: true, stdio: 'ignore' });
+    const childExited = new Promise(resolve => { child.once('exit', resolve); });
     const toolchainPid = Number(await waitFor(marker));
+    // The build process is killed before its toolchain, because a tree kill could end the toolchain first, and the build's own
+    // cleanup would then remove the directory before the kill reached the build. The toolchain usually ends with the build
+    // process, so its own kill may find it gone (exit 128).
     const taskkill = path.join(process.env['SystemRoot']!, 'System32', 'taskkill.exe');
-    assert.equal(await run(taskkill, ['/T', '/F', '/PID', String(child.pid)], scratch, process.env), 0);
+    assert.equal(await run(taskkill, ['/F', '/PID', String(child.pid)], scratch, process.env), 0);
+    await childExited;
+    const toolchainKill = await run(taskkill, ['/F', '/PID', String(toolchainPid)], scratch, process.env);
+    assert.ok(toolchainKill === 0 || toolchainKill === 128, `taskkill of the toolchain exited ${toolchainKill}`);
     assert.ok(await processGone(toolchainPid));
     const interrupted = (await fs.readdir(buildRoot(root))).filter(name => /^build-[0-9a-f]{32}$/.test(name));
     assert.equal(interrupted.length, 1);
