@@ -6,3 +6,6 @@ runtime/test/fixtures/context-event-accepted.json -text
 core/native/**/*.go text eol=lf
 core/native/go.mod text eol=lf
 core/native/**/testdata/** -text
+adapters/disco_elysium/native/**/*.go text eol=lf
+adapters/disco_elysium/native/go.mod text eol=lf
+adapters/disco_elysium/native/**/testdata/** -text
