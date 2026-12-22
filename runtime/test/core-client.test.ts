@@ -66,7 +66,7 @@ describe('validated core command boundary', () => {
     } finally { await releaseAll(() => client?.idle(), () => native?.close(), () => fixture.close()); }
   });
 
-  it('refuses mutation before child launch when durable admission is unavailable', { timeout: 60000 }, async () => {
+  it('refuses mutation before child launch when durable admission is unavailable', { timeout: 120000 }, async () => {
     const fixture = await companionFixture('core');
     let native: TestNative | null = null;
     let client: CoreClient | null = null;

@@ -146,7 +146,7 @@ describe('file-backed lossless codec', () => {
     }
   });
 
-  it('refuses a missing complete-transition reservation before creating staging', { timeout: 60000 }, async () => {
+  it('refuses a missing complete-transition reservation before creating staging', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
     let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;

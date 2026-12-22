@@ -49,6 +49,39 @@ export class FixtureResidueError extends Error {
   }
 }
 
+/**
+ * The fixture host was killed because it had not printed its root within the initialization limit. A host that printed
+ * its root only as the kill landed is still a timeout; `lateRoot` names that root. Once its killed host has exited, that
+ * root matches the stale sweep, and the next PowerShell process to create a scratch root, such as the next fixture host,
+ * removes it.
+ */
+export class FixtureInitializationTimeoutError extends Error {
+  /** The killed host's process id, which also names any root that host created (`runtime-fixture-<pid>-...`). */
+  readonly hostPid: number | undefined;
+  readonly lateRoot: string | null;
+
+  constructor(limitMs: number, elapsedMs: number, hostPid: number | undefined, lateRoot: string | null, stderr: string) {
+    const late = lateRoot === null ? '' : `, after it printed the root .tmp/${path.basename(lateRoot)} too late`;
+    super(`Fixture host did not print its root within its ${limitMs} ms limit and was killed after ${elapsedMs} ms${late}: ${stderr}`);
+    this.name = 'FixtureInitializationTimeoutError';
+    this.hostPid = hostPid;
+    this.lateRoot = lateRoot;
+  }
+}
+
+/** The root a host's first line names, or null when the line is not the host's root report. */
+function printedRoot(line: string): string | null {
+  try {
+    const root = (JSON.parse(line) as { root?: unknown }).root;
+
+    return typeof root === 'string' ? root : null;
+  }
+  catch {
+    // A line that is not JSON names no root.
+    return null;
+  }
+}
+
 /** The observation fields a probe records for a failed fixture close, keeping the residue when there is one. */
 export function fixtureCloseFailure(error: unknown): Record<string, unknown> {
   const name = error instanceof Error ? error.name : 'unknown';
@@ -59,6 +92,11 @@ export function fixtureCloseFailure(error: unknown): Record<string, unknown> {
 const residueExitCode = 3;
 const retainedExitCode = 4;
 const residueSampleLimit = 16;
+/**
+ * How long a fixture host may take to print its root before it is killed. In a full runtime suite run on 2026-12-22 the
+ * slowest of 92 hosts took 8.2 s, so the limit leaves room for a loaded machine while still ending a host that hangs.
+ */
+const hostInitializationLimitMs = 60_000;
 
 function reportedResidue(stderr: string): FixtureResidue {
   const last = stderr.trimEnd().split(/\r?\n/).at(-1) ?? '';
@@ -96,8 +134,10 @@ export async function assertRootRemoved(root: string, hostExitCode: number | nul
 }
 
 // The shared PowerShell fixture owns its root until stdin closes, then removes it; close() resolves only once the root is
-// gone. A 'retain' line ends the host without the removal.
-export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 'context' | 'context-event' | 'runtime' | 'runtime-owned' | 'runtime-owned-empty' = 'empty'): Promise<CompanionFixture> {
+// gone. A 'retain' line ends the host without the removal. A host that has not printed its root within the initialization
+// limit is killed; only the fixture's own tests pass a limit.
+export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 'context' | 'context-event' | 'runtime' | 'runtime-owned' | 'runtime-owned-empty' = 'empty',
+  initializationLimitMs = hostInitializationLimitMs): Promise<CompanionFixture> {
   const script = fileURLToPath(new URL('../fixtures/companion-root.ps1', import.meta.url));
   const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
   const modes = { empty: [], core: ['-Core'], 'state-event': ['-StateEvent'], context: ['-Context'], 'context-event': ['-ContextEvent'], runtime: ['-Runtime'], 'runtime-owned': ['-RuntimeOwned'], 'runtime-owned-empty': ['-RuntimeOwnedEmpty'] };
@@ -108,10 +148,15 @@ export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 
   const closed = new Promise<number | null>((resolve, reject) => { child.once('close', resolve); child.once('error', reject); });
   void closed.catch(() => undefined);
   const lines = createInterface({ input: child.stdout });
-  const timer = setTimeout(() => child.kill(), 30000);
+  const started = performance.now();
+  let killedAfterMs: number | null = null;
+  const timer = setTimeout(() => { killedAfterMs = Math.round(performance.now() - started); child.kill(); }, initializationLimitMs);
   let transferred = false;
   try {
     const first = await lines[Symbol.asyncIterator]().next();
+    // A kill decides the outcome even when the host printed its root as the kill landed, because a killed host can no longer
+    // remove that root.
+    if (killedAfterMs !== null) { throw new FixtureInitializationTimeoutError(initializationLimitMs, killedAfterMs, child.pid, first.done ? null : printedRoot(first.value), error); }
     if (first.done) { throw new Error(`Fixture host exited before initialization: ${error}`); }
     const value = JSON.parse(first.value) as { root?: unknown };
     const tmp = path.join(repository, '.tmp');

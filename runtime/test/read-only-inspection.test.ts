@@ -15,7 +15,7 @@ import { releaseAll } from './support/release.ts';
 const childScript = fileURLToPath(new URL('./fixtures/process-child.ts', import.meta.url));
 
 describe('independent read-only metadata ownership', () => {
-  it('allows concurrent readers without creating state or reusing a closed helper owner', { timeout: 30000 }, async () => {
+  it('allows concurrent readers without creating state or reusing a closed helper owner', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
     let helper: NativeHelper | null = null;
     let first: ReadOnlyInspection | null = null;
@@ -38,7 +38,7 @@ describe('independent read-only metadata ownership', () => {
     } finally { await releaseAll(() => first?.close(), () => second?.close(), () => helper?.close(), () => fixture.close()); }
   });
 
-  it('retains verified process ownership in a distinct guarded namespace after bootstrap closes', { timeout: 30000 }, async () => {
+  it('retains verified process ownership in a distinct guarded namespace after bootstrap closes', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
     let helper: NativeHelper | null = null;
     let bootstrap: ReadOnlyInspection | null = null;

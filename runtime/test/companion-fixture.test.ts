@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, promises as fs, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { assertRootRemoved, companionFixture, FixtureResidueError, FixtureRetainedError, retainedRootMarker } from './support/companion.ts';
+import { assertRootRemoved, companionFixture, FixtureInitializationTimeoutError, FixtureResidueError, FixtureRetainedError, retainedRootMarker } from './support/companion.ts';
 import { testChildEnvironment } from './support/contained-environment.ts';
 import { holdExclusively } from './support/exclusive-hold.ts';
 
@@ -134,6 +134,48 @@ describe('companion fixture cleanup contract', () => {
       assert.equal(existsSync(path.join(fixture.root, 'plain.txt')), true);
     }
     finally { await fs.rm(fixture.root, { recursive: true, force: true }); }
+  });
+
+  it('kills a host that has not printed its root within the initialization limit and names the limit and the elapsed time', { timeout: 60000 }, async () => {
+    // Arrange: a limit far shorter than any PowerShell start, so the host is killed before it creates a root.
+    const limitMs = 1;
+
+    // Act
+    const failure = await companionFixture('empty', limitMs).then(() => null, (error: unknown) => error);
+
+    // Assert
+    assert.ok(failure instanceof FixtureInitializationTimeoutError, `expected FixtureInitializationTimeoutError, got ${String(failure)}`);
+    assert.match(failure.message, /^Fixture host did not print its root within its 1 ms limit and was killed after [0-9]+ ms: /);
+    assert.equal(typeof failure.hostPid, 'number');
+    const leftover = (await fs.readdir(path.join(repository, '.tmp'))).filter(name => name.startsWith(`runtime-fixture-${failure.hostPid}-`));
+    assert.deepEqual(leftover, []);
+  });
+
+  it('reports a host that printed its root only as the initialization kill landed as a timeout naming that root', { timeout: 120000 }, async () => {
+    // Arrange: the event loop stays blocked until a new fixture root appears and its host has printed it, so the expired 1 ms
+    // timer kills the host before the fixture reads that line. A root another process creates meanwhile can end the wait
+    // early and fail the test, but only the root named by this host's pid is asserted or removed.
+    const tmp = path.join(repository, '.tmp');
+    const before = new Set(readdirSync(tmp));
+    const pending = companionFixture('empty', 1).then(() => null, (error: unknown) => error);
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = performance.now() + 60000;
+    while (!readdirSync(tmp).some(name => name.startsWith('runtime-fixture-') && !before.has(name)) && performance.now() < deadline) { Atomics.wait(pause, 0, 0, 50); }
+    Atomics.wait(pause, 0, 0, 2000);
+
+    // Act
+    const failure = await pending;
+    const ownRoots = failure instanceof FixtureInitializationTimeoutError ? readdirSync(tmp).filter(name => name.startsWith(`runtime-fixture-${failure.hostPid}-`)) : [];
+    try {
+      // Assert
+      assert.ok(failure instanceof FixtureInitializationTimeoutError, `expected FixtureInitializationTimeoutError, got ${String(failure)}`);
+      assert.equal(ownRoots.length, 1, 'The killed host left exactly one root.');
+      assert.equal(failure.lateRoot === null ? null : path.basename(failure.lateRoot), ownRoots[0]);
+      assert.match(failure.message, new RegExp(`after it printed the root [.]tmp/${ownRoots[0]} too late: `));
+    }
+    finally {
+      for (const name of ownRoots) { await fs.rm(path.join(tmp, name), { recursive: true, force: true }); }
+    }
   });
 
   it('reports a directory still standing at the root with its entry count and a bounded root-relative sample', async () => {

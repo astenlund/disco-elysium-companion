@@ -8,7 +8,7 @@ import type { PayloadCodec } from '../src/codec.ts';
 import { OutboxReader } from '../src/outbox.ts';
 import { companionFixture } from './support/companion.ts';
 
-test('outbox admission leaves unknown sequence names untouched and selects both legal endpoints', { timeout: 30000 }, async () => {
+test('outbox admission leaves unknown sequence names untouched and selects both legal endpoints', { timeout: 120000 }, async () => {
   const fixture = await companionFixture();
   try {
     const directory = path.join(fixture.root, 'state', 'outbox');

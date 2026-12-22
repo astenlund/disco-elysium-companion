@@ -43,7 +43,7 @@ describe('runtime publication boundary', () => {
     }
   });
 
-  it('refuses admission or preflight failure before staging any bytes', { timeout: 60000 }, async () => {
+  it('refuses admission or preflight failure before staging any bytes', { timeout: 120000 }, async () => {
     const fixture = await companionFixture();
     let native: TestNative | null = null;
     let guard: InstanceGuard | null = null;
