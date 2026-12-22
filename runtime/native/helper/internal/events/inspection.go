@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 )
 
 // ErrInspectionUnavailable is the inspection failure class.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"companion-helper/internal/nativefs"
+	"companion-core/nativefs"
 )
 
 // productionDepthBudget is well inside the runtime's 30-second inventory budget, so a repeated read of the

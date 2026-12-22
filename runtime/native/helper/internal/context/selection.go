@@ -1,6 +1,6 @@
 package context
 
-import j "companion-helper/internal/jsondoc"
+import j "companion-core/jsondoc"
 
 // EventSource yields carried events lazily, loading and verifying each record only when it is reached.
 type EventSource func() (*Selection, error)

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 )
 
 const nonce = "0123456789abcdef0123456789abcdef"

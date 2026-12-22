@@ -13,8 +13,8 @@ import (
 	"time"
 	"unsafe"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 	"companion-helper/internal/winproc"
 )
 

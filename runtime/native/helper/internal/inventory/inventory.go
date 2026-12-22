@@ -15,9 +15,9 @@ import (
 	"time"
 	"unsafe"
 
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 	"companion-helper/internal/events"
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
 )
 
 // ErrUnavailable is the failure class of every inventory mode; every category below wraps it.

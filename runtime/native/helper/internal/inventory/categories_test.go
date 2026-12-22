@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"companion-helper/internal/nativefs"
+	"companion-core/nativefs"
 )
 
 // readFailure runs a full inventory of the fixture's scope and returns its error, failing the test when it succeeds.

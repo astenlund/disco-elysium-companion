@@ -12,12 +12,88 @@
   },
   "helper": {
     "file": "companion-helper.exe",
-    "bytes": 4754432,
-    "sha256": "15fb4c19f138dc3402c5b19897eaebbf607f81c196dfe2249ad80e9062aa9465",
+    "bytes": 4751872,
+    "sha256": "dfaeb5bff8bfd1ba005b18cc5129aa04fdd4f90169992eb590347c336fdf7e20",
     "sources": [
       {
+        "path": "core/native/go.mod",
+        "sha256": "e16c806a5e6ab8dc2e9f21fff556c8fcba956ffb433e197a5e7317dfec3ba455"
+      },
+      {
+        "path": "core/native/jsondoc/jsondoc.go",
+        "sha256": "d69a8b4802d917a38f241119629c85dc550a470f7f17a99fd76cab96ea34a444"
+      },
+      {
+        "path": "core/native/jsondoc/jsondoc_test.go",
+        "sha256": "9e2c0f2821bd740674767f5caf2d28cfb473ec95a79eb12621fb53abe07ab806"
+      },
+      {
+        "path": "core/native/jsondoc/normalize_windows.go",
+        "sha256": "c0443d4be7fff22fa9b027b95157eebcbc152e51bfc5cb8edd073b979ab8bbdc"
+      },
+      {
+        "path": "core/native/jsondoc/values.go",
+        "sha256": "8731da166b7e1a5750cb93b63689c4be100e55a2d66cbf400a5e17e61428c674"
+      },
+      {
+        "path": "core/native/jsondoc/writer.go",
+        "sha256": "49087361482896e35bdf9b5aa3b75c05346ca4464315e87d60a8c3f31cf0119f"
+      },
+      {
+        "path": "core/native/nativefs/admission.go",
+        "sha256": "1870082c57b139621d8daa86ff680ac5ddc5067355c97e78124f363266bf8a04"
+      },
+      {
+        "path": "core/native/nativefs/child_test.go",
+        "sha256": "e171ce7b8f3b07acda2954a83c3daf2ff24e54d781c35f7579b5a57dbf4cba8a"
+      },
+      {
+        "path": "core/native/nativefs/directory.go",
+        "sha256": "a67d971782447c6938964cd4caf12f244cab6cd421faaa343285ab86e0c135f7"
+      },
+      {
+        "path": "core/native/nativefs/directory_test.go",
+        "sha256": "5d2d6f16093a75d5d2ef7f712b80d763b7517f269dac34ec675e8fdce608b464"
+      },
+      {
+        "path": "core/native/nativefs/gate.go",
+        "sha256": "b524f24c202290b479db03a36df484241728e12fa79193b4d3d031da8698cf68"
+      },
+      {
+        "path": "core/native/nativefs/gate_test.go",
+        "sha256": "e553a6f35ba31a378e9b1c36eaa0f83077c927a6c84f8d20f3fc964c7ea9f724"
+      },
+      {
+        "path": "core/native/nativefs/hashes.go",
+        "sha256": "f0ed2ce85291b014411793604f095bd7c09395eef0e326742c34e571a6a4084b"
+      },
+      {
+        "path": "core/native/nativefs/nativefs_test.go",
+        "sha256": "2a7ecd53c3c73061ca113b0e117703b65395d87eb4a40c1fce29814cf2497bda"
+      },
+      {
+        "path": "core/native/nativefs/parity_test.go",
+        "sha256": "16c79fffa816950f4b7b0416bdbf34fbf252b36548dccc579da1ec18efdcdc62"
+      },
+      {
+        "path": "core/native/nativefs/publish.go",
+        "sha256": "76d870920db6f6c88b30e3cf988f469c95f75d0d3b7a2de1fda80155c3d6e385"
+      },
+      {
+        "path": "core/native/nativefs/read.go",
+        "sha256": "e867b06f036dcec4aa2c7309a5619db741426df21f712e37d14083f24871dc42"
+      },
+      {
+        "path": "core/native/nativefs/staging_test.go",
+        "sha256": "6b2591871408cf5127c7076745f1adbfe6611e66b4813aa6e75fd40fe70af996"
+      },
+      {
+        "path": "core/native/paritytest/paritytest.go",
+        "sha256": "18e6aeb7964fa70a8c7f9201f3a938f294198d735ccfc24889b1df27ab03bb1d"
+      },
+      {
         "path": "runtime/native/helper/go.mod",
-        "sha256": "673e548c5e894e5abab8052d0291317dd548f811fde42b08eef058a06f032f58"
+        "sha256": "7c5776d0a7818a2d340c1f63f4abb3a842b1935fc4921a08ff9f79f489bc56e1"
       },
       {
         "path": "runtime/native/helper/internal/broker/child_windows.go",
@@ -49,19 +125,19 @@
       },
       {
         "path": "runtime/native/helper/internal/context/codec.go",
-        "sha256": "f536df758d36349036e82e9bc2ad5ca758510b885f306c2bed4e56b875fbbe84"
+        "sha256": "b02f3b20e6d8b4181c587072c09fe9ec4ab5f67aba716013a44dfca9c5e6b62a"
       },
       {
         "path": "runtime/native/helper/internal/context/codec_test.go",
-        "sha256": "e9fc82becedcc5a71108bca600071cd38353f0c4e5207d4edac8e0778bfc6328"
+        "sha256": "bba8a9ca82db4ae91bbc9c607ebe95b33fcabcbab149299cf693846e8cd4308d"
       },
       {
         "path": "runtime/native/helper/internal/context/fingerprint.go",
-        "sha256": "c323014b3975b1d3f113efca1d89aeddd97f2e9309f2db8bb317d122cd0ab4db"
+        "sha256": "ca0e5a2def728e90e8f7a43047a8c71cb0ae0edeeb73163f9fcb5eb11c7a5378"
       },
       {
         "path": "runtime/native/helper/internal/context/fingerprint_test.go",
-        "sha256": "b25a48c59f80457510a2b497cb9a1f98628675e3efe34194621c46b32b17210c"
+        "sha256": "27790a0663483470716754bc93ace99ff4c8262e145bf3a89728128bd289f75a"
       },
       {
         "path": "runtime/native/helper/internal/context/golden_test.go",
@@ -69,15 +145,15 @@
       },
       {
         "path": "runtime/native/helper/internal/context/request.go",
-        "sha256": "9b9f5eadb5cde95584a7e8cc3ae2907541147aa1cb42bc2dda7912a1be207549"
+        "sha256": "89f9852c00a003856aef0ef514b19578c495a36e2eb26a7d565cf71dc31e20f3"
       },
       {
         "path": "runtime/native/helper/internal/context/selection.go",
-        "sha256": "29bf8b2ea72612e15b661f0e36720d8d63e99c9b3c8aba59fce190cb4354e38c"
+        "sha256": "4ba5bc1d621c54eea52925f6aca81b72e52b4f419e86039043486982ef5c6104"
       },
       {
         "path": "runtime/native/helper/internal/corereply/corereply.go",
-        "sha256": "160c78d77cbb3149f7dfc6041bddbd97088bdd1479f65122823333148e7f2326"
+        "sha256": "6336282d8875c9f5d7c3543c77710afbade52857703c275e84213d26d36c9d1d"
       },
       {
         "path": "runtime/native/helper/internal/corereply/parity_test.go",
@@ -89,19 +165,19 @@
       },
       {
         "path": "runtime/native/helper/internal/events/codec.go",
-        "sha256": "07a16b41d844e5db2636a7606f1c416e802dee2ced2b9ffd3793d6c818143b10"
+        "sha256": "9aaf3a8e1c3ea3337aaa8ed6e59fa4f046dab7e540176e102a98174f87830105"
       },
       {
         "path": "runtime/native/helper/internal/events/documents.go",
-        "sha256": "2dbe2be231bbc8354461a6079b4e151284b763d004056c8b898574448e49c5e8"
+        "sha256": "ec52dc47af9de5a2c445774b0ed91514036f2356ecb72965e2f82d90a017683d"
       },
       {
         "path": "runtime/native/helper/internal/events/golden_test.go",
-        "sha256": "8a4c53b5fbf3621c592d96bfe54a2bc872d78647b25181d2a8d0aac80c2c6970"
+        "sha256": "c62f9cedeb661de7e97131d85affad2929ea0c869e644e82c8057085272f02fa"
       },
       {
         "path": "runtime/native/helper/internal/events/inspection.go",
-        "sha256": "d98e6108097cef637b95357ccdadf12ef8d76f15a2b436e132fe9ad520a8e744"
+        "sha256": "0f221c4d3c6faf18ce767de2f33fc962e6f4cac1698aece35933ee744ec52055"
       },
       {
         "path": "runtime/native/helper/internal/events/ordinal.go",
@@ -109,115 +185,43 @@
       },
       {
         "path": "runtime/native/helper/internal/events/parity_test.go",
-        "sha256": "70e14d6a300ba83469f39238e5b9dc355181797c75110fe1b97f88a5480c8cd5"
+        "sha256": "fec9f3e8743544cacaaf2d93e98ffe3c073254fd272ca97d5b17fa13ed004b9a"
       },
       {
         "path": "runtime/native/helper/internal/events/runtime_codec.go",
-        "sha256": "f5b2d656283e1e01f44e062205c417056d90e57e5418c0f546c2209320eb93ab"
+        "sha256": "d28f5bca062d266ae6968a817c5c29243aead15e9fb6e94fbd543b61b56ebbac"
       },
       {
         "path": "runtime/native/helper/internal/inventory/bounds_test.go",
-        "sha256": "f79c8e2ca9fdbd611dcdd4870a4ec178fe1d995c4b009ea75f2a9b4d44400fd1"
+        "sha256": "a6dae9c438b82000aa49dceea9334cfdbe9b8304bd6d47c762f4df7f339d65d9"
       },
       {
         "path": "runtime/native/helper/internal/inventory/categories_test.go",
-        "sha256": "90c41015de04656a10addea2cf10e8062dfcf87c08f751703a1971b7b17dcc6c"
+        "sha256": "5ecaba540fbea1cb31b6070063eef26462e40a41fca30e29ffe4c63e2c1f02d8"
       },
       {
         "path": "runtime/native/helper/internal/inventory/inventory.go",
-        "sha256": "8b60d33331dd7f4d08ba49f252e4447343356821a7c310e75638af4cf6efc9fa"
+        "sha256": "747bb74007f0ff8363f9e8c0653b169a9fe2a8cc8a5415c95e313936fb8c40d8"
       },
       {
         "path": "runtime/native/helper/internal/inventory/inventory_test.go",
-        "sha256": "e0a835f404d943d2fc8ad593417121cb612338ec8ad55d2beef62a25e757ad04"
+        "sha256": "c737fdf373515d5a04b77e6f2192d686789ed97968dd0bc7d366a75a59123625"
       },
       {
         "path": "runtime/native/helper/internal/inventory/resources_test.go",
-        "sha256": "53134e7a12c64d0a88131c7aba4315d0a1f23c94248fdd0aa3fe590493e342cc"
+        "sha256": "d98c4b031dd61ac91422034ed139499ee4d3f6c8217ba4c461a12025ef4addf1"
       },
       {
         "path": "runtime/native/helper/internal/inventory/timing_test.go",
-        "sha256": "7475e73cae5fe1b3c723758016768bb48789ecd0b1d76968850843fb428cdbf2"
-      },
-      {
-        "path": "runtime/native/helper/internal/jsondoc/jsondoc.go",
-        "sha256": "d69a8b4802d917a38f241119629c85dc550a470f7f17a99fd76cab96ea34a444"
-      },
-      {
-        "path": "runtime/native/helper/internal/jsondoc/jsondoc_test.go",
-        "sha256": "9e2c0f2821bd740674767f5caf2d28cfb473ec95a79eb12621fb53abe07ab806"
-      },
-      {
-        "path": "runtime/native/helper/internal/jsondoc/normalize_windows.go",
-        "sha256": "c0443d4be7fff22fa9b027b95157eebcbc152e51bfc5cb8edd073b979ab8bbdc"
-      },
-      {
-        "path": "runtime/native/helper/internal/jsondoc/values.go",
-        "sha256": "8731da166b7e1a5750cb93b63689c4be100e55a2d66cbf400a5e17e61428c674"
-      },
-      {
-        "path": "runtime/native/helper/internal/jsondoc/writer.go",
-        "sha256": "49087361482896e35bdf9b5aa3b75c05346ca4464315e87d60a8c3f31cf0119f"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/admission.go",
-        "sha256": "1870082c57b139621d8daa86ff680ac5ddc5067355c97e78124f363266bf8a04"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/child_test.go",
-        "sha256": "e171ce7b8f3b07acda2954a83c3daf2ff24e54d781c35f7579b5a57dbf4cba8a"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/directory.go",
-        "sha256": "a67d971782447c6938964cd4caf12f244cab6cd421faaa343285ab86e0c135f7"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/directory_test.go",
-        "sha256": "5d2d6f16093a75d5d2ef7f712b80d763b7517f269dac34ec675e8fdce608b464"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/gate.go",
-        "sha256": "b524f24c202290b479db03a36df484241728e12fa79193b4d3d031da8698cf68"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/gate_test.go",
-        "sha256": "543a48765a3d888e4418142e1528d10db809b1cd6c382ff294f4908e63f210b3"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/hashes.go",
-        "sha256": "6210f6eada29ee0fc2be1e38ac44ce8a72793e59ded123a106c93dea51d55d94"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/nativefs_test.go",
-        "sha256": "c59fefcb21afe1f278cdc40c7194ab1d645557196f2179bc0b96e16d34d4c3c2"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/parity_test.go",
-        "sha256": "8d076dcacb038cb757f3989891a67a30461ce78ea8544c73966d2a0ffba6eab7"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/publish.go",
-        "sha256": "76d870920db6f6c88b30e3cf988f469c95f75d0d3b7a2de1fda80155c3d6e385"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/read.go",
-        "sha256": "e867b06f036dcec4aa2c7309a5619db741426df21f712e37d14083f24871dc42"
-      },
-      {
-        "path": "runtime/native/helper/internal/nativefs/staging_test.go",
-        "sha256": "6b2591871408cf5127c7076745f1adbfe6611e66b4813aa6e75fd40fe70af996"
-      },
-      {
-        "path": "runtime/native/helper/internal/paritytest/paritytest.go",
-        "sha256": "dacd9658f7c592fdb1afd6389fe545c6b5360f1675a36061293ffcc3e2051ac1"
+        "sha256": "26e9203b7cd09e33caf449bc1bd5f7e50f2e5122f20c8dde1e411ea13fa25944"
       },
       {
         "path": "runtime/native/helper/internal/service/concurrency_test.go",
-        "sha256": "cf05543c0bad0571452c126a860b0846ebe94bd58de533fec499c7b8e174635f"
+        "sha256": "1588140ff85983610e63683c815b5460a2f4264717470b201d15fd5e5cd7c923"
       },
       {
         "path": "runtime/native/helper/internal/service/event_staging_test.go",
-        "sha256": "3b34dd38c57b3179762b6574a2b52587844f88e3c713292f4b052b39ad16d838"
+        "sha256": "c374d8a8678249c76e751b4492294bd917270a672df1007cc39102a062190bbc"
       },
       {
         "path": "runtime/native/helper/internal/service/frames.go",
@@ -225,19 +229,19 @@
       },
       {
         "path": "runtime/native/helper/internal/service/handlers.go",
-        "sha256": "703bf8809218e027b7b98ade93be107221fa417d2a35c9b8838b87ccaa79288d"
+        "sha256": "2c9b531a860451866351da076454c4beb31fe75448b5d26c527f11d0cb846b27"
       },
       {
         "path": "runtime/native/helper/internal/service/inventory_failure_test.go",
-        "sha256": "6b7e45fb1fab3ff1a11c47dd38d8162efb9dab8b3ef9eafae343146ddb1d9a9f"
+        "sha256": "ceafa67058a65b7a75280402febb01312ac69424a6a778ef5e1446d830ca8139"
       },
       {
         "path": "runtime/native/helper/internal/service/service.go",
-        "sha256": "70df90ad8ab9c65486683964bb1e38e863205340b1820e751722e880b27a85fd"
+        "sha256": "20edb4e8f83a30dd074b80d04979e21e84f0a690dd1093f4c9d99d11c33bd798"
       },
       {
         "path": "runtime/native/helper/internal/service/service_test.go",
-        "sha256": "85ee33420da3aa08d14106d7dcc503912feea5a54671965d826daee772c6a3ed"
+        "sha256": "08d6827334d3187e8e9339f8d53a1e9f0f821d8960167e09c14ce9e323e16ccb"
       },
       {
         "path": "runtime/native/helper/internal/winproc/winproc.go",

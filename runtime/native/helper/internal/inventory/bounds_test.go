@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"companion-helper/internal/nativefs"
+	"companion-core/nativefs"
 )
 
 // countingGate counts its calls and refuses once more than allowed calls have been made.

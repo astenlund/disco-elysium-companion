@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 	"companion-helper/internal/events"
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
 )
 
 // These cases were carried over from the deleted Test-ContextCodec.ps1 suite. The payload sample mirrors the deleted

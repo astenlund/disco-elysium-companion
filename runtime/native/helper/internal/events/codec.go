@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // Sha256Hex returns the lowercase hex SHA-256 of data.

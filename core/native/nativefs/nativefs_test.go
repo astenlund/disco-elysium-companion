@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 func root(t *testing.T) string {

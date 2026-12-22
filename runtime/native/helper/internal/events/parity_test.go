@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"companion-core/paritytest"
 	"companion-helper/internal/events"
-	"companion-helper/internal/paritytest"
 )
 
 // The parity vectors were captured from main's C# EventInspection for synthetic inputs before those sources were removed;

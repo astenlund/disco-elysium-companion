@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	j "companion-core/jsondoc"
 	"companion-helper/internal/events"
-	j "companion-helper/internal/jsondoc"
 )
 
 type scope int

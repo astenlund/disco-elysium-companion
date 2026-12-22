@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 var expired Gate = Until(time.Now().Add(-time.Second))

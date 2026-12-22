@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"companion-helper/internal/nativefs"
+	"companion-core/nativefs"
 )
 
 // Placeholder stands for the synthetic root in the valid-document vectors.

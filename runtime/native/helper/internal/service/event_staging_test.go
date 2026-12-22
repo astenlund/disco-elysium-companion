@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // eventRequest sends one Event-mode inventory request for a staged input file and returns its reply.

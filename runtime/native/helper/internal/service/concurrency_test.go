@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // release unblocks the test-only waiting handlers; each test that uses them closes a fresh channel.

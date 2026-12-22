@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 )
 
 const maximumReplyBytes = 65536

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	j "companion-core/jsondoc"
 	"companion-helper/internal/events"
-	j "companion-helper/internal/jsondoc"
 )
 
 // ErrInvalid marks a reply that the grammar refuses.

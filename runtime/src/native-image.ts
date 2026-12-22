@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { goToolchain, helperImageFile, helperModule, readNativeHelperRelease, type NativeHelperRelease } from './compiled-image-release.ts';
+import { goToolchain, helperImageFile, helperModule, nativeSourceModules, readNativeHelperRelease, type NativeHelperRelease } from './compiled-image-release.ts';
 import { normalizedGoSourceHash } from './go-source.ts';
 import { guardScopeToken } from './guard.ts';
 import { hasExactKeys, parseStrictJson } from './json.ts';
@@ -99,11 +99,12 @@ function admitOrCreateDirectory(location: string): void {
 }
 
 /**
- * Every .go file and go.mod under the helper module, as forward-slash paths in ordinal order. Any other file outside the
- * directories the go command ignores could be a build input the manifest does not list, so it refuses.
+ * Every .go file and go.mod under the native source modules, as forward-slash paths in ordinal order. Any other file
+ * outside the directories the go command ignores could be a build input the manifest does not list, so it refuses.
  */
 export function helperSourcePaths(root: string): readonly string[] {
   const found: string[] = [];
+  const moduleFiles = new Set(nativeSourceModules.map(module => `${module}/go.mod`));
   const walk = (relative: string, ignored: boolean): void => {
     let entries;
     try { entries = readdirSync(path.join(root, relative), { withFileTypes: true }); }
@@ -112,11 +113,11 @@ export function helperSourcePaths(root: string): readonly string[] {
       const child = `${relative}/${entry.name}`;
       if (entry.isSymbolicLink()) { throw refuse('sourceMismatch'); }
       if (entry.isDirectory()) { walk(child, ignored || goIgnoredDirectory(entry.name)); }
-      else if (entry.isFile() && (entry.name.endsWith('.go') || child === `${helperModule}/go.mod`)) { found.push(child); }
+      else if (entry.isFile() && (entry.name.endsWith('.go') || moduleFiles.has(child))) { found.push(child); }
       else if (!ignored) { throw refuse('sourceMismatch'); }
     }
   };
-  walk(helperModule, false);
+  for (const module of nativeSourceModules) { walk(module, false); }
   return found.sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
 }
 

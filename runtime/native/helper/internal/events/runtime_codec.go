@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"errors"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 )
 
 // ErrCodecUnavailable marks a codec failure that is not a document defect, such as an inadmissible path or a failed

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"companion-helper/internal/nativefs"
+	"companion-core/nativefs"
 )
 
 // testdata/scope is a synthetic runtime-data scope; inventory.json and marker.json are the outputs the C#

@@ -10,8 +10,8 @@ import (
 	"errors"
 	"strconv"
 
+	j "companion-core/jsondoc"
 	"companion-helper/internal/events"
-	j "companion-helper/internal/jsondoc"
 )
 
 const (

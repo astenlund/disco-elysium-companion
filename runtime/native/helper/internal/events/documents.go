@@ -5,7 +5,7 @@ package events
 import (
 	"strings"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // PayloadFields, OutboxFields and MetadataFields are the exact member lists, in order.

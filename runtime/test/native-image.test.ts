@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { prepareNativeImage } from '../src/cli.ts';
-import { goToolchain, helperImageFile, helperModule, manifestFile, nativeHelperSha256 } from '../src/compiled-image-release.ts';
+import { goToolchain, helperImageFile, helperModule, manifestFile, nativeHelperSha256, nativeSourceModules } from '../src/compiled-image-release.ts';
 import { ConfigurationError } from '../src/config.ts';
 import { maxLaunchDirectoryLength } from '../src/launch-directory.ts';
 import { nativeHelperReasons, NativeHelperUnavailableError, type NativeHelperReason } from '../src/native-helper-error.ts';
@@ -40,7 +40,7 @@ async function installation(): Promise<string> {
   const root = path.join(scratch, `root-${randomUUID()}`);
   await fs.mkdir(path.join(root, path.dirname(manifestFile)), { recursive: true });
   await fs.copyFile(path.join(repository, manifestFile), path.join(root, manifestFile));
-  await fs.cp(path.join(repository, helperModule), path.join(root, helperModule), { recursive: true });
+  for (const module of nativeSourceModules) { await fs.cp(path.join(repository, module), path.join(root, module), { recursive: true }); }
   return root;
 }
 
@@ -428,33 +428,36 @@ describe('native helper first-launch build', () => {
   it('refuses changed sources beside a still-valid cached image for both chat and status', { timeout: 120000 }, async () => {
     // Arrange
     const real = await testHelperImage();
-    const root = await installation();
-    await fs.copyFile(real.path, path.join(root, helperImageFile));
-    assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
-    const source = path.join(root, helperModule, 'main.go');
-    await fs.appendFile(source, '\n// changed\n');
+    for (const module of nativeSourceModules) {
+      const root = await installation();
+      await fs.copyFile(real.path, path.join(root, helperImageFile));
+      assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
+      await fs.appendFile(path.join(root, module, 'go.mod'), '\n// changed\n');
 
-    // Act and assert
-    await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
-    await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
-    assert.ok(!existsSync(path.join(root, '.tmp')));
+      // Act and assert
+      await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
+      await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
+      assert.ok(!existsSync(path.join(root, '.tmp')));
+    }
   });
 
-  it('refuses a file under the helper module that could be an unlisted build input', { timeout: 120000 }, async () => {
+  it('refuses a file under a native source module that could be an unlisted build input', { timeout: 120000 }, async () => {
     // Arrange: an assembly file the go command would build, and ignored files that it would not.
     const real = await testHelperImage();
-    const root = await installation();
-    await fs.copyFile(real.path, path.join(root, helperImageFile));
-    for (const ignored of ['testdata/notes.txt', '_scratch/notes.txt', '.cache/notes.txt']) {
-      await fs.mkdir(path.dirname(path.join(root, helperModule, ignored)), { recursive: true });
-      await fs.writeFile(path.join(root, helperModule, ignored), 'synthetic');
-    }
-    assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
-    await fs.writeFile(path.join(root, helperModule, 'stub_amd64.s'), '// synthetic');
+    for (const module of nativeSourceModules) {
+      const root = await installation();
+      await fs.copyFile(real.path, path.join(root, helperImageFile));
+      for (const ignored of ['testdata/notes.txt', '_scratch/notes.txt', '.cache/notes.txt']) {
+        await fs.mkdir(path.dirname(path.join(root, module, ignored)), { recursive: true });
+        await fs.writeFile(path.join(root, module, ignored), 'synthetic');
+      }
+      assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
+      await fs.writeFile(path.join(root, module, 'stub_amd64.s'), '// synthetic');
 
-    // Act and assert
-    await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
-    await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
+      // Act and assert
+      await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
+      await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
+    }
   });
 
   it('reports a build guard held by another build when a pinned image leaves claims to sweep', { timeout: 120000 }, async () => {

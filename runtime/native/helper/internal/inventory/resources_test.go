@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 )
 
 // These cases were carried over from the deleted resource-lifecycle/Test-ResourceInventory.ps1 suite. The handoff

@@ -3,3 +3,6 @@ runtime/native/helper/**/*.go text eol=lf
 runtime/native/helper/go.mod text eol=lf
 runtime/native/helper/**/testdata/** -text
 runtime/test/fixtures/context-event-accepted.json -text
+core/native/**/*.go text eol=lf
+core/native/go.mod text eol=lf
+core/native/**/testdata/** -text

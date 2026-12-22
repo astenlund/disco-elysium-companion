@@ -7,11 +7,13 @@ import { asInteger, hasExactKeys, isLowerHex, jsonBudgets, parseStrictJson, type
 import { NativeHelperUnavailableError } from './native-helper-error.ts';
 
 /** The reviewed pins: the release manifest's digest and the helper image's digest. The pin tool rewrites both together. */
-export const compiledImageGeneration = 'f826e556557f5f1a9adeb996e1e379b3bc4119bbbf88b8c5ed236d1821c9d33d';
-export const nativeHelperSha256 = '15fb4c19f138dc3402c5b19897eaebbf607f81c196dfe2249ad80e9062aa9465';
+export const compiledImageGeneration = '8c0eecf7bb1bfa54211f41d0ab47fe50b1d8b944983c206c60e7c54afdee12a8';
+export const nativeHelperSha256 = 'dfaeb5bff8bfd1ba005b18cc5129aa04fdd4f90169992eb590347c336fdf7e20';
 
 export const manifestFile = 'runtime/native/compiled-images.json';
 export const helperModule = 'runtime/native/helper';
+/** The Go modules whose files the images are built from: the helper's own and the core module, whose packages it shares. */
+export const nativeSourceModules = ['core/native', helperModule] as const;
 export const helperImageFile = 'runtime/native/companion-helper.exe';
 export { goToolchain };
 const maximumImageBytes = 33_554_432;
@@ -27,9 +29,10 @@ function sourceMismatch(): NativeHelperUnavailableError { return new NativeHelpe
 function sourceList(value: JsonValue | undefined): readonly NativeSource[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 256) { throw sourceMismatch(); }
   return value.map(source => {
-    if (!hasExactKeys(source, ['path', 'sha256']) || typeof source['path'] !== 'string' || !source['path'].startsWith(`${helperModule}/`)
-      || !isLowerHex(source['sha256'], 64)) { throw sourceMismatch(); }
-    return { path: source['path'], sha256: source['sha256'] };
+    if (!hasExactKeys(source, ['path', 'sha256']) || typeof source['path'] !== 'string' || !isLowerHex(source['sha256'], 64)) { throw sourceMismatch(); }
+    const location = source['path'];
+    if (!nativeSourceModules.some(module => location.startsWith(`${module}/`))) { throw sourceMismatch(); }
+    return { path: location, sha256: source['sha256'] };
   });
 }
 

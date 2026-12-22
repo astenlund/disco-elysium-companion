@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // ReadHashes hashes a batch of admitted files under root, optionally bracketed by an immutable scope check. Hashes

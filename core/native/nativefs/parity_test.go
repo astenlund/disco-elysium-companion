@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"companion-helper/internal/nativefs"
-	"companion-helper/internal/paritytest"
+	"companion-core/nativefs"
+	"companion-core/paritytest"
 )
 
 // The parity vectors were captured from main's C# FileHashes for synthetic inputs before those sources were removed.

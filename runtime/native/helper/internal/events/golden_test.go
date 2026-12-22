@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // The testdata outputs were captured from the C# PayloadCodec and RuntimeCodec for the shared synthetic payload sample

@@ -4,12 +4,12 @@ import (
 	"encoding/base64"
 	"errors"
 
+	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 	ctx "companion-helper/internal/context"
 	"companion-helper/internal/corereply"
 	"companion-helper/internal/events"
 	"companion-helper/internal/inventory"
-	j "companion-helper/internal/jsondoc"
-	"companion-helper/internal/nativefs"
 	"companion-helper/internal/winproc"
 )
 

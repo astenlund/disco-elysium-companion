@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	j "companion-helper/internal/jsondoc"
+	j "companion-core/jsondoc"
 )
 
 // These cases were carried over from the deleted Test-ContextFingerprint.ps1 suite.

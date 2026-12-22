@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"companion-core/nativefs"
 	"companion-helper/internal/inventory"
-	"companion-helper/internal/nativefs"
 )
 
 func TestInventoryFailureCodesNameTheirCategory(t *testing.T) {
