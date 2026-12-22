@@ -7,7 +7,7 @@ import { asInteger, hasExactKeys, isLowerHex, jsonBudgets, parseStrictJson, type
 import { NativeHelperUnavailableError } from './native-helper-error.ts';
 
 /** The reviewed pins: the release manifest's digest and the helper image's digest. The pin tool rewrites both together. */
-export const compiledImageGeneration = '1a688bdb2b4f447cdb222af5b822f0e0d6c4fa195f7d5fb37ba233b4bfd266b0';
+export const compiledImageGeneration = '2ff1b31504097b15d03910027428b333cf4ec4987d96f5f460cf0beac2fcddd0';
 export const nativeHelperSha256 = '4c395eda7dae73c79e36ee329ed686a2677f261d3845e4fec6e189cdfb25cc26';
 
 export const manifestFile = 'runtime/native/compiled-images.json';

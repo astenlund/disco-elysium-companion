@@ -16,6 +16,10 @@
     "sha256": "4c395eda7dae73c79e36ee329ed686a2677f261d3845e4fec6e189cdfb25cc26",
     "sources": [
       {
+        "path": "core/native/boundary_test.go",
+        "sha256": "26c260b3a7ff39390cd4b89e3733f5a5b7db85ca3e8125ec9c718df9722b7d6a"
+      },
+      {
         "path": "core/native/containment/job.go",
         "sha256": "3dd4aef3759d8d4fc67d5b2f7235664b634fd91c639ff4e5fd3ef9632a03e0d0"
       },
