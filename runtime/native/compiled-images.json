@@ -13,7 +13,7 @@
   "helper": {
     "file": "companion-helper.exe",
     "bytes": 5007360,
-    "sha256": "2e29d48da6e26f3b39be45727e6d51503be72ca453713e0e9d11116de54e95aa",
+    "sha256": "b688c840365c85a6463cf0b663dcd723e050488a84a7d0d988df952305c648ba",
     "sources": [
       {
         "path": "core/native/digests/compare.go",
@@ -29,7 +29,7 @@
       },
       {
         "path": "core/native/digests/vectors_test.go",
-        "sha256": "21aa44b80738e157642d451ce8376763edf2632505e51a6cad03972c1e5f9c83"
+        "sha256": "b991304e536a13e95f91ae52be85ccf14ed31a43a6f0c60a0c87cddfc079fbe5"
       },
       {
         "path": "core/native/go.mod",
@@ -80,6 +80,14 @@
         "sha256": "e171ce7b8f3b07acda2954a83c3daf2ff24e54d781c35f7579b5a57dbf4cba8a"
       },
       {
+        "path": "core/native/nativefs/create.go",
+        "sha256": "2bb2a6c67b7b979a8e7175b61ac86b6c087329ac4bce702e9d4d1b435dab0a1a"
+      },
+      {
+        "path": "core/native/nativefs/create_test.go",
+        "sha256": "30d645e9d5d2dd6e9925998ecd5352dadf5b07d6a7bb11e8d9fa1f05e23ab68f"
+      },
+      {
         "path": "core/native/nativefs/directory.go",
         "sha256": "a67d971782447c6938964cd4caf12f244cab6cd421faaa343285ab86e0c135f7"
       },
@@ -120,8 +128,28 @@
         "sha256": "6b2591871408cf5127c7076745f1adbfe6611e66b4813aa6e75fd40fe70af996"
       },
       {
+        "path": "core/native/options/options.go",
+        "sha256": "f4e3c4f30be951a6a974c93fb17f0ab25856dcb89311451475e933d6eb80f568"
+      },
+      {
+        "path": "core/native/options/options_test.go",
+        "sha256": "d08e40713971bd95cd3a7d9437d23dec46a520890c2f934da1884a0e3bf4d034"
+      },
+      {
+        "path": "core/native/paritytest/changes.go",
+        "sha256": "64002f56038326a34c8e4ca006a46788aa8f3ab6ab8efaec0ac772ab6f84da65"
+      },
+      {
         "path": "core/native/paritytest/paritytest.go",
         "sha256": "18e6aeb7964fa70a8c7f9201f3a938f294198d735ccfc24889b1df27ab03bb1d"
+      },
+      {
+        "path": "core/native/validation/validation.go",
+        "sha256": "aaed2c5ceef16230c8cdb022a7590e2aca0079976b4757d2f01d4f9660a6861c"
+      },
+      {
+        "path": "core/native/validation/validation_test.go",
+        "sha256": "be578f140ee604dfbd67ff078a7ab6bb35dce13487c0c255dfa1011689c96567"
       },
       {
         "path": "runtime/native/helper/go.mod",
