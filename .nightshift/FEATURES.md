@@ -123,7 +123,7 @@ Replace the per-call PowerShell helpers and their Add-Type C# under `runtime/scr
 
 - ~~Go helper and first-launch build (MVP).~~ (Shipped; see FEATURES_HISTORY.md.)
 - ~~Core-reply validation in Go.~~ (Shipped; see FEATURES_HISTORY.md.)
-- **State core in Go.** Replace the PowerShell state core and adapter glue under a revision of the state extraction design.
+- **State core in Go.** Replace the PowerShell state core and adapter glue under a revision of the state extraction design, which [State core in Go](features/state-core-go.md) proposes.
   **Requires:** none.
 
 **Requires:** none.
