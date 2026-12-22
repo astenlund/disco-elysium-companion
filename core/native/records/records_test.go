@@ -71,7 +71,7 @@ func TestOneWrongMemberRefusesARecord(t *testing.T) {
 			set("/other", "1"), {Path: "/principal"}, set("/stateEventVersion", "2"),
 			set("/logicalOutboxId", `"`+digest+`-8"`), set("/logicalOutboxId", `"`+digest+`-07"`), set("/incarnationId", `"`+strings.Repeat("d", 32)+`"`), set("/incarnationId", `"`+strings.ToUpper(digest)+`"`),
 			set("/sequence", "8"), set("/sequence", "0"), set("/sequence", "7.5"), set("/sequence", "9007199254740992"),
-			set("/kind", `"Consumed"`), set("/kind", "null"), set("/createdAt", `"2026-10-07T01:23:45Z"`), set("/principal", `""`), set("/principal", `"two words\n"`),
+			set("/kind", `"Consumed"`), set("/kind", "null"), set("/createdAt", `"2026-10-07T01:23:45Z"`), set("/principal", `""`), set("/principal", `"two words\n"`), set("/principal", `"next\u0085line"`), set("/principal", `"last\u009f"`),
 			set("/repairOperationId", `"repair"`), set("/adapterVersion", "2"), set("/adapterVersion", `"1"`), set("/game", `"other"`), set("/game", `""`),
 			set("/baseline", "1"), set("/sourceFloor/savedAt", later), set("/sourceFloor/saveFile", `"tave.zip"`), set("/sourceFloor/domainId", zeros), set("/sourceFloor", "null"),
 			set("/refresh/attempted", "false"), set("/refresh/attempts", "0"), set("/refresh/attempts", "4"), set("/refresh/commitObserved", "1"), set("/refresh", "{}"),

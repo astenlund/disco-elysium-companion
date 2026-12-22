@@ -54,6 +54,16 @@ func TestDocumentRulesMatchThePowerShellCore(t *testing.T) {
 	}
 }
 
+func TestASourceHasNoOtherMembers(t *testing.T) {
+	all := readVectors(t)
+	if _, err := ReadDiff(paritytest.Build(t, all.Bases["diff"], []paritytest.Change{paritytest.Set("/currentSource/unexpected", "1")})); !errors.Is(err, j.ErrInvalid) {
+		t.Errorf("a diff gives %v", err)
+	}
+	if _, err := ReadDigest(paritytest.Build(t, all.Bases["digest"], []paritytest.Change{paritytest.Set("/source/unexpected", "1")})); !errors.Is(err, j.ErrInvalid) {
+		t.Errorf("a digest gives %v", err)
+	}
+}
+
 func TestComparisonMatchesThePowerShellCore(t *testing.T) {
 	all := readVectors(t)
 	for _, item := range all.Comparisons {

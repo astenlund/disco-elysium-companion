@@ -1,6 +1,6 @@
 # Live playthrough state: reputation values and objective state (privacy),
 # plus runtime locks and files that churn on every autosave.
-state/
+/state/
 
 # Work copies of real save bytes and migration/revise scratch.
 .tmp/
@@ -25,3 +25,6 @@ runtime-data/
 
 # Native helper image, built on first launch against pinned digests.
 runtime/native/companion-helper.exe
+
+# State core executable, built with the go command in README.md.
+/core/companion-core.exe

@@ -139,6 +139,18 @@ func TestBudgetsAreInclusive(t *testing.T) {
 	}
 }
 
+func TestMemberNamesCountTowardsBothBudgets(t *testing.T) {
+	for budget, valid := range map[Budget]bool{
+		{Bytes: 7, Tokens: 4, TextBytes: 1}: true,
+		{Bytes: 7, Tokens: 3, TextBytes: 1}: false,
+		{Bytes: 7, Tokens: 4, TextBytes: 0}: false,
+	} {
+		if err := Validate([]byte(`{"x":1}`), budget); (err == nil) != valid {
+			t.Errorf("%+v gives %v", budget, err)
+		}
+	}
+}
+
 func TestWriterEscapesLikeUtf8JsonWriter(t *testing.T) {
 	// Arrange
 	cases := map[string]string{

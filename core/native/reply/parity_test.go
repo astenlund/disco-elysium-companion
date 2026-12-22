@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"companion-core/digests"
 )
 
 type corpusEntry struct {
@@ -110,6 +112,25 @@ func TestValidateEnforcesStreamBounds(t *testing.T) {
 	}
 	if invalidUtf8Err == nil {
 		t.Error("a stream that is not UTF-8 was admitted")
+	}
+}
+
+func TestARefusedReceiptSaysWhetherTheChangeWasConsumed(t *testing.T) {
+	source := &digests.Identity{DomainID: strings.Repeat("a", 64), SaveFile: "save.zip", SavedAt: "2026-10-07T01:23:45.1234567Z"}
+	for consumption, admitted := range map[string]bool{Consumed: true, None: true, NotConsumed: false, Unknown: false} {
+		text := Publish.Line(Diagnostic{Class: Protocol, Consumption: consumption, Source: source, Generation: source.SavedAt, Reason: "receipt-invalid"})
+
+		// Line replaces a diagnostic that breaks a rule.
+		if strings.Contains(text, `"receipt-invalid"`) != admitted {
+			t.Errorf("%s gives %s", consumption, text)
+		}
+		if _, err := Validate("Publish", 1, "", text); err != nil {
+			t.Errorf("%s gives a line that nobody accepts: %v", consumption, err)
+		}
+	}
+	unknown := Turn.Line(Diagnostic{Class: Protocol, Consumption: Unknown, Reason: ResultInvalid})
+	if text := Turn.Line(Diagnostic{Class: Protocol, Consumption: Consumed, Reason: "envelope-invalid"}); text != unknown {
+		t.Errorf("a consumed turn without a source gives %s", text)
 	}
 }
 
