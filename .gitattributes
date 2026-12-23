@@ -9,3 +9,4 @@ core/native/**/testdata/** -text
 adapters/disco_elysium/native/**/*.go text eol=lf
 adapters/disco_elysium/native/go.mod text eol=lf
 adapters/disco_elysium/native/**/testdata/** -text
+*.cmd text eol=crlf

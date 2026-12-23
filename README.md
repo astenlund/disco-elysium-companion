@@ -74,6 +74,8 @@ node runtime/src/cli.ts chat
 
 `chat` refuses to start while something else owns consumption, which is what a fresh install reports until the `consumer runtime` step has run.
 
+`companion.cmd` in the repository root is a shortcut for `node runtime/src/cli.ts`. Without an argument it starts the chat, and it passes any argument on, as in `companion.cmd status`. You can run it from any folder or double-click it.
+
 `runtime/README.md` documents the commands, configuration and recovery model, and `runtime/STARTUP.md` explains each startup phase it prints.
 
 Only one of the two may consume state at a time. A marker in `state/` records the owner, and `core/companion-core.exe consumer` and the runtime's `consumer` command switch it.
