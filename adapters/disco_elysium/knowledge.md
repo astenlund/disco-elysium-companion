@@ -28,18 +28,16 @@ top-level tables, and converts mid-file errors into silent partial success; the 
 copy in dump-tool/parser/ fixes all three (see its header comment). The variable store
 is located by content probe (`character.books_read_counter`), exactly one match.
 The store contains at least one key pair differing only in letter case (game-data
-constant), so PowerShell reads go through core `Read-CompanionJson`, whose materialized
-view uses `ConvertFrom-Json -AsHashtable -DateKind String`; the date mode also keeps
-ISO-looking game strings from being coerced into `DateTime` values. The helper's
-duplicate-aware prepass and owned `RootElement` remain authoritative for exact structure
-and numeric semantics.
+constant), so every reader must compare names with regard to letter case. The core's
+package `jsondoc` does that. It also keeps ISO-looking game strings as strings, refuses
+a name that occurs twice in one object, and keeps the exact text of every number.
 
 ## Variable namespace
 
 Lowercase location prefixes (e.g. `whirling.`, `plaza.`, `yard.`); uppercase `TASK.`
 (1131, matching the editor repo's variables_tasks.json count) and `XP.`; plus `tc`
 (thought cabinet), `reputation` (21 axes; the digest exposes 10 via an explicit
-digest-key -> store-name map in Build-Digest.ps1), `character`, `stats`, `auto`
+digest-key -> store-name map in the mapper's Go package), `character`, `stats`, `auto`
 (day-cycle flags like `auto.daychange_has_slept`), `inventory`.
 
 ## Journal task model
@@ -99,8 +97,9 @@ SaveGames" is unreliable as a save selector; always filter by `*.ntwtf.zip`.
 ## Digest semantics and admission
 
 The current DE contract is `adapterVersion: 3`. `session.location` is the engine area id
-from `header.areaId`. The core schema admits the game-neutral shape, then the immutable
-release's `Assert-AdapterDigestSemantics` independently enforces the DE contract before a
+from `header.areaId`. The core schema admits the game-neutral shape, then the installed
+release's `adapter.exe validate`, whose rules are in the Go package `semantics`,
+independently enforces the DE contract before a
 digest can become current or baseline state, enter a comparison, suppress a watcher
 cycle, authorize a commit-guard discard, or reach guidance. That adapter check includes
 the exact 24 skill names and groups, active/done journal limitation, humanized task
