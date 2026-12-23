@@ -2,6 +2,8 @@
 
 This design is the specification of the "State core in Go" slice of the [Go native helper](runtime-powershell-dependency.md). It revises [state extraction](state-extraction.md), and [Superseded passages](#superseded-passages) names what it replaces there. Every rule of the state extraction design that this document does not name stays in force, whatever language implements it.
 
+Status: implemented on 2026-12-22 on the branch `go-state-core`. The document keeps the commitments of the plan that the user approved on that day. After the implementation, a few passages that described the present behavior, an existing rule or the course of the delivery wrongly were corrected. Where the document says "today" or describes the PowerShell core in the present tense, as in the section Problem, it means the state before this slice.
+
 ## Problem
 
 The state core and the glue of the Disco Elysium adapter are PowerShell. Every core call that the runtime makes starts a PowerShell process, which loads the core modules and starts a second PowerShell process for the digest mapper when a save must be processed. The save watcher is a further PowerShell process that lives as long as the chat. Go has been the project's default language for native code since 2026-10-23, so the core is the last large part in another native language. Three costs follow:
@@ -79,7 +81,7 @@ adapters/disco_elysium/releases/3/schema-2/          PowerShell package, unchang
 adapters/disco_elysium/releases/3/schema-2-native/   Go package
 ```
 
-The Go core resolves only the `-native` directory. `adapterVersion` does not change, because the state extraction design reserves a version change for a change in meaning that requires existing digests to be rebuilt, and this port changes no meaning. A version change would also reset the live baseline and could hide pending changes from the player. The new package holds the adapter executable, the dump tool and the reference data, and it no longer contains a copy of the core. Its deepest path is shorter than today's, so the limit on the length of the companion root does not get stricter.
+The Go core resolves only the `-native` directory. `adapterVersion` stays 3, although section 8 of the state extraction design requires a new version whenever a program or a command template of the adapter changes. The user approved this port as a one-time exception to that rule. The comparison of both versions shows that the port changes no meaning of a digest, and a new version would reset the live baseline and could hide pending changes from the player. The rule still applies to every later change of the adapter. The new package holds the adapter executable, the dump tool and the reference data, and it no longer contains a copy of the core. Its deepest path is shorter than today's, so the limit on the length of the companion root does not get stricter.
 
 One install command builds the adapter's executables and assembles the package. It creates the package directory only as a complete unit and refuses to overwrite an existing one. Today a person copies the files by hand, and a mistake in that step would surface only when the user switches.
 
@@ -125,7 +127,7 @@ The user performs the switch when it suits them:
 3. Run the install command for the adapter package.
 4. Start the chat. The first start builds the core and continues from the existing state.
 
-If the package or the core is missing or does not match, the start is refused before anything is consumed. To go back, the user closes the chat and checks out the commit before the merge. The PowerShell package is still installed and the state formats are the same, so going back needs no repair. The old package may be deleted once the user no longer wants that option.
+If the core is missing or does not match, the start builds it. If the package is missing or invalid, the chat opens without game state, its status shows the reason, and nothing is consumed until the package is installed. On the direct route, nothing is consumed in either case. To go back, the user closes the chat and checks out the commit before the merge. The PowerShell package is still installed and the state formats are the same, so going back needs no repair. The old package may be deleted once the user no longer wants that option.
 
 The live startup measurement of [Coordinator startup latency](runtime-startup-latency.md) should run after the switch, because the switch replaces processes that it measures.
 
@@ -138,7 +140,7 @@ At delivery, the affected passages of the state extraction design are rewritten 
 - **Section 6:** the mapper's language and its command line. Its field mappings and its failure contract stay.
 - **Section 7.1:** the exception hierarchy.
 - **Section 7.5:** the division between the validated entry and its child process.
-- **Section 8:** the loading, leasing and unloading of the validator module, the shape of the installed package, and the closed vocabulary of `adapter.json`, which gains the validator command.
+- **Section 8:** the loading, leasing and unloading of the validator module, the shape of the installed package, and the closed vocabulary of `adapter.json`, which gains the validator command. The rule that a changed program or command template requires a new `adapterVersion` stays, with this port as its only exception.
 - **Section 11:** the verification bullets that prescribe PowerShell mechanisms, and the outdated claim about atomic replacement.
 - **Everywhere:** the names of the entry points.
 
@@ -148,7 +150,7 @@ In the Go native helper design, the paragraph "Boundary with the state core" and
 
 - **Turn-context reader exception rule** is absorbed. Its design question is settled under [Deliberate differences](#deliberate-differences), and the rewritten passages replace the text that it wants corrected.
 - **Superseded atomic replace record** is absorbed by the file replacement probe.
-- Both entries stay open until this slice ships, because they describe the live core until then.
+- Both entries stayed open until this slice was implemented, because they described the live core until then.
 
 ## Anti-goals
 
