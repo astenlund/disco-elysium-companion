@@ -95,7 +95,7 @@ export class SessionStore {
 
   /**
    * Writes back the binding a failed named start replaced, and reports whether it wrote. The captured binding was durable
-   * before that start, so no live-session proof applies; the startup resume still requires its generation. Only a current
+   * before that start, so no live-session proof applies; a later named resume still requires its generation. Only a current
    * binding that names the replaced session and differs from the capture is overwritten, and the index is upserted as on
    * every binding write. The binding is written back with needsState true: a compaction binding of the captured session can
    * land after the capture, and every later rebind of that session needs state anyway.

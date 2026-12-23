@@ -15,7 +15,7 @@ import type { HostEvent } from '../../src/session-host-contract.ts';
 import { bytesHash } from '../../src/storage.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
 import { CrashFixture, readDocument } from '../backend-crash/support.ts';
-import { FakeProvider, instructionHash } from './support.ts';
+import { FakeProvider, instructionHash, RestartedFakeProvider } from './support.ts';
 import { testNativeImages } from '../support/native-helper.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
 
@@ -123,12 +123,14 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
 
     backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
-    const resumedProvider = new FakeProvider();
+    const resumedProvider = new RestartedFakeProvider();
     host = new SessionHost({ backend, provider: resumedProvider, instructionsSha256: instructionHash,
       providerTerminated: async () => backend!.supervisor.verifyQuiescent('provider'),
       verifyTools: async () => backend!.supervisor.verifyQuiescent('provider'), closeTools: async () => {}, delay: async () => {} });
     assert.equal(await host.start(), true);
-    assert.equal(resumedProvider.calls[0], sessionId);
+    assert.deepEqual(resumedProvider.calls, [null], 'A chat start opens a new session.');
+    assert.equal(await host.resumeAgentSession(sessionId), 'resumed');
+    assert.equal(resumedProvider.calls.at(-1), sessionId);
     const resumedBinding = await backend.sessions.readBinding();
     assert.equal(resumedBinding.status, 'valid');
     if (resumedBinding.status !== 'valid') { assert.fail('The resumed provider lost its binding.'); }

@@ -7,9 +7,10 @@ import { SessionHost } from '../../src/session-host.ts';
 import type { HostStatus, SessionHostV1 } from '../../src/session-host-contract.ts';
 import { initialCapacity, inventoryFailureReasons } from '../../src/capacity.ts';
 import type { DialogAnswer } from '../../src/provider.ts';
-import { adapterPackageRemedy, credentialSourceLabel, formatCapacity, formatSessionStart, formatStatus, formatStatusSummary, healthyStatusLine, journalEventsForeignEntryRemedy, runTextClient,
-  statusHealthy } from '../../src/text-client.ts';
-import { deferred, FakeBackend, FakeProvider, flush, instructionHash, until } from './support.ts';
+import { indexCurrentBinding } from '../../src/session-records.ts';
+import { adapterPackageRemedy, credentialSourceLabel, formatCapacity, formatSessionListing, formatSessionStart, formatStatus, formatStatusSummary, healthyStatusLine,
+  journalEventsForeignEntryRemedy, runTextClient, statusHealthy } from '../../src/text-client.ts';
+import { deferred, FakeBackend, FakeProvider, flush, instructionHash, timestamp, until } from './support.ts';
 
 function clientStreams() {
   const input = new PassThrough();
@@ -536,17 +537,72 @@ test('the unasked status is the short healthy line until any field calls for att
   for (const { status, line } of full) { assert.equal(line, formatStatus(status)); }
 });
 
-test('a new provider session is announced in plain words, except the first session of a companion', () => {
+test('a new provider session is announced in plain words, except the one a chat start opens', () => {
   // Arrange
-  const reasons = ['initial', 'requested', 'resumeUnavailable', 'resumeFailed', 'instructionsChanged', 'stateInvalidated'] as const;
+  const reasons = ['initial', 'requested', 'resumeUnavailable', 'stateInvalidated'] as const;
 
   // Act
   const notices = Object.fromEntries(reasons.map(reason => [reason, formatSessionStart(reason)]));
 
   // Assert
   assert.equal(notices.initial, null);
-  assert.equal(notices.resumeFailed, '[The earlier provider session could not be resumed, so a new one started.]');
+  assert.equal(notices.requested, '[Started a new provider session.]');
   for (const reason of reasons.filter(reason => reason !== 'initial')) { assert.match(notices[reason] ?? '', /^\[[A-Z][^[\]]*\.\]$/); }
+});
+
+test('the resume listing numbers each session with its local last activity, short title and turns, and names what it leaves out', () => {
+  // Arrange
+  const longTitle = `Disco Elysium ${'very '.repeat(20)}long title`;
+  const listing = { result: 'listed', withheld: 1, sessions: [
+    { providerSessionId: 'newer', title: 'Disco Elysium save state\nreview', createdAt: timestamp, lastActiveAt: '2026-12-23T18:40:00.000Z', turnsCompleted: 1 },
+    { providerSessionId: 'older', title: longTitle, createdAt: timestamp, lastActiveAt: '2026-12-01T09:05:00.000Z', turnsCompleted: 4 },
+  ] } as const;
+
+  // Act
+  const lines = formatSessionListing(listing, 'Europe/Stockholm');
+  const empty = formatSessionListing({ result: 'listed', withheld: 0, sessions: [] });
+  const refused = formatSessionListing({ result: 'capabilityUnavailable' });
+
+  // Assert
+  assert.equal(lines[0], 'Earlier sessions, latest first:');
+  assert.equal(lines[1], '1. 2026-12-23 19:40  Disco Elysium save state review (1 turn)');
+  assert.match(lines[2]!, /^2\. 2026-12-01 10:05 {2}Disco Elysium very .*\.\.\. \(4 turns\)$/);
+  assert.ok(lines[2]!.length < longTitle.length, lines[2]);
+  assert.equal(lines[3], '1 earlier session is left out because the companion instructions or the state safety changed since.');
+  assert.equal(lines.at(-1), 'Choose a number to resume it, or anything else to cancel.');
+  assert.deepEqual(empty, ['No earlier session can be resumed.']);
+  assert.deepEqual(refused, ['The provider cannot resume sessions.']);
+});
+
+test('/resume lists the earlier sessions and resumes the one chosen by number, while other input cancels the choice', async () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const provider = new FakeProvider();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash,
+    providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
+  await host.start();
+  backend.index = indexCurrentBinding(backend.index, { ...backend.binding!, providerSessionId: 'earlier', turnsCompleted: 3 }, timestamp);
+  provider.descriptions.set('earlier', { title: 'Disco Elysium save state review', lastActiveAt: '2026-12-22T10:00:00.000Z' });
+  const { input, output, read } = clientStreams();
+  const running = runTextClient(host, { input, output, terminal: false });
+
+  // Act
+  input.write('/resume\n');
+  await until(() => read().includes('Choose a number to resume it'));
+  input.write('not a number\n');
+  await until(() => read().includes('Resume cancelled.'));
+  input.write('/resume\n');
+  await until(() => read().split('Choose a number to resume it').length === 3);
+  input.write('1\n');
+  await until(() => read().includes('[Resumed: Disco Elysium save state review.]'));
+  input.write('/quit\n');
+  await running;
+
+  // Assert
+  assert.match(read(), /1\. \d{4}-\d{2}-\d{2} \d{2}:\d{2} {2}Disco Elysium save state review \(3 turns\)/);
+  assert.deepEqual(provider.calls, [null, 'earlier']);
+  assert.equal(backend.binding?.providerSessionId, 'earlier');
+  assert.ok(read().includes('/resume'), 'the prompt names the command');
 });
 
 test('status carries the journal/events remedy once when the capacity readout already names it', () => {

@@ -54,19 +54,29 @@ test('throwing startup phase callback cannot prevent provider start or durable b
   await host.shutdown();
 });
 
-test('failed startup resume reports immediate fallback separately from delayed retries', async () => {
+test('a chat start opens a new session beside a resumable stored binding and announces it as the first of its run', async () => {
+  // Arrange
   const backend = new FakeBackend();
   backend.binding = { agentSessionVersion: 1, providerId: 'fake', providerSessionId: 'stored-session', createdAt: timestamp,
-    turnsCompleted: 0, needsState: true, instructionsSha256: instructionHash, stateGeneration: generation };
+    turnsCompleted: 3, needsState: false, instructionsSha256: instructionHash, stateGeneration: generation };
   const provider = new FakeProvider();
-  provider.failures.add('stored-session');
   const phases: StartupPhase[] = [];
+  const notices: HostEvent[] = [];
   const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash,
     providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
-  assert.equal(await host.start(phase => phases.push(phase)), true);
-  assert.deepEqual(provider.calls, ['stored-session', null]);
-  assert.deepEqual(phases, ['providerStart', 'providerFallback', 'providerStart', 'providerBinding']);
+
+  // Act
+  const started = await host.start(phase => phases.push(phase));
+  assert.equal(host.attach(event => { if (event.type === 'notice') { notices.push(event); } }).result, 'attached');
+  await flush();
+
+  // Assert
+  assert.equal(started, true);
+  assert.deepEqual(provider.calls, [null]);
+  assert.deepEqual(phases, ['providerStart', 'providerBinding']);
   assert.equal(backend.binding?.providerSessionId, provider.current.providerSessionId);
+  assert.equal(backend.binding?.turnsCompleted, 0);
+  assert.deepEqual(notices, [{ type: 'notice', code: 'agentSessionStarted', reason: 'initial' }]);
   await host.shutdown();
 });
 
@@ -267,6 +277,33 @@ test('named resumes admit index, generation and instructions before calling prov
   assert.equal(await host.resumeAgentSession('valid-session'), 'resumed');
   assert.equal(backend.binding?.needsState, true);
   assert.equal(backend.binding?.stateGeneration, generation);
+  await host.shutdown();
+});
+
+test('the session listing holds the admitted sessions the provider still describes, latest activity first, and counts the refused ones it describes', async () => {
+  // Arrange
+  const { host, backend, provider } = await fixture();
+  const binding = backend.binding!;
+  const index = (providerSessionId: string, changes: Partial<AgentSessionBinding> = {}) => {
+    backend.index = indexCurrentBinding(backend.index, { ...binding, providerSessionId, turnsCompleted: 2, ...changes }, timestamp);
+  };
+  index('older'); index('newer', { turnsCompleted: 5 }); index('never-asked'); index('old-instructions', { instructionsSha256: '8'.repeat(64) });
+  index('old-generation', { stateGeneration: '9'.repeat(32) }); index('gone-old-generation', { stateGeneration: '9'.repeat(32) });
+  index('other-provider', { providerId: 'other' });
+  for (const [id, lastActiveAt] of [['older', '2026-12-20T10:00:00.000Z'], ['newer', '2026-12-22T10:00:00.000Z'], ['old-instructions', '2026-12-21T10:00:00.000Z'],
+    ['old-generation', '2026-12-21T11:00:00.000Z'], ['other-provider', '2026-12-23T10:00:00.000Z'], [binding.providerSessionId, '2026-12-23T11:00:00.000Z']] as const) {
+    provider.descriptions.set(id, { title: `title of ${id}`, lastActiveAt });
+  }
+
+  // Act
+  const listing = await host.listAgentSessions();
+
+  // Assert
+  assert.deepEqual(listing, { result: 'listed', withheld: 2, sessions: [
+    { providerSessionId: 'newer', title: 'title of newer', createdAt: binding.createdAt, lastActiveAt: '2026-12-22T10:00:00.000Z', turnsCompleted: 5 },
+    { providerSessionId: 'older', title: 'title of older', createdAt: binding.createdAt, lastActiveAt: '2026-12-20T10:00:00.000Z', turnsCompleted: 2 },
+  ] });
+  assert.equal(provider.calls.length, 1);
   await host.shutdown();
 });
 

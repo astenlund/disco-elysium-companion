@@ -9,7 +9,9 @@ import { classifyHelperFailure, NativeHelperUnavailableError } from './native-he
 import { ProviderLifecycle, type PendingProviderStart } from './provider-lifecycle.ts';
 import { UnsentTurnRefusal, type Provider, type ProviderReconnectReason, type ProviderSession, type ProviderSignal } from './provider.ts';
 import { SerialQueue } from './serial.ts';
-import type { ClientSink, Correction, HostEvent, HostSnapshot, HostStatus, Interaction, ResumeResult, SafetyRefusalRemedy, SessionHostV1, SubmitResult, TurnFailure } from './session-host-contract.ts';
+import type { ClientSink, Correction, HostEvent, HostSnapshot, HostStatus, Interaction, ListSessionsResult, ResumeResult, SafetyRefusalRemedy, SessionHostV1, SubmitResult,
+  TurnFailure } from './session-host-contract.ts';
+import { namedResumeCandidates, type SessionIndexEntry } from './session-records.ts';
 import type { StartupPhase } from './startup-progress.ts';
 import { recoveryFingerprint, WindowRecovery, type WindowAttempt } from './window-recovery.ts';
 
@@ -730,6 +732,32 @@ export class SessionHost implements SessionHostV1 {
     this.sessionControl = control;
     try { return await control; }
     finally { this.sessionControl = null; this.switching = false; this.statusChanged(); this.scheduleTransition(); }
+  }
+
+  /**
+   * Lists the earlier sessions a named resume would admit, newest activity first, leaving out every session the provider
+   * no longer holds. The listing reads only; the resume itself repeats every admission check.
+   */
+  async listAgentSessions(): Promise<ListSessionsResult> {
+    const { provider, backend } = this.options;
+    if (!this.lifecycle.capabilities.resume || provider.describeSession === undefined) { return { result: 'capabilityUnavailable' }; }
+    let candidates;
+    try {
+      const [index, safety] = await Promise.all([backend.sessions.readIndex(), backend.providerSafety()]);
+      candidates = namedResumeCandidates(index.status === 'valid' ? index.value : null, provider.providerId, this.lifecycle.binding?.providerSessionId ?? null,
+        safety.generation, this.options.instructionsSha256);
+    } catch { return { result: 'providerUnavailable' }; }
+    const describe = async (entry: SessionIndexEntry) => {
+      try { return await provider.describeSession!(entry.providerSessionId); }
+      catch { return null; }
+    };
+    const admitted = await Promise.all(candidates.admitted.map(async entry => ({ entry, description: await describe(entry) })));
+    const refused = await Promise.all(candidates.refused.map(describe));
+    const sessions = admitted.flatMap(({ entry, description }) => description === null ? [] : [{ providerSessionId: entry.providerSessionId, title: description.title,
+      createdAt: entry.createdAt, lastActiveAt: description.lastActiveAt, turnsCompleted: entry.turnsCompleted }]);
+    sessions.sort((left, right) => left.lastActiveAt < right.lastActiveAt ? 1 : left.lastActiveAt > right.lastActiveAt ? -1 : 0);
+
+    return { result: 'listed', sessions, withheld: refused.filter(description => description !== null).length };
   }
 
   /** A latched block, or an initial start not yet completed, that keeps a requested session change out of this process. */

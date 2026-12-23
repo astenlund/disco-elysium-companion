@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { AcknowledgementOptions, BackendInteraction, BackendStatus, DeliveryHandle, DeliveryPreview, DeliverySnapshot, ProviderIdentity, RuntimeBackend, SendContext } from '../../src/backend/api.ts';
 import { parseRuntimeConfig } from '../../src/config.ts';
 import type { ContextCandidate } from '../../src/prepared-context.ts';
-import type { Provider, ProviderCapabilities, ProviderExitReason, ProviderOutcome, ProviderSession, ProviderTurn } from '../../src/provider.ts';
+import type { Provider, ProviderCapabilities, ProviderExitReason, ProviderOutcome, ProviderSession, ProviderSessionDescription, ProviderTurn } from '../../src/provider.ts';
 import type { StateSafety } from '../../src/safety-records.ts';
 import { admitNamedSession, indexCurrentBinding, type AgentSessionBinding, type AgentSessionIndex } from '../../src/session-records.ts';
 import { initialCapacity } from '../../src/capacity.ts';
@@ -88,11 +88,19 @@ export class FakeProvider implements Provider {
     return session;
   }
   get current(): FakeSession { return this.sessions.at(-1)!; }
+  /** The stored sessions that describeSession reports, by session id; a session absent here has no transcript to rejoin. */
+  readonly descriptions = new Map<string, ProviderSessionDescription>();
+  async describeSession(sessionId: string): Promise<ProviderSessionDescription | null> { return this.descriptions.get(sessionId) ?? null; }
   /**
    * Names a fresh session by its ordinal, which is unique only within this provider instance; a provider constructed over a
    * root whose binding an earlier instance left overrides it.
    */
   protected freshSessionId(ordinal: number): string { return `session-${ordinal}`; }
+}
+
+/** A fake for the provider of a later run over the same root, whose fresh session ids cannot collide with the earlier run's. */
+export class RestartedFakeProvider extends FakeProvider {
+  protected override freshSessionId(ordinal: number): string { return `restarted-session-${ordinal}`; }
 }
 
 export class FakeBackend {

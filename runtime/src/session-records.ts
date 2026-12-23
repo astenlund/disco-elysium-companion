@@ -52,6 +52,18 @@ export function indexCurrentBinding(index: AgentSessionIndex | null, binding: Ag
   return Object.freeze({ agentSessionIndexVersion: 1, sessions: Object.freeze(sessions) });
 }
 
+/**
+ * Splits the indexed sessions of one provider, other than the current one, by whether a named resume would admit them
+ * under the current generation and instruction hash.
+ */
+export function namedResumeCandidates(index: AgentSessionIndex | null, providerId: string, currentSessionId: string | null, generation: string,
+  instructionsSha256: string): { readonly admitted: readonly SessionIndexEntry[]; readonly refused: readonly SessionIndexEntry[] } {
+  const entries = (index?.sessions ?? []).filter(entry => entry.providerId === providerId && entry.providerSessionId !== currentSessionId);
+  const admitted = entries.filter(entry => admitNamedSession(index, providerId, entry.providerSessionId, generation, instructionsSha256).result === 'admitted');
+
+  return { admitted, refused: entries.filter(entry => !admitted.includes(entry)) };
+}
+
 export function admitNamedSession(index: AgentSessionIndex | null, providerId: string, sessionId: string, generation: string, instructionsSha256: string): NamedSessionAdmission {
   controlHash(generation, 32);
   controlHash(instructionsSha256);

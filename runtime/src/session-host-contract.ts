@@ -43,7 +43,7 @@ export interface HostSnapshot extends HostIdentities {
   readonly agentSession: AgentSessionSummary | null;
   readonly openDialog: HostDialog | null;
 }
-export type StartReason = 'initial' | 'resumeUnavailable' | 'resumeFailed' | 'instructionsChanged' | 'requested' | 'stateInvalidated';
+export type StartReason = 'initial' | 'resumeUnavailable' | 'requested' | 'stateInvalidated';
 export type HostNotice =
   | { readonly type: 'notice'; readonly code: 'agentSessionStarted'; readonly reason: StartReason }
   | { readonly type: 'notice'; readonly code: 'sessionReconnected'; readonly reason: 'subprocessExited' | 'overrideReset' }
@@ -66,6 +66,18 @@ export type SubmitResult = ({ readonly result: 'admitted' } & Interaction)
   | { readonly result: 'turnInProgress' | 'notReady' | 'providerUnavailable' | 'capabilityUnavailable' | 'invalidInput' };
 export type ResumeResult = 'resumed' | 'unknownSession' | 'stateInvalidated' | 'instructionsChanged' | 'turnInProgress' | 'capabilityUnavailable' | 'providerUnavailable';
 
+/** An earlier session that a named resume would admit and the provider still holds. Times are UTC timestamps. */
+export interface ResumableSession {
+  readonly providerSessionId: string;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly lastActiveAt: string;
+  readonly turnsCompleted: number;
+}
+/** Resumable sessions, newest first, and how many held sessions the state generation or instruction hash keeps out. */
+export interface SessionListing { readonly sessions: readonly ResumableSession[]; readonly withheld: number }
+export type ListSessionsResult = ({ readonly result: 'listed' } & SessionListing) | { readonly result: 'capabilityUnavailable' | 'providerUnavailable' };
+
 export interface SessionHostV1 {
   attach(sink: ClientSink): { readonly result: 'attached'; readonly snapshot: HostSnapshot } | { readonly result: 'clientAlreadyAttached' };
   detach(): void;
@@ -74,5 +86,6 @@ export interface SessionHostV1 {
   interrupt(): Promise<'interrupted' | 'noTurnInProgress' | 'capabilityUnavailable'>;
   startNewAgentSession(): Promise<'started' | 'turnInProgress' | 'providerUnavailable'>;
   resumeAgentSession(providerSessionId: string): Promise<ResumeResult>;
+  listAgentSessions(): Promise<ListSessionsResult>;
   shutdown(): Promise<void>;
 }

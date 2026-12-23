@@ -4,7 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 import { capacityTransitions, type CapacityOwed, type CapacityReason, type CapacityStatus } from './capacity.ts';
 import { nativeHelperReasons } from './native-helper-error.ts';
 import type { VerifiedAttachResult } from './session-host.ts';
-import type { HostDialog, HostEvent, HostStatus, SafetyRefusalRemedy, SessionHostV1, StartReason } from './session-host-contract.ts';
+import type { HostDialog, HostEvent, HostStatus, ListSessionsResult, ResumableSession, ResumeResult, SafetyRefusalRemedy, SessionHostV1, StartReason } from './session-host-contract.ts';
 
 export function credentialSourceLabel(source: string | null): string {
   if (source === null) { return 'unavailable'; }
@@ -130,17 +130,57 @@ export function formatStatusSummary(status: HostStatus): string {
 const sessionStartNotices: Readonly<Record<StartReason, string | null>> = {
   initial: null,
   requested: 'Started a new provider session.',
-  resumeUnavailable: 'No earlier provider session could be resumed, so a new one started.',
-  resumeFailed: 'The earlier provider session could not be resumed, so a new one started.',
-  instructionsChanged: 'The companion instructions changed, so a new provider session started.',
+  resumeUnavailable: 'The provider restarted and cannot rejoin its session, so a new one started.',
   stateInvalidated: 'Earlier state context became unreliable, so a new provider session started.',
 };
 
-/** The line for a new provider session, or null for the first session of a companion, which needs no notice. */
+/** The line for a new provider session, or null for the one a chat start opens, which needs no notice. */
 export function formatSessionStart(reason: StartReason): string | null {
   const notice = sessionStartNotices[reason];
 
   return notice === null ? null : `[${notice}]`;
+}
+
+/** A UTC timestamp as local date and minute, the way the player reads a clock. */
+export function formatLocalTime(utc: string, zone?: string): string {
+  const parts = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(utc));
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find(entry => entry.type === type)?.value ?? '';
+
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
+}
+
+const sessionTitleLimit = 70;
+
+function shortTitle(title: string): string {
+  const flat = title.replace(/\s+/g, ' ').trim();
+
+  return flat.length <= sessionTitleLimit ? flat : `${flat.slice(0, sessionTitleLimit - 3).trimEnd()}...`;
+}
+
+function turnCount(turns: number): string { return turns === 1 ? '1 turn' : `${turns} turns`; }
+
+/** The /resume listing: a numbered line per session with its last activity, title and completed turns, and the prompt to choose. */
+export function formatSessionListing(listing: ListSessionsResult, zone?: string): string[] {
+  if (listing.result !== 'listed') { return [listing.result === 'capabilityUnavailable' ? 'The provider cannot resume sessions.' : 'Earlier sessions cannot be listed right now.']; }
+  const withheld = listing.withheld === 0 ? [] : [`${listing.withheld === 1 ? '1 earlier session is' : `${listing.withheld} earlier sessions are`} left out because the companion instructions or the state safety changed since.`];
+  if (listing.sessions.length === 0) { return ['No earlier session can be resumed.', ...withheld]; }
+  const rows = listing.sessions.map((session, index) => `${index + 1}. ${formatLocalTime(session.lastActiveAt, zone)}  ${shortTitle(session.title)} (${turnCount(session.turnsCompleted)})`);
+
+  return ['Earlier sessions, latest first:', ...rows, ...withheld, 'Choose a number to resume it, or anything else to cancel.'];
+}
+
+const resumeFailures: Readonly<Record<Exclude<ResumeResult, 'resumed'>, string>> = {
+  unknownSession: 'That session could not be resumed. The current session continues.',
+  stateInvalidated: 'The state safety changed, so that session can no longer be resumed.',
+  instructionsChanged: 'The companion instructions changed since that session, so it cannot be resumed.',
+  turnInProgress: 'A question is still being answered. Resume after it finishes.',
+  capabilityUnavailable: 'The provider cannot resume sessions.',
+  providerUnavailable: 'The provider is unavailable, so the session was not resumed.',
+};
+
+export function formatResumeResult(result: ResumeResult, session: ResumableSession): string {
+  return result === 'resumed' ? `[Resumed: ${shortTitle(session.title)}.]` : resumeFailures[result];
 }
 
 export interface TextClientOptions { readonly input?: Readable; readonly output?: Writable; readonly terminal?: boolean; readonly onAttached?: () => void }
@@ -162,6 +202,7 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   let quitting = false;
   let status: HostStatus | null = null;
   let shownSummary: string | null = null;
+  let resumeChoices: readonly ResumableSession[] | null = null;
   const rl = createInterface({ input, output, terminal: options.terminal ?? Boolean(process.stdin.isTTY && process.stdout.isTTY) });
 
   const renderQuestion = (): void => {
@@ -225,7 +266,7 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   options.onAttached?.();
   shownSummary = formatStatusSummary(status);
   line(shownSummary);
-  line('Enter a question. /think <question>, /new, /status, /quit.');
+  line('Enter a question. /think <question>, /new, /resume, /status, /quit.');
   if (attached.snapshot.openDialog !== null) { dialog = attached.snapshot.openDialog; running = true; renderQuestion(); }
 
   let closePromise: Promise<void> | null = null;
@@ -254,7 +295,21 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
       }
       return;
     }
+    if (resumeChoices !== null) {
+      const choices = resumeChoices;
+      resumeChoices = null;
+      const chosen = /^[1-9][0-9]*$/.test(text.trim()) ? choices[Number(text.trim()) - 1] : undefined;
+      if (chosen === undefined) { line('Resume cancelled.'); return; }
+      line(formatResumeResult(await host.resumeAgentSession(chosen.providerSessionId), chosen));
+      return;
+    }
     if (text === '/new') { line(`New session: ${await host.startNewAgentSession()}.`); return; }
+    if (text === '/resume') {
+      const listing = await host.listAgentSessions();
+      for (const shown of formatSessionListing(listing)) { line(shown); }
+      if (listing.result === 'listed' && listing.sessions.length > 0) { resumeChoices = listing.sessions; }
+      return;
+    }
     const override = text.startsWith('/think ');
     const result = host.submitChat({ text: override ? text.slice(7) : text, questionOverride: override });
     if (result.result !== 'admitted') { line(`Question not sent: ${result.result}.`); }

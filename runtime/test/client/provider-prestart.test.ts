@@ -28,29 +28,24 @@ test('chat backend options carry only supplied verified images', () => {
   assert.equal(Object.getOwnPropertySymbols(ordinary).length + Object.getOwnPropertySymbols(built).length, 0);
 });
 
-test('guarded selector resumes an exact binding without marking it current', async () => {
-  const backend = new FakeBackend();
-  backend.binding = binding();
-  const provider = new FakeProvider();
-  const pending = await selectPendingProviderStart(backend.asRuntime(), provider, instructionHash);
-  assert.ok(pending);
-  assert.deepEqual(provider.calls, ['saved-session']);
-  const session = await pending.take('fake', 'saved-session', generation, instructionHash);
-  assert.ok(session);
-  assert.equal(session.providerSessionId, 'saved-session');
-  await session.close();
-});
+test('guarded selector starts one fresh unbound session whether or not the stored binding matches', async () => {
+  for (const stored of [binding(), { ...binding(), instructionsSha256: 'f'.repeat(64) }]) {
+    // Arrange
+    const backend = new FakeBackend();
+    backend.binding = stored;
+    const provider = new FakeProvider();
 
-test('a known binding mismatch selects one fresh unbound start', async () => {
-  const backend = new FakeBackend();
-  backend.binding = { ...binding(), instructionsSha256: 'f'.repeat(64) };
-  const provider = new FakeProvider();
-  const pending = await selectPendingProviderStart(backend.asRuntime(), provider, instructionHash);
-  assert.ok(pending);
-  assert.deepEqual(provider.calls, [null]);
-  const session = await pending.take('fake', null, generation, instructionHash);
-  assert.ok(session);
-  await session.close();
+    // Act
+    const pending = await selectPendingProviderStart(backend.asRuntime(), provider, instructionHash);
+    assert.ok(pending);
+    const session = await pending.take('fake', null, generation, instructionHash);
+
+    // Assert
+    assert.deepEqual(provider.calls, [null]);
+    assert.ok(session);
+    assert.notEqual(session.providerSessionId, 'saved-session');
+    await session.close();
+  }
 });
 
 test('guarded selector refuses unresolved safety and an unreadable or invalid binding', async () => {

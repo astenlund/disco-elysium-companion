@@ -106,9 +106,7 @@ export async function selectPendingProviderStart(backend: RuntimeBackend, provid
     const stored = await backend.sessions.readBinding();
     const safety = await backend.safety();
     if (invalidated() || !backend.guardHeld() || stored.status === 'invalid' || safety.pendingCheck !== null || safety.correction !== null || safety.recoveryWitness !== null) { return null; }
-    const resume = stored.status === 'valid' && stored.value.stateGeneration === safety.generation && stored.value.instructionsSha256 === instructionsSha256
-      && stored.value.providerId === provider.providerId && provider.capabilities.resume ? stored.value.providerSessionId : null;
-    return new PendingProviderStart(backend, provider, resume, safety.generation, instructionsSha256);
+    return new PendingProviderStart(backend, provider, null, safety.generation, instructionsSha256);
   } catch { return null; }
 }
 
@@ -309,24 +307,13 @@ export class ProviderLifecycle {
         return false;
       }
       try {
-        const stored = await this.options.backend.sessions.readBinding();
-        this.requireEpoch(epoch);
-        let reason: StartReason = 'initial';
-        if (stored.status === 'valid') {
-          if (stored.value.stateGeneration !== safety.generation) { reason = 'stateInvalidated'; }
-          else if (stored.value.instructionsSha256 !== this.options.instructionsSha256) { reason = 'instructionsChanged'; }
-          else if (stored.value.providerId !== this.options.provider.providerId || !this.options.provider.capabilities.resume) { reason = 'resumeUnavailable'; }
-          else {
-            try { await this.establish(stored.value, onStartupPhase, epoch); return true; }
-            catch (error) { if (error instanceof PendingProviderStopError || this.refusedByInvalidation(error, epoch)) { throw error; } reason = 'resumeFailed'; reportStartupPhase(onStartupPhase, 'providerFallback'); }
-          }
-        } else if (stored.status === 'invalid') { reason = 'stateInvalidated'; }
+        // Every chat start opens a new session; a named resume rejoins an earlier one when the player asks for it.
         try { await this.establish(null, onStartupPhase, epoch); }
         catch (error) {
           if (error instanceof PendingProviderStopError || this.refusedByInvalidation(error, epoch)) { throw error; }
           if (!await this.attempts(null, onStartupPhase, epoch)) { await this.discardPending(); this.state('failed'); return false; }
         }
-        this.options.emit({ type: 'notice', code: 'agentSessionStarted', reason });
+        this.options.emit({ type: 'notice', code: 'agentSessionStarted', reason: 'initial' });
         return true;
       } catch (error) {
         await this.discardPending();
@@ -406,10 +393,10 @@ export class ProviderLifecycle {
       try { await this.endCurrent(); this.requireEpoch(epoch); if (previous !== null) { await this.establish(previous, undefined, epoch); } else { this.state('failed'); } }
       catch { this.state('failed'); }
       // When that re-establishment wrote nothing, the named start's own binding may still be durable. An absent or invalid
-      // earlier binding has nothing to write back, so the named session stays bound for the next startup to resume or replace.
+      // earlier binding has nothing to write back, so the named session stays bound until the next chat start replaces it.
       if (durable.status === 'valid') {
         try { await this.options.backend.sessions.restore(durable, admitted.binding); }
-        catch { /* A binding left naming the failed session goes through the next startup's ordinary binding selection. */ }
+        catch { /* A binding left naming the failed session is replaced by the next chat start's new session. */ }
       }
       return invalidated ? 'stateInvalidated' : 'unknownSession';
     }

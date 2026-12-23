@@ -48,8 +48,13 @@ export interface ProviderSession {
   onExit(listener: (reason: ProviderExitReason) => void): void;
 }
 
+/** What the provider still holds of an earlier session: its title and when it last changed, as a UTC timestamp. */
+export interface ProviderSessionDescription { readonly title: string; readonly lastActiveAt: string }
+
 export interface Provider {
   readonly providerId: string;
   readonly capabilities: ProviderCapabilities;
   start(resumeSessionId: string | null, signal?: AbortSignal): Promise<ProviderSession>;
+  /** Describes a stored session, or returns null when the provider holds nothing that a resume could rejoin. */
+  describeSession?(sessionId: string): Promise<ProviderSessionDescription | null>;
 }

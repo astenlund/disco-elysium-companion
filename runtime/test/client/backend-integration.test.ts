@@ -13,7 +13,7 @@ import { SessionHost } from '../../src/session-host.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
 import { adapterPackageRemedy, formatStatus } from '../../src/text-client.ts';
 import { companionFixture } from '../support/companion.ts';
-import { FakeProvider, instructionHash } from './support.ts';
+import { FakeProvider, instructionHash, RestartedFakeProvider } from './support.ts';
 import { testNativeImages } from '../support/native-helper.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
 
@@ -42,7 +42,7 @@ test('a chat without its adapter package opens and its status names the reason a
 });
 
 // This private fixture includes release, hand-over and safety recovery before the turn; the runtime settlement gate stays at 120 seconds.
-test('real private coordinator carries accepted state through SessionHost and resumes its acknowledged binding', { timeout: 3000000 }, async () => {
+test('real private coordinator carries accepted state through SessionHost and resumes its acknowledged binding by name after a restart', { timeout: 3000000 }, async () => {
   const fixture = await companionFixture('runtime-owned-empty');
   let backend: RuntimeBackend | null = null;
   let host: SessionHost | null = null;
@@ -123,12 +123,14 @@ test('real private coordinator carries accepted state through SessionHost and re
 
     backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onDiagnostic: diagnose });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
-    const resumed = new FakeProvider();
+    const resumed = new RestartedFakeProvider();
     host = new SessionHost({ backend, provider: resumed, instructionsSha256: instructionHash, providerTerminated: async () => backend!.supervisor.verifyQuiescent('provider'),
       verifyTools: async () => backend!.supervisor.verifyQuiescent('provider'), closeTools: async () => {}, delay: async () => {} });
     assert.equal(await host.start(), true);
-    progress('persisted provider session resumed');
-    assert.equal(resumed.calls[0], sessionId);
+    assert.deepEqual(resumed.calls, [null], 'A chat start opens a new session.');
+    assert.equal(await host.resumeAgentSession(sessionId), 'resumed');
+    progress('persisted provider session resumed by name');
+    assert.equal(resumed.calls.at(-1), sessionId);
     const restored = await backend.sessions.readBinding();
     assert.equal(restored.status === 'valid' && restored.value.turnsCompleted, 1);
     assert.equal(restored.status === 'valid' && restored.value.needsState, true);

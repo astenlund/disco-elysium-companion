@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { query, type Options, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionInfo, query, type Options, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 
 import { PendingStateCheckError } from './backend/api.ts';
 import { RuntimeCapacityError } from './capacity.ts';
@@ -13,7 +13,7 @@ import { readJsonFile } from './json.ts';
 import type { OwnedExit, OwnedSpawnOptions, ProcessIdentity } from './process.ts';
 import { boundedProviderControl, setModelChoice } from './provider-control.ts';
 import { assertDefaultProviderProfile, pinnedSdkVersion, PromptQueue, providerCapabilities, providerEnvironment, ProviderSource, ProviderUnavailableError, supportsVerbatim } from './provider-support.ts';
-import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSignal, type ProviderTurn } from './provider.ts';
+import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSessionDescription, type ProviderSignal, type ProviderTurn } from './provider.ts';
 import { offeredTools, preToolUseTimeoutSeconds, toolDenial, totalPreToolUse, type ToolBoundary } from './tool-boundary.ts';
 
 type QueryPort = Pick<Query, 'initializationResult' | 'setModel' | 'applyFlagSettings' | 'interrupt' | 'close'> & AsyncIterable<SDKMessage>;
@@ -384,5 +384,18 @@ export class ClaudeProvider implements Provider {
       }
       throw new ProviderUnavailableError('Provider initialization failed.');
     } finally { signal?.removeEventListener('abort', onAbort); }
+  }
+
+  /**
+   * Reads the transcript metadata that the CLI keeps under the default profile for the companion root. The CLI writes a
+   * transcript only once a session receives a message, so a session that never got one has nothing to describe.
+   */
+  async describeSession(sessionId: string): Promise<ProviderSessionDescription | null> {
+    assertDefaultProviderProfile(this.options.environment ?? process.env);
+    if (!isOpaqueToken(sessionId)) { return null; }
+    const info = await getSessionInfo(sessionId, { dir: this.options.companionRoot });
+    if (info === undefined || !Number.isFinite(info.lastModified)) { return null; }
+
+    return { title: info.summary, lastActiveAt: new Date(info.lastModified).toISOString() };
   }
 }

@@ -80,8 +80,6 @@ test('startup progress reports timestamped phases, bounded heartbeats and one te
   assert.ok(events.some(event => event.kind === 'heartbeat' && event.phase === 'streamRecovery'));
   reporter.phase('providerSelection');
   reporter.phase('providerStart');
-  reporter.phase('providerFallback');
-  reporter.phase('providerStart');
   reporter.phase('providerRetry');
   reporter.phase('providerStart');
   reporter.phase('providerBinding');
@@ -93,11 +91,10 @@ test('startup progress reports timestamped phases, bounded heartbeats and one te
   assert.equal(events.length, count);
   assert.deepEqual(events.filter(event => event.kind === 'ready' || event.kind === 'failed').map(event => event.kind), ['ready']);
   assert.deepEqual(events.filter(event => event.kind === 'phase').map(event => event.phase),
-    ['providerPrestart', 'streamRecovery', 'providerSelection', 'providerStart', 'providerFallback', 'providerStart', 'providerRetry', 'providerStart', 'providerBinding', 'attachmentSafety']);
+    ['providerPrestart', 'streamRecovery', 'providerSelection', 'providerStart', 'providerRetry', 'providerStart', 'providerBinding', 'attachmentSafety']);
   assert.equal(formatStartupProgress(events[0]!), '[2026-10-13T13:00:00.000Z] startup: checking guarded unbound provider startup; elapsed 0s');
   assert.equal(formatStartupProgress(events.find(event => event.kind === 'heartbeat')!), '[2026-10-13T13:00:00.000Z] startup: reconciling recovery; elapsed 31s; still working');
-  assert.equal(formatStartupProgress(events.find(event => event.phase === 'providerSelection')!), '[2026-10-13T13:00:00.000Z] startup: checking provider safety and session binding; elapsed 31s');
-  assert.equal(formatStartupProgress(events.find(event => event.phase === 'providerFallback')!), '[2026-10-13T13:00:00.000Z] startup: switching to a fresh provider session; elapsed 31s');
+  assert.equal(formatStartupProgress(events.find(event => event.phase === 'providerSelection')!), '[2026-10-13T13:00:00.000Z] startup: checking provider safety; elapsed 31s');
   assert.equal(formatStartupProgress(events.find(event => event.phase === 'providerRetry')!), '[2026-10-13T13:00:00.000Z] startup: waiting to retry provider startup; elapsed 31s');
   assert.equal(formatStartupProgress(events.find(event => event.phase === 'providerBinding')!), '[2026-10-13T13:00:00.000Z] startup: binding the provider session durably; elapsed 31s');
   assert.equal(formatStartupProgress(events.find(event => event.phase === 'attachmentSafety')!), '[2026-10-13T13:00:00.000Z] startup: checking final attachment safety; elapsed 31s');

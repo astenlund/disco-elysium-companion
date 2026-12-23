@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 
 export type StartupPhase = 'nativeBuild' | 'configuration' | 'scopeAdmission' | 'instanceGuard' | 'runtimeMarker' | 'storageRecovery'
   | 'consumerReconciliation' | 'streamRecovery' | 'outboxDrain' | 'startupAcquisition' | 'safetyReconciliation'
-  | 'retention' | 'watcher' | 'providerPreparation' | 'providerPrestart' | 'providerSelection' | 'providerStart' | 'providerBinding' | 'providerFallback' | 'providerRetry' | 'attachmentSafety';
+  | 'retention' | 'watcher' | 'providerPreparation' | 'providerPrestart' | 'providerSelection' | 'providerStart' | 'providerBinding' | 'providerRetry' | 'attachmentSafety';
 export type StartupProgressKind = 'phase' | 'heartbeat' | 'nativeHelperBuilt' | 'ready' | 'notOwner' | 'providerUnavailable' | 'failed';
 export interface StartupProgress {
   readonly kind: StartupProgressKind;
@@ -29,10 +29,9 @@ const phaseLabels: Readonly<Record<StartupPhase, string>> = {
   watcher: 'starting the save watcher',
   providerPreparation: 'preparing provider tools and instructions',
   providerPrestart: 'checking guarded unbound provider startup',
-  providerSelection: 'checking provider safety and session binding',
+  providerSelection: 'checking provider safety',
   providerStart: 'starting the provider session',
   providerBinding: 'binding the provider session durably',
-  providerFallback: 'switching to a fresh provider session',
   providerRetry: 'waiting to retry provider startup',
   attachmentSafety: 'checking final attachment safety',
 };
