@@ -13,11 +13,11 @@
   "sources": [
     {
       "path": "core/native/adapter/adapter_test.go",
-      "sha256": "9fdb0b54b89ffe62845b1e8a7b91be746610bffdd8bf1c3b21568c6e220c3c93"
+      "sha256": "1f369d530ec9394a055da17daca546c0641a9ea9a201746db9342b49f1c96a18"
     },
     {
       "path": "core/native/adapter/config.go",
-      "sha256": "ba57a9f4825a8b7a8cdd399d3501dffcb9d63dce5f13c0edf7e3eb262ae17257"
+      "sha256": "b8b54c6b221176d0087141dfdfe11079aafd33bf8f1a25749f268ac11450a8ae"
     },
     {
       "path": "core/native/adapter/diff.go",
@@ -25,7 +25,7 @@
     },
     {
       "path": "core/native/adapter/process.go",
-      "sha256": "61d3fd359d3464c6fc923acf0ba1e1812cd936e02545d8b3cccd583e940f5a12"
+      "sha256": "3a20f754e24175f8f52dc9c360cc61ec3166db74c85f79a8075a82b50daca843"
     },
     {
       "path": "core/native/boundary_test.go",
@@ -37,7 +37,7 @@
     },
     {
       "path": "core/native/command/command_test.go",
-      "sha256": "c1b4dc5539ba733b5dd59c32b45411df20ff2a7d1201fae72538a9ffe06d844e"
+      "sha256": "8ddd71be774664d846e228544c9548d05a81bff52f84b8fdc572ab49dad65bc8"
     },
     {
       "path": "core/native/command/comparison_test.go",
@@ -587,7 +587,7 @@
   },
   "core": {
     "file": "core/companion-core.exe",
-    "bytes": 5067776,
-    "sha256": "21ebb2d478ba681c8f973d50fc81678f5d722dfe7537031470e2770aadcebe9b"
+    "bytes": 5068800,
+    "sha256": "748f91070fed52c652c6a346f83221b278b59a18047d23aed8ca296fa87bf3e7"
   }
 }

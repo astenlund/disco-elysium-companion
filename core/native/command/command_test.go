@@ -13,6 +13,7 @@ import (
 	"time"
 
 	j "companion-core/jsondoc"
+	"companion-core/paritytest"
 )
 
 func TestAnEmptyInventoryIsAnOrdinaryChange(t *testing.T) {
@@ -156,11 +157,13 @@ func TestACommandGivesUpOnASaveThatAnotherProcessKeepsProcessing(t *testing.T) {
 	}
 }
 
-// watchUntilDone lets a watcher run until it has processed the newest save, and returns the files that it left.
-func watchUntilDone(f *fixture) map[string]string {
+// watchUntilDone lets a watcher run until it has processed the newest save, and returns the files that it left and what it
+// printed.
+func watchUntilDone(f *fixture) (files map[string]string, printed string) {
 	f.t.Helper()
 	f.configure()
-	stop := startWatcher(f)
+	var output bytes.Buffer
+	stop := startWatcher(f, &output)
 	defer stop()
 	deadline := time.Now().Add(time.Minute)
 	for {
@@ -173,7 +176,7 @@ func watchUntilDone(f *fixture) map[string]string {
 		time.Sleep(50 * time.Millisecond)
 	}
 	stop()
-	return withoutLocks(f.snapshot())
+	return withoutLocks(f.snapshot()), output.String()
 }
 
 func withoutLocks(files map[string]string) map[string]string {
@@ -185,12 +188,12 @@ func withoutLocks(files map[string]string) map[string]string {
 	return files
 }
 
-func startWatcher(f *fixture) func() {
+// startWatcher starts a watcher whose output may be read after the returned function has stopped it.
+func startWatcher(f *fixture, output *bytes.Buffer) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
-		var stdout, stderr bytes.Buffer
-		done <- Run(ctx, []string{"watch", "-CompanionRoot", f.root, "-IntervalSeconds", "2"}, f.root, &stdout, &stderr)
+		done <- Run(ctx, []string{"watch", "-CompanionRoot", f.root, "-IntervalSeconds", "2"}, f.root, output, output)
 	}()
 	stopped := false
 	return func() {
@@ -215,15 +218,26 @@ func updated(t *testing.T) map[string]string {
 	return withoutLocks(f.files)
 }
 
-func TestTheWatcherLeavesTheSameStateAsARefreshOnDemand(t *testing.T) {
+// The vector is what the PowerShell watcher left and printed for the same save before its removal. It printed no warning,
+// although the design asks the watcher and `update` to print the note about an absent baseline, and the Go watcher prints
+// it. The text on the stdout of the PowerShell watcher is a warning of PowerShell itself about the names in a module.
+func TestTheWatcherLeavesTheSameStateAsARefreshOnDemandAndThePowerShellWatcher(t *testing.T) {
 	t.Parallel()
+	var powershell struct{ Files map[string]string }
+	paritytest.Read(t, "watch.json", &powershell)
 	f := newFixture(t)
 	f.save("s-a.zip", 0, clues(7))
 
-	files := watchUntilDone(f)
+	files, printed := watchUntilDone(f)
 
 	if expected := updated(t); !reflect.DeepEqual(files, expected) {
-		t.Errorf("files = %v, expected %v", files, expected)
+		t.Errorf("files = %v, a refresh on demand leaves %v", files, expected)
+	}
+	if !reflect.DeepEqual(files, powershell.Files) {
+		t.Errorf("files = %v, the PowerShell watcher left %v", files, powershell.Files)
+	}
+	if expected := "[warning] pipeline-baseline-absent\n"; printed != expected {
+		t.Errorf("printed = %q, expected %q", printed, expected)
 	}
 }
 
