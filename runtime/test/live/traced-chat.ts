@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runCli } from '../../src/cli.ts';
+import { runCli, verboseFlag } from '../../src/cli.ts';
 import { assertRealContainment, profileFootprintRules } from './probe-file-tool-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
@@ -127,7 +127,8 @@ async function main(): Promise<void> {
   await fs.writeFile(path.join(markers, initializationMarkers.start), '', { flag: 'wx' });
   let exitCode: number | null = null;
   let error: string | null = null;
-  try { exitCode = await runCli(['chat'], companionRoot); }
+  // The procedure reads every progress line, which a routine start shows only with the verbose flag.
+  try { exitCode = await runCli(['chat', verboseFlag], companionRoot); }
   catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   await fs.writeFile(path.join(markers, initializationMarkers.end), '', { flag: 'wx' });
   const endedAt = new Date().toISOString();

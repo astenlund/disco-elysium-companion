@@ -4,7 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 import { capacityTransitions, type CapacityOwed, type CapacityReason, type CapacityStatus } from './capacity.ts';
 import { nativeHelperReasons } from './native-helper-error.ts';
 import type { VerifiedAttachResult } from './session-host.ts';
-import type { HostDialog, HostEvent, HostStatus, SafetyRefusalRemedy, SessionHostV1 } from './session-host-contract.ts';
+import type { HostDialog, HostEvent, HostStatus, SafetyRefusalRemedy, SessionHostV1, StartReason } from './session-host-contract.ts';
 
 export function credentialSourceLabel(source: string | null): string {
   if (source === null) { return 'unavailable'; }
@@ -51,13 +51,17 @@ export function formatCapacityOwed(owed: CapacityOwed): string {
   return owedKeys.map(key => `${key}=${owed[key] ?? 'unknown'}`).join(', ');
 }
 
-export function formatCapacity(capacity: CapacityStatus): string {
-  const refused = capacityTransitions.flatMap(kind => {
+function capacityRefusals(capacity: CapacityStatus): string[] {
+  return capacityTransitions.flatMap(kind => {
     const slot = capacity[kind];
     if (slot.state === 'unavailable') { return [`capacity unavailable (${kind}: ${slot.reason ?? 'otherAuthority'}). ${capacityRemedy(slot.reason)}`]; }
     if (slot.state === 'exhausted') { return [`capacity exhausted (${kind}: ${slot.dimensions.join(', ')}). Actual resources or obligations must change before the measured limit can be passed; exit chat and run repair to recheck. Separate explicit operator choice: consumer bridge --abandon-undelivered abandons undelivered state and may be refused.`]; }
     return [];
   });
+}
+
+export function formatCapacity(capacity: CapacityStatus): string {
+  const refused = capacityRefusals(capacity);
   const owed = formatCapacityOwed(capacity.owed);
   if (refused.length === 0) { return `capacity: no current refusal; owed: ${owed}`; }
   const guidance = capacityTransitions.some(kind => capacity[kind].state === 'exhausted')
@@ -109,6 +113,36 @@ export function formatStatus(status: HostStatus): string {
   return `consumer: ${status.consumer}; state: ${freshness.state}${failure}; ${formatOperational(status.operational)}; journal: ${status.journal.state}${fault}; safety: ${status.stateSafety.state}; watcher: ${status.watcher}; provider: ${status.provider.state}; API-key source: ${credentialSourceLabel(status.provider.credentialSource)}; window recovery: ${status.windowRecovery?.state ?? 'unavailable'}; ${formatCapacity(status.capacity)}${packageRemedy}${repairRemedy}${journalRemedy}${safetyRemedy}`;
 }
 
+export const healthyStatusLine = 'Ready: the state is fresh and the save watcher is running. /status shows the details.';
+
+/** True when no status field calls for attention, so the client can show the short healthy line instead of every field. */
+export function statusHealthy(status: HostStatus): boolean {
+  return status.consumer === 'owner' && status.freshness.state === 'fresh' && status.operational.state === 'current' && status.operational.warnings.length === 0
+    && status.journal.state === 'healthy' && status.journal.fault === null && status.stateSafety.state === 'ready' && status.stateSafety.correction === null
+    && status.watcher === 'running' && status.provider.state === 'ready' && status.provider.safetyRefusal === null && capacityRefusals(status.capacity).length === 0;
+}
+
+/** The status the client shows unasked: the short line while healthy, otherwise every field and remedy. /status always shows every field. */
+export function formatStatusSummary(status: HostStatus): string {
+  return statusHealthy(status) ? healthyStatusLine : formatStatus(status);
+}
+
+const sessionStartNotices: Readonly<Record<StartReason, string | null>> = {
+  initial: null,
+  requested: 'Started a new provider session.',
+  resumeUnavailable: 'No earlier provider session could be resumed, so a new one started.',
+  resumeFailed: 'The earlier provider session could not be resumed, so a new one started.',
+  instructionsChanged: 'The companion instructions changed, so a new provider session started.',
+  stateInvalidated: 'Earlier state context became unreliable, so a new provider session started.',
+};
+
+/** The line for a new provider session, or null for the first session of a companion, which needs no notice. */
+export function formatSessionStart(reason: StartReason): string | null {
+  const notice = sessionStartNotices[reason];
+
+  return notice === null ? null : `[${notice}]`;
+}
+
 export interface TextClientOptions { readonly input?: Readable; readonly output?: Writable; readonly terminal?: boolean; readonly onAttached?: () => void }
 
 // Question text keys the answers, and the dialog grammar admits any text, so no inherited accessor such as __proto__ may intercept one.
@@ -127,6 +161,7 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   let streamed = false;
   let quitting = false;
   let status: HostStatus | null = null;
+  let shownSummary: string | null = null;
   const rl = createInterface({ input, output, terminal: options.terminal ?? Boolean(process.stdin.isTTY && process.stdout.isTTY) });
 
   const renderQuestion = (): void => {
@@ -140,7 +175,13 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
     line(current.multiSelect ? 'Choose numbers separated by commas, or enter your own answer. /cancel dismisses.' : 'Choose a number, or enter your own answer. /cancel dismisses.');
   };
   const receive = (event: HostEvent): void => {
-    if (event.type === 'status.changed') { status = event.status; line(`[${formatStatus(event.status)}]`); }
+    if (event.type === 'status.changed') {
+      status = event.status;
+      const summary = formatStatusSummary(event.status);
+      // A change that keeps the session healthy has nothing new to show.
+      if (summary !== healthyStatusLine || shownSummary !== healthyStatusLine) { line(`[${summary}]`); }
+      shownSummary = summary;
+    }
     else if (event.type === 'turn.started') { running = true; streamed = false; }
     else if (event.type === 'turn.delta') { output.write(event.fragment); streamed = true; }
     else if (event.type === 'turn.completed') { running = false; if (streamed) { line(''); } else { line(event.text); } }
@@ -166,6 +207,10 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
     else if (event.type === 'notice') {
       if (event.code === 'stateContextInvalidated') { line('[Earlier state-based guidance may be unreliable. A clean session must revalidate it.]'); }
       else if (event.code === 'providerSafetyRefused') { line(`[${formatSafetyRefusal(event.reason)}]`); }
+      else if (event.code === 'agentSessionStarted') {
+        const notice = formatSessionStart(event.reason);
+        if (notice !== null) { line(notice); }
+      }
       else { line(`[${event.code}${event.reason === null ? '' : `: ${event.reason}`}]`); }
     }
   };
@@ -178,7 +223,8 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   if (attached.result !== 'attached') { rl.close(); throw new Error('A presentation client is already attached.'); }
   status = attached.snapshot.status;
   options.onAttached?.();
-  line(formatStatus(status));
+  shownSummary = formatStatusSummary(status);
+  line(shownSummary);
   line('Enter a question. /think <question>, /new, /status, /quit.');
   if (attached.snapshot.openDialog !== null) { dialog = attached.snapshot.openDialog; running = true; renderQuestion(); }
 

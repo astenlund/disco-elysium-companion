@@ -4,10 +4,11 @@ import test from 'node:test';
 
 import { PendingStateCheckError } from '../../src/backend/api.ts';
 import { SessionHost } from '../../src/session-host.ts';
-import type { SessionHostV1 } from '../../src/session-host-contract.ts';
+import type { HostStatus, SessionHostV1 } from '../../src/session-host-contract.ts';
 import { initialCapacity, inventoryFailureReasons } from '../../src/capacity.ts';
 import type { DialogAnswer } from '../../src/provider.ts';
-import { adapterPackageRemedy, credentialSourceLabel, formatCapacity, formatStatus, journalEventsForeignEntryRemedy, runTextClient } from '../../src/text-client.ts';
+import { adapterPackageRemedy, credentialSourceLabel, formatCapacity, formatSessionStart, formatStatus, formatStatusSummary, healthyStatusLine, journalEventsForeignEntryRemedy, runTextClient,
+  statusHealthy } from '../../src/text-client.ts';
 import { deferred, FakeBackend, FakeProvider, flush, instructionHash, until } from './support.ts';
 
 function clientStreams() {
@@ -502,6 +503,50 @@ test('status names the watcher state beside safety and provider', () => {
   for (const { watcher, line } of rendered) {
     assert.match(line, new RegExp(`; safety: [a-z]+; watcher: ${watcher}; provider: `), line);
   }
+});
+
+test('the unasked status is the short healthy line until any field calls for attention', () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider: new FakeProvider(), instructionsSha256: instructionHash,
+    providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {} });
+  Object.assign(backend.status, { consumer: 'owner', watcher: 'running', freshness: { ...backend.status.freshness, state: 'fresh', class: null, reason: null },
+    operational: { state: 'current', warnings: [] }, journal: { ...backend.status.journal, state: 'healthy', fault: null },
+    stateSafety: { ...backend.status.stateSafety, state: 'ready', correction: null } });
+  const healthy: HostStatus = { ...host.status, provider: { ...host.status.provider, state: 'ready', safetyRefusal: null } };
+  const unhealthy: readonly HostStatus[] = [
+    { ...healthy, consumer: 'unknown' },
+    { ...healthy, freshness: { ...healthy.freshness, state: 'failed', class: 'source', reason: 'save-enumeration-failed' } },
+    { ...healthy, operational: { state: 'current', warnings: [{ code: 'pipeline-cleanup-degraded', detail: null }] } },
+    { ...healthy, journal: { ...healthy.journal, state: 'fault', fault: 'repairFailed' } },
+    { ...healthy, stateSafety: { ...healthy.stateSafety, state: 'recovering' } },
+    { ...healthy, watcher: 'stopped' },
+    { ...healthy, provider: { ...healthy.provider, state: 'reconnecting' } },
+    { ...healthy, provider: { ...healthy.provider, safetyRefusal: 'retryable' } },
+    { ...healthy, capacity: { ...healthy.capacity, ordinary: { state: 'unavailable', reason: 'scopeAuthority', dimensions: [] } } },
+  ];
+
+  // Act
+  const short = formatStatusSummary(healthy);
+  const full = unhealthy.map(status => ({ status, line: formatStatusSummary(status) }));
+
+  // Assert
+  assert.equal(statusHealthy(healthy), true);
+  assert.equal(short, healthyStatusLine);
+  for (const { status, line } of full) { assert.equal(line, formatStatus(status)); }
+});
+
+test('a new provider session is announced in plain words, except the first session of a companion', () => {
+  // Arrange
+  const reasons = ['initial', 'requested', 'resumeUnavailable', 'resumeFailed', 'instructionsChanged', 'stateInvalidated'] as const;
+
+  // Act
+  const notices = Object.fromEntries(reasons.map(reason => [reason, formatSessionStart(reason)]));
+
+  // Assert
+  assert.equal(notices.initial, null);
+  assert.equal(notices.resumeFailed, '[The earlier provider session could not be resumed, so a new one started.]');
+  for (const reason of reasons.filter(reason => reason !== 'initial')) { assert.match(notices[reason] ?? '', /^\[[A-Z][^[\]]*\.\]$/); }
 });
 
 test('status carries the journal/events remedy once when the capacity readout already names it', () => {
