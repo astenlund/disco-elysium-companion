@@ -54,6 +54,25 @@ export function formatStartupProgress(event: StartupProgress): string {
   return `${prefix}${outcome}; elapsed ${elapsed}`;
 }
 
+/**
+ * A sink that keeps a routine start silent. It shows the first-launch build, every unsuccessful end, and every event once
+ * a start turns slow: a heartbeat arrived or the reporter's elapsed time reached the heartbeat interval. The ready line
+ * appears when the start is slow or after earlier lines, so that every start that shows lines also shows how it ended.
+ */
+export function quietStartupProgress(render: (text: string) => void, slowAfterMs = startupHeartbeatMs): StartupProgressSink {
+  let slow = false;
+  let shown = false;
+  return event => {
+    slow ||= event.kind === 'heartbeat' || event.elapsedMs >= slowAfterMs;
+    const unsuccessful = event.kind === 'failed' || event.kind === 'notOwner' || event.kind === 'providerUnavailable';
+    const build = event.phase === 'nativeBuild' || event.kind === 'nativeHelperBuilt';
+    const visible = event.kind === 'ready' ? shown || slow : slow || unsuccessful || build;
+    if (!visible) { return; }
+    shown = true;
+    render(formatStartupProgress(event));
+  };
+}
+
 export class StartupProgressReporter {
   private readonly startedAt: number;
   private readonly timer: NodeJS.Timeout | null;

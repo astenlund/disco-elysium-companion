@@ -12,7 +12,7 @@ import { admitInstallationRoot } from './launch-directory.ts';
 import { classifyHelperFailure, finishAfterCleanup, NativeHelperUnavailableError } from './native-helper-error.ts';
 import { ensureNativeImages, type NativeImageOptions, type NativeImages } from './native-image.ts';
 import { createChatRuntime } from './runtime.ts';
-import { formatStartupProgress, StartupProgressReporter, type StartupProgressSink } from './startup-progress.ts';
+import { formatStartupProgress, quietStartupProgress, StartupProgressReporter, type StartupProgressSink } from './startup-progress.ts';
 import { capacityRemedy, formatCapacity, formatCapacityOwed, formatJournalForeignEntry, journalEventsForeignEntryRemedy, runTextClient } from './text-client.ts';
 
 export type CliCommand = BackendCommand | { readonly kind: 'status' };
@@ -24,6 +24,24 @@ export function parseCommand(args: readonly string[]): CliCommand | null {
     return { kind: 'consumer', owner: args[1], abandonUndelivered: args.length === 3 };
   }
   return null;
+}
+
+export const verboseFlag = '--verbose';
+
+/** Parses a command line whose chat command may end with the verbose flag, which shows every startup phase. */
+export function parseInvocation(args: readonly string[]): { readonly command: CliCommand; readonly verbose: boolean } | null {
+  const verbose = args.at(-1) === verboseFlag;
+  const command = parseCommand(verbose ? args.slice(0, -1) : args);
+  if (command === null || verbose && command.kind !== 'chat') { return null; }
+
+  return { command, verbose };
+}
+
+/** The startup progress sink on stderr: every event with the verbose flag, otherwise the quiet selection. */
+export function consoleProgressSink(verbose: boolean): StartupProgressSink {
+  const render = (text: string): void => { process.stderr.write(`${text}\n`); };
+
+  return verbose ? event => { render(formatStartupProgress(event)); } : quietStartupProgress(render);
 }
 
 function capacityRewindExtentVerified(result: CapacityRewindResult | null): boolean {
@@ -116,9 +134,11 @@ async function admitCommandRoot(companionRoot: string): Promise<void> {
 }
 
 async function runCliInternal(args: readonly string[], givenRoot: string,
-  write: (text: string) => void, progressSink: StartupProgressSink, diagnose: (text: string) => void): Promise<number> {
-  const command = parseCommand(args);
-  if (command === null) { write('Usage: chat | status | consumer <runtime|bridge> [--abandon-undelivered] | repair'); return 2; }
+  write: (text: string) => void, givenSink: StartupProgressSink | undefined, diagnose: (text: string) => void): Promise<number> {
+  const invocation = parseInvocation(args);
+  if (invocation === null) { write(`Usage: chat [${verboseFlag}] | status | consumer <runtime|bridge> [--abandon-undelivered] | repair`); return 2; }
+  const { command } = invocation;
+  const progressSink = givenSink ?? consoleProgressSink(invocation.verbose);
   const companionRoot = canonicalCompanionRoot(givenRoot);
   await admitCommandRoot(companionRoot);
   if (command.kind === 'status') {
@@ -179,7 +199,7 @@ export async function runChatClient<H>(runtime: { readonly host: H; readonly hel
 
 export async function runCli(args: readonly string[], companionRoot = fileURLToPath(new URL('../../', import.meta.url)),
   write: (text: string) => void = text => { process.stdout.write(`${text}\n`); },
-  progressSink: StartupProgressSink = event => { console.error(formatStartupProgress(event)); },
+  progressSink?: StartupProgressSink,
   diagnose: (text: string) => void = text => { process.stderr.write(`${text}\n`); }): Promise<number> {
   return runCliInternal(args, companionRoot, write, progressSink, diagnose);
 }

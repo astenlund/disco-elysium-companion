@@ -7,7 +7,7 @@ import test from 'node:test';
 import { DataRootUnavailableError } from '../../src/admission.ts';
 import { openBackend } from '../../src/backend/index.ts';
 import { ReleaseJournalForeignEntryError, ReleaseRefusedError } from '../../src/backend/consumer.ts';
-import { finishOperatorRun, formatCapacityError, formatCapacityRewind, formatCliError, operatorExitCode, parseCommand, runChatClient, runCli } from '../../src/cli.ts';
+import { finishOperatorRun, formatCapacityError, formatCapacityRewind, formatCliError, operatorExitCode, parseCommand, parseInvocation, runChatClient, runCli } from '../../src/cli.ts';
 import { RuntimeCapacityError } from '../../src/capacity.ts';
 import { NativeHelperUnavailableError } from '../../src/native-helper-error.ts';
 import type { StartupProgress } from '../../src/startup-progress.ts';
@@ -25,7 +25,12 @@ test('CLI admits exactly the four command grammars without touching state on inv
   for (const kind of ['chat', 'status', 'repair'] as const) { assert.deepEqual(parseCommand([kind]), { kind }); }
   assert.deepEqual(parseCommand(['consumer', 'runtime']), { kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
   assert.deepEqual(parseCommand(['consumer', 'bridge', '--abandon-undelivered']), { kind: 'consumer', owner: 'bridge', abandonUndelivered: true });
-  for (const args of [['other'], ['status', 'extra'], ['consumer'], ['consumer', 'Runtime'], ['consumer', 'runtime', '--abandon-undelivered'], ['consumer', 'bridge', '--force']]) {
+  assert.deepEqual(parseInvocation([]), { command: { kind: 'chat' }, verbose: false });
+  assert.deepEqual(parseInvocation(['--verbose']), { command: { kind: 'chat' }, verbose: true });
+  assert.deepEqual(parseInvocation(['chat', '--verbose']), { command: { kind: 'chat' }, verbose: true });
+  for (const args of [['other'], ['status', 'extra'], ['consumer'], ['consumer', 'Runtime'], ['consumer', 'runtime', '--abandon-undelivered'], ['consumer', 'bridge', '--force'],
+    ['status', '--verbose'], ['repair', '--verbose'], ['--verbose', 'chat'], ['chat', '--verbose', '--verbose']]) {
+    assert.equal(parseInvocation(args), null);
     assert.equal(parseCommand(args), null);
     const output: string[] = [];
     assert.equal(await runCli(args, 'C:/intentionally-nonexistent-fixture', text => output.push(text)), 2);

@@ -1,6 +1,6 @@
 # Chat startup progress
 
-`node runtime/src/cli.ts chat` writes UTC timestamps and elapsed time to stderr. Each line marks the start of a phase, not its completion. The time until the next line gives a rough phase duration; recovery can revisit a phase, and a failed start can stop before later phases appear. The table capitalizes each message; the runtime prints it in lower case.
+`node runtime/src/cli.ts chat --verbose` writes UTC timestamps and elapsed time to stderr. Without `--verbose`, a routine start shows none of these lines: chat shows the first-launch build lines, the last line of a start that does not end ready, and every line from the first `still working` update or the first line at 15 seconds or more of elapsed time on, which then include `chat client ready` when the start succeeds. Each line marks the start of a phase, not its completion. The time until the next line gives a rough phase duration; recovery can revisit a phase, and a failed start can stop before later phases appear. The table capitalizes each message; the runtime prints it in lower case.
 
 |                   Message                    |                                                                     What the runtime is doing                                                                     |
 |----------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
