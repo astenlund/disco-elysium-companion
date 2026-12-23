@@ -119,7 +119,8 @@ export const healthyStatusLine = 'Ready: the state is fresh and the save watcher
 export function statusHealthy(status: HostStatus): boolean {
   return status.consumer === 'owner' && status.freshness.state === 'fresh' && status.operational.state === 'current' && status.operational.warnings.length === 0
     && status.journal.state === 'healthy' && status.journal.fault === null && status.stateSafety.state === 'ready' && status.stateSafety.correction === null
-    && status.watcher === 'running' && status.provider.state === 'ready' && status.provider.safetyRefusal === null && capacityRefusals(status.capacity).length === 0;
+    && status.watcher === 'running' && status.provider.state === 'ready' && status.provider.safetyRefusal === null && capacityRefusals(status.capacity).length === 0
+    && status.windowRecovery?.state !== 'exhausted';
 }
 
 /** The status the client shows unasked: the short line while healthy, otherwise every field and remedy. /status always shows every field. */
@@ -167,7 +168,7 @@ export function formatSessionListing(listing: ListSessionsResult, zone?: string)
   if (listing.sessions.length === 0) { return ['No earlier session can be resumed.', ...withheld]; }
   const rows = listing.sessions.map((session, index) => `${index + 1}. ${formatLocalTime(session.lastActiveAt, zone)}  ${shortTitle(session.title)} (${turnCount(session.turnsCompleted)})`);
 
-  return ['Earlier sessions, latest first:', ...rows, ...withheld, 'Choose a number to resume it, or anything else to cancel.'];
+  return ['Earlier sessions, latest first:', ...rows, ...withheld, 'Enter a number to resume that session, or press Enter to cancel.'];
 }
 
 const resumeFailures: Readonly<Record<Exclude<ResumeResult, 'resumed'>, string>> = {
@@ -218,6 +219,8 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   const receive = (event: HostEvent): void => {
     if (event.type === 'status.changed') {
       status = event.status;
+      // The provider and watcher stop during a shutdown that the player asked for, which is nothing to report.
+      if (quitting) { return; }
       const summary = formatStatusSummary(event.status);
       // A change that keeps the session healthy has nothing new to show.
       if (summary !== healthyStatusLine || shownSummary !== healthyStatusLine) { line(`[${summary}]`); }
@@ -298,13 +301,19 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
     if (resumeChoices !== null) {
       const choices = resumeChoices;
       resumeChoices = null;
-      const chosen = /^[1-9][0-9]*$/.test(text.trim()) ? choices[Number(text.trim()) - 1] : undefined;
-      if (chosen === undefined) { line('Resume cancelled.'); return; }
-      line(formatResumeResult(await host.resumeAgentSession(chosen.providerSessionId), chosen));
+      const entry = text.trim();
+      if (/^[0-9]+$/.test(entry)) {
+        const chosen = choices[Number(entry) - 1];
+        line(chosen === undefined ? 'No listed session has that number. Resume cancelled.' : formatResumeResult(await host.resumeAgentSession(chosen.providerSessionId), chosen));
+        return;
+      }
+      // A mistyped choice must not cost a provider turn, so any other entry only ends the choice.
+      line(entry.length === 0 ? 'Resume cancelled.' : 'Resume cancelled; that entry was not sent.');
       return;
     }
     if (text === '/new') { line(`New session: ${await host.startNewAgentSession()}.`); return; }
     if (text === '/resume') {
+      if (running) { line(resumeFailures.turnInProgress); return; }
       const listing = await host.listAgentSessions();
       for (const shown of formatSessionListing(listing)) { line(shown); }
       if (listing.result === 'listed' && listing.sessions.length > 0) { resumeChoices = listing.sessions; }
@@ -319,6 +328,6 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
     command = command.then(async () => { if (running) { line(`Interrupt: ${await host.interrupt()}.`); } else { await quit(); } })
       .catch(error => line(`Client error: ${(error as Error).message}`));
   });
-  try { await new Promise<void>(resolve => rl.once('close', resolve)); await command; await (closePromise ?? host.shutdown()); }
+  try { await new Promise<void>(resolve => rl.once('close', resolve)); await command; quitting = true; await (closePromise ?? host.shutdown()); }
   finally { host.detach(); }
 }

@@ -525,6 +525,7 @@ test('the unasked status is the short healthy line until any field calls for att
     { ...healthy, provider: { ...healthy.provider, state: 'reconnecting' } },
     { ...healthy, provider: { ...healthy.provider, safetyRefusal: 'retryable' } },
     { ...healthy, capacity: { ...healthy.capacity, ordinary: { state: 'unavailable', reason: 'scopeAuthority', dimensions: [] } } },
+    { ...healthy, windowRecovery: { variant: 'ordinary', state: 'exhausted', descendingFailures: 2, revalidationAvailable: false } },
   ];
 
   // Act
@@ -569,12 +570,12 @@ test('the resume listing numbers each session with its local last activity, shor
   assert.match(lines[2]!, /^2\. 2026-12-01 10:05 {2}Disco Elysium very .*\.\.\. \(4 turns\)$/);
   assert.ok(lines[2]!.length < longTitle.length, lines[2]);
   assert.equal(lines[3], '1 earlier session is left out because the companion instructions or the state safety changed since.');
-  assert.equal(lines.at(-1), 'Choose a number to resume it, or anything else to cancel.');
+  assert.equal(lines.at(-1), 'Enter a number to resume that session, or press Enter to cancel.');
   assert.deepEqual(empty, ['No earlier session can be resumed.']);
   assert.deepEqual(refused, ['The provider cannot resume sessions.']);
 });
 
-test('/resume lists the earlier sessions and resumes the one chosen by number, while other input cancels the choice', async () => {
+test('/resume resumes the session whose number is entered, and an empty line, an unlisted number or other input ends the choice unsent', async () => {
   // Arrange
   const backend = new FakeBackend();
   const provider = new FakeProvider();
@@ -583,16 +584,27 @@ test('/resume lists the earlier sessions and resumes the one chosen by number, w
   await host.start();
   backend.index = indexCurrentBinding(backend.index, { ...backend.binding!, providerSessionId: 'earlier', turnsCompleted: 3 }, timestamp);
   provider.descriptions.set('earlier', { title: 'Disco Elysium save state review', lastActiveAt: '2026-12-22T10:00:00.000Z' });
+  let questions = 0;
+  provider.current.action = async () => { questions += 1; return { kind: 'completed', text: 'answered' }; };
   const { input, output, read } = clientStreams();
   const running = runTextClient(host, { input, output, terminal: false });
+  const prompts = (): number => read().split('Enter a number to resume that session').length - 1;
 
   // Act
   input.write('/resume\n');
-  await until(() => read().includes('Choose a number to resume it'));
-  input.write('not a number\n');
+  await until(() => prompts() === 1);
+  input.write('\n');
   await until(() => read().includes('Resume cancelled.'));
   input.write('/resume\n');
-  await until(() => read().split('Choose a number to resume it').length === 3);
+  await until(() => prompts() === 2);
+  input.write('9\n');
+  await until(() => read().includes('No listed session has that number. Resume cancelled.'));
+  input.write('/resume\n');
+  await until(() => prompts() === 3);
+  input.write('2.\n');
+  await until(() => read().includes('Resume cancelled; that entry was not sent.'));
+  input.write('/resume\n');
+  await until(() => prompts() === 4);
   input.write('1\n');
   await until(() => read().includes('[Resumed: Disco Elysium save state review.]'));
   input.write('/quit\n');
@@ -600,9 +612,66 @@ test('/resume lists the earlier sessions and resumes the one chosen by number, w
 
   // Assert
   assert.match(read(), /1\. \d{4}-\d{2}-\d{2} \d{2}:\d{2} {2}Disco Elysium save state review \(3 turns\)/);
+  assert.equal(read().split('Resume cancelled').length - 1, 3);
+  assert.equal(questions, 0);
   assert.deepEqual(provider.calls, [null, 'earlier']);
   assert.equal(backend.binding?.providerSessionId, 'earlier');
   assert.ok(read().includes('/resume'), 'the prompt names the command');
+});
+
+test('/resume during a running question refuses to list sessions', async () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const provider = new FakeProvider();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash,
+    providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
+  await host.start();
+  backend.index = indexCurrentBinding(backend.index, { ...backend.binding!, providerSessionId: 'earlier', turnsCompleted: 3 }, timestamp);
+  provider.descriptions.set('earlier', { title: 'Disco Elysium save state review', lastActiveAt: '2026-12-22T10:00:00.000Z' });
+  const answer = deferred<{ kind: 'completed'; text: string }>();
+  let sent = false;
+  provider.current.action = async () => { sent = true; return answer.promise; };
+  const { input, output, read } = clientStreams();
+  const running = runTextClient(host, { input, output, terminal: false });
+
+  // Act
+  input.write('What should I do next?\n');
+  await until(() => sent);
+  input.write('/resume\n');
+  await until(() => read().includes('A question is still being answered. Resume after it finishes.'));
+  answer.resolve({ kind: 'completed', text: 'answered' });
+  await until(() => read().includes('answered'));
+  input.write('/quit\n');
+  await running;
+
+  // Assert
+  assert.equal(read().includes('Earlier sessions, latest first:'), false);
+  assert.deepEqual(provider.calls, [null]);
+});
+
+test('/quit shuts the host down without printing the status changes of its shutdown', async () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const provider = new FakeProvider();
+  // As the real provider does, the session reports a credential source, which the shutdown's provider suppression clears.
+  provider.configure = session => { Object.assign(session, { credentialSource: 'none' }); };
+  const host = new SessionHost({ backend: backend.asRuntime(), provider, instructionsSha256: instructionHash,
+    providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {}, delay: async () => {} });
+  await host.start();
+  const { input, output, read } = clientStreams();
+  const running = runTextClient(host, { input, output, terminal: false });
+  await until(() => read().includes('Enter a question.'));
+  const beforeQuit = read();
+  const statusBeforeQuit = JSON.stringify(host.status);
+
+  // Act
+  input.write('/quit\n');
+  await running;
+
+  // Assert
+  assert.equal(backend.events.at(-1), 'shutdown');
+  assert.notEqual(JSON.stringify(host.status), statusBeforeQuit, 'the shutdown changed the status');
+  assert.equal(read(), beforeQuit);
 });
 
 test('status carries the journal/events remedy once when the capacity readout already names it', () => {
