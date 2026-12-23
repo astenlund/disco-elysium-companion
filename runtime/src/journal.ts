@@ -9,7 +9,7 @@ import { EventReader, type EventRead } from './event-reader.ts';
 import { FilePublisher } from './files.ts';
 import { isOpaqueToken, newIdentity, type ProcessIdentities } from './identity.ts';
 import { acknowledgementPrefix, eventFileName, eventFileSequence, eventRewriteMetadata, JournalDocumentError, logicalOutboxSequence, parseEventDescription, parseJournalCursor, parseJournalHeader, type EventDescription, type EventMetadata, type JournalCursor, type JournalHeader } from './journal-records.ts';
-import { asInt64, asInteger, isLowerHex, jsonBudgets, parseStrictJson, readBoundedFile, StrictJsonError, utcNow } from './json.ts';
+import { asInt64, isLowerHex, jsonBudgets, parseStrictJson, readBoundedFile, StrictJsonError, utcNow } from './json.ts';
 import { isForeignEventsEntry } from './platform/publication-residue.ts';
 import { SerialQueue } from './serial.ts';
 

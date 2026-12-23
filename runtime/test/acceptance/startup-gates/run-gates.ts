@@ -1,4 +1,4 @@
-// Private acceptance harness for the Coordinator startup gates. It copies the companion's core and adapter into a fresh
+// Private acceptance harness for the Coordinator startup gates. It installs the adapter into a fresh
 // companion root under the repository's .tmp, points that root's adapter at a folder of staged save copies, enables the
 // watcher, hands consumption to the runtime, stages the newest supplied save, then runs gate-main.ts through every gate in
 // sequence with the synthetic provider and records each run in a report.
@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { openBackend } from '../../../src/backend/index.ts';
-import { testHelperImage } from '../../support/native-helper.ts';
+import { testNativeImages } from '../../support/native-helper.ts';
+import { runCore } from '../../support/stub-adapter.ts';
 import { healthy } from './healthy.ts';
 import { testChildEnvironment } from '../../support/contained-environment.ts';
 
@@ -83,8 +84,9 @@ const reportPath = path.join(output, 'report.json');
 const report: Record<string, unknown> = { root, saveSource, startedAt: new Date().toISOString() };
 await fs.mkdir(root, { recursive: true });
 await fs.mkdir(emptyProviderConfig);
-await fs.cp(path.join(repository, 'core'), path.join(root, 'core'), { recursive: true, errorOnExist: true, force: false });
-await fs.cp(path.join(repository, 'adapters', 'disco_elysium'), path.join(root, 'adapters', 'disco_elysium'), { recursive: true, errorOnExist: true, force: false });
+await fs.mkdir(path.join(root, 'adapters', 'disco_elysium'), { recursive: true });
+await fs.copyFile(path.join(repository, 'adapters', 'disco_elysium', 'adapter.json'), path.join(root, 'adapters', 'disco_elysium', 'adapter.json'));
+await execute('go', ['run', '-C', path.join(repository, 'adapters', 'disco_elysium', 'native'), './install', '-CompanionRoot', root], { windowsHide: true });
 const saveDirectory = path.join(root, 'copied-saves');
 await fs.mkdir(saveDirectory);
 const adapterPath = path.join(root, 'adapters', 'disco_elysium', 'adapter.json');
@@ -98,10 +100,9 @@ assert.equal(config.watcher.enabled, true);
 await fs.writeFile(configPath, JSON.stringify(config) + newline, { flag: 'wx' });
 await fs.copyFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), path.join(root, 'runtime', 'instructions', 'runtime-mode.md'));
 await fs.writeFile(path.join(root, 'CLAUDE.md'), 'Private copied-root acceptance fixture. Use only supplied state.' + newline, { flag: 'wx' });
-const switchScript = path.join(root, 'core', 'Set-CompanionConsumer.ps1');
-await execute('pwsh', ['-NoProfile', '-File', switchScript, '-CompanionRoot', root, '-Owner', 'runtime'], { cwd: root, env: product(), windowsHide: true });
-await execute('pwsh', ['-NoProfile', '-File', switchScript, '-CompanionRoot', root, '-Owner', 'bridge', '-DeliveryConfirmed'], { cwd: root, env: product(), windowsHide: true });
-const backend = await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImage: await testHelperImage() });
+await runCore(root, 'consumer', '-Owner', 'runtime');
+await runCore(root, 'consumer', '-Owner', 'bridge', '-DeliveryConfirmed');
+const backend = await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImages: await testNativeImages() });
 const handover = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
 assert.equal(handover.consumerResult?.success, true);
 const safetyRecord = path.join(backend.scope.dataRoot, 'state-safety.json');
@@ -122,8 +123,8 @@ await stage(0, false);
 // Run helpers.
 const runs: Event[] = [];
 /** Runs target-process.ps1 and resolves with its JSON line; it never rejects, so a pending call cannot end the driver. */
-async function act(script: string, action: 'kill' | 'suspend', waitMs: number): Promise<Event> {
-  const { stdout } = await execute('pwsh', ['-NoProfile', '-File', targetScript, '-Root', root, '-Script', script, '-Action', action, '-WaitMs', String(waitMs)],
+async function act(subcommand: 'publish' | 'settle', action: 'kill' | 'suspend', waitMs: number): Promise<Event> {
+  const { stdout } = await execute('pwsh', ['-NoProfile', '-File', targetScript, '-Root', root, '-Subcommand', subcommand, '-Action', action, '-WaitMs', String(waitMs)],
     { env: product(), windowsHide: true, timeout: waitMs + helperGraceMs }).catch((error: unknown) => ({ stdout: String((error as { stdout?: string }).stdout ?? '') }));
   const text = stdout.trim();
   if (text === '') { return { found: null, helper: 'silent' }; }
@@ -280,13 +281,13 @@ await run('interaction-success', ['chat', '1', goSuccess], { onEvent: async even
   if (event['event'] === 'awaiting-go') { await stage(1, true); await fs.writeFile(goSuccess, ''); }
 } });
 // The suspend action is the run's first action, so the run always waits for the helper. A still-suspended settlement is ended
-// by finding it again by script and root rather than by a pid the runtime may already have released, both when the turn
+// by finding it again by subcommand and root rather than by a pid the runtime may already have released, both when the turn
 // ends and after the run whatever its outcome, so it can never reach the next run.
-const endSuspendedSettlement = (): Promise<Event> => act('Set-StateEventSettlement.ps1', 'kill', 1000);
+const endSuspendedSettlement = (): Promise<Event> => act('settle', 'kill', 1000);
 const goFailure = path.join(output, 'go-failure');
 await run('interaction-settlement-suspended', ['chat', '1', goFailure], { timeoutMs: longRunTimeoutMs, onEvent: async event => {
   if (event['event'] === 'awaiting-go') {
-    const suspended = act('Set-StateEventSettlement.ps1', 'suspend', 200000);
+    const suspended = act('settle', 'suspend', 200000);
     await stage(2, true);
     await fs.writeFile(goFailure, '');
     return suspended;
@@ -302,13 +303,14 @@ await endSuspendedSettlement();
 await run('recovery-after-suspended-settlement', ['chat', '1'], { timeoutMs: longRunTimeoutMs, expect: recoveredByTurn, after: 'interaction-settlement-suspended' });
 
 // Gate: a startup fault at acquisition. The publisher core call that startup acquisition makes is killed as soon as it
-// appears after the phase starts, and the restart is a recovery run.
+// appears, and the restart is a recovery run. The helper starts with the run, because a publisher that finds no new save
+// ends sooner than a helper can start. The check that the phase had begun shows that no earlier call was killed.
 await settle('publisher-killed-at-acquisition');
-let acquisitionKilled = false;
-await run('publisher-killed-at-acquisition', ['chat', '0'], { onEvent: event => {
-  if (event['event'] === 'phase' && event['phase'] === 'startupAcquisition' && !acquisitionKilled) { acquisitionKilled = true; return act('Publish-StateEvent.ps1', 'kill', 10000); }
-  return undefined;
-}, expect: record => firstAction(record)['found'] === true ? null : 'the publisher was not found and killed during startup acquisition' });
+let acquisitionStartedAt = Infinity;
+await run('publisher-killed-at-acquisition', ['chat', '0'], { onStart: () => act('publish', 'kill', 60000), onEvent: event => {
+  if (event['event'] === 'phase' && event['phase'] === 'startupAcquisition') { acquisitionStartedAt = Math.min(acquisitionStartedAt, Date.now()); }
+}, expect: record => firstAction(record)['found'] === true && Date.parse(String(firstAction(record)['actedAt'])) >= acquisitionStartedAt ? null
+  : 'the publisher was not found and killed during startup acquisition' });
 // The kill leaves a context correction, so this recovery is measured to the acknowledged turn that clears it.
 await run('recovery-after-publisher-kill', ['chat', '1'], { expect: recoveredByTurn, after: 'publisher-killed-at-acquisition' });
 

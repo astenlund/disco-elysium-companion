@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { RuntimeBackend } from '../../../src/backend/api.ts';
 import { runCli } from '../../../src/cli.ts';
-import { ensureNativeHelperImage } from '../../../src/native-image.ts';
+import { ensureNativeImages } from '../../../src/native-image.ts';
 import type { ProviderSession } from '../../../src/provider.ts';
 import { createChatRuntime, privateRuntimeStartup } from '../../../src/runtime.ts';
 import type { SessionHost } from '../../../src/session-host.ts';
@@ -59,7 +59,7 @@ async function waitFor(file: string): Promise<void> {
 }
 
 async function chat(root: string, turns: number, goFile: string | null): Promise<number> {
-  const image = await ensureNativeHelperImage({ build: true });
+  const images = await ensureNativeImages({ build: true });
   let host: SessionHost | null = null;
   let backend: RuntimeBackend | null = null;
   let provider: SyntheticProvider | null = null;
@@ -67,7 +67,7 @@ async function chat(root: string, turns: number, goFile: string | null): Promise
   try {
     const opened = await createChatRuntime(root, phase => emit({ event: 'phase', phase }), { [privateRuntimeStartup]: { providerFactory: (_text, _tools, current) => {
       backend ??= current; provider ??= new SyntheticProvider(current.supervisor, root); return provider;
-    } } }, image);
+    } } }, images);
     if (opened.result !== 'ready') { emit({ event: 'result', status: 'not-ready', result: opened.result }); return 3; }
     const current = opened.host;
     host = current;
@@ -141,13 +141,13 @@ async function chat(root: string, turns: number, goFile: string | null): Promise
 }
 
 async function providerRefusal(root: string): Promise<number> {
-  const image = await ensureNativeHelperImage({ build: true });
+  const images = await ensureNativeImages({ build: true });
   let provider: RefusingProvider | null = null;
   const started = performance.now();
   try {
     const opened = await createChatRuntime(root, phase => emit({ event: 'phase', phase }), { [privateRuntimeStartup]: { providerFactory: (_text, _tools, current) => {
       provider ??= new RefusingProvider(current.supervisor, root); return provider;
-    } } }, image);
+    } } }, images);
     emit({ event: 'result', status: 'completed', result: opened.result,
       starts: (provider as RefusingProvider | null)?.starts ?? 0, durationMs: performance.now() - started });
     if (opened.result === 'ready') { await opened.host.shutdown(); }

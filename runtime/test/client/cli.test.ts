@@ -14,7 +14,7 @@ import type { StartupProgress } from '../../src/startup-progress.ts';
 import { JournalForeignEntryError, JournalUnavailableError } from '../../src/journal.ts';
 import { capacityRemedy, journalEventsForeignEntryRemedy } from '../../src/text-client.ts';
 import { companionFixture } from '../support/companion.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testHelperImage, testNativeImages } from '../support/native-helper.ts';
 import { containProcessProfile, testChildEnvironment } from '../support/contained-environment.ts';
 
 // runCli launches the core through production code that takes no environment, so this process's own profile is contained.
@@ -183,7 +183,7 @@ test('an operator run settles through the shared cleanup rule, mapping its exit 
 
 /** Opens and closes a backend so the fixture's scope exists, then writes a file the runtime does not own into its journal/events. */
 async function strayJournalEvent(root: string): Promise<void> {
-  const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: root });
+  const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: root });
   const events = path.join(backend.scope.dataRoot, 'journal', 'events');
   await backend.shutdown(true);
   await fs.mkdir(events, { recursive: true });
@@ -223,7 +223,7 @@ test('a hand-over from the bridge over a stray journal/events file names the for
   // Arrange: release the fixture to the bridge, so consumer runtime hands over and then reads the journal.
   const fixture = await companionFixture('runtime-owned-empty');
   try {
-    const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
     try { assert.equal((await backend.startup({ kind: 'consumer', owner: 'bridge', abandonUndelivered: true })).consumerResult?.success, true); }
     finally { await backend.shutdown(true); }
     await strayJournalEvent(fixture.root);
@@ -249,7 +249,7 @@ test('chat on a bridge-owned root exits notOwner before any provider phase', { t
   const output: string[] = [];
   const progress: StartupProgress[] = [];
   try {
-    const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
     try { assert.equal((await backend.startup({ kind: 'consumer', owner: 'bridge', abandonUndelivered: true })).consumerResult?.success, true); }
     finally { await backend.shutdown(true); }
     await fs.mkdir(emptyConfig);

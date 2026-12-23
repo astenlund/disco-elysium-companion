@@ -17,6 +17,7 @@ import (
 	"strconv"
 
 	"companion-core/digests"
+	"companion-core/gobuild"
 	j "companion-core/jsondoc"
 	"companion-core/options"
 	"companion-core/validation"
@@ -111,27 +112,16 @@ func requireVersion(path string) error {
 
 // assemble fills a new folder with the package and checks that its validator starts.
 func assemble(adapter, folder string) error {
-	if err := build(filepath.Join(adapter, "native"), filepath.Join(folder, adapterExecutable)); err != nil {
+	if err := gobuild.Build(filepath.Join(adapter, "native"), filepath.Join(folder, adapterExecutable)); err != nil {
 		return err
 	}
-	if err := build(filepath.Join(adapter, "dump-tool"), filepath.Join(folder, dumpExecutable)); err != nil {
+	if err := gobuild.Build(filepath.Join(adapter, "dump-tool"), filepath.Join(folder, dumpExecutable)); err != nil {
 		return err
 	}
 	if err := os.CopyFS(filepath.Join(folder, referenceFolder), os.DirFS(filepath.Join(adapter, referenceFolder))); err != nil {
 		return err
 	}
 	return checkValidator(filepath.Join(folder, adapterExecutable))
-}
-
-// build compiles the main package of one module without reading the user's Go settings.
-func build(module, output string) error {
-	command := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-buildid=", "-o", output, ".")
-	command.Dir = module
-	command.Env = append(os.Environ(), "GOENV=off", "GOFLAGS=", "GOWORK=off", "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
-	if message, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("go build in %s: %w\n%s", module, err, message)
-	}
-	return nil
 }
 
 // checkValidator completes the handshake that the core requires and lets the validator end.

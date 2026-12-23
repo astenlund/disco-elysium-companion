@@ -38,7 +38,7 @@ func TestTheCoreMatchesThePowerShellCore(t *testing.T) {
 	for _, name := range slices.Sorted(maps.Keys(scenarios)) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, goCore{})
+			f := newFixture(t)
 
 			scenarios[name](f)
 

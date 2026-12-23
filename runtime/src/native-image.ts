@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { goToolchain, helperImageFile, helperModule, nativeSourceModules, readNativeHelperRelease, type NativeHelperRelease } from './compiled-image-release.ts';
+import { goToolchain, nativePrograms, nativeSourceModules, readNativeRelease, type ImagePin, type NativeProgramName, type NativeRelease } from './compiled-image-release.ts';
 import { normalizedGoSourceHash } from './go-source.ts';
 import { guardScopeToken } from './guard.ts';
 import { hasExactKeys, parseStrictJson } from './json.ts';
@@ -25,13 +25,16 @@ const buildDeadlineMs = 600_000;
 const killWaitMs = 30_000;
 const ownerRecord = 'owner.json';
 
-/** The verified image: its canonical path, pinned digest and the file identity hashed through one descriptor. */
-export interface HelperImage {
+/** One verified image: its canonical path, pinned digest and the file identity hashed through one descriptor. */
+export interface NativeImage {
   readonly path: string;
   readonly sha256: string;
   readonly volume: string;
   readonly fileId: string;
 }
+
+/** The verified images of all native programs of one installation. */
+export type NativeImages = Readonly<Record<NativeProgramName, NativeImage>>;
 
 export interface NativeImageOptions {
   /** Whether a missing or pin-failing image may be built; status passes false and never builds. */
@@ -43,7 +46,7 @@ export interface NativeImageOptions {
   readonly root?: string;
   /** @internal Tests only: the environment go.exe is resolved from. */
   readonly toolchainEnvironment?: NodeJS.ProcessEnv;
-  /** @internal Tests only: the build command's deadline. */
+  /** @internal Tests only: the deadline of each build command. */
   readonly buildDeadlineMs?: number;
 }
 
@@ -74,7 +77,7 @@ function admitDirectory(location: string): void {
 
 /**
  * Canonicalizes the installation root through its native final path, which resolves case, junctions and substituted
- * drives, and admits the root and runtime/native as ordinary directories.
+ * drives, and admits the root and the folders that hold the images as ordinary directories.
  */
 export function canonicalInstallationRoot(root = defaultInstallationRoot): string {
   let canonical: string;
@@ -83,6 +86,7 @@ export function canonicalInstallationRoot(root = defaultInstallationRoot): strin
   admitDirectory(canonical);
   admitDirectory(path.join(canonical, 'runtime'));
   admitDirectory(path.join(canonical, 'runtime', 'native'));
+  admitDirectory(path.join(canonical, 'core'));
   return canonical;
 }
 
@@ -102,7 +106,7 @@ function admitOrCreateDirectory(location: string): void {
  * Every .go file and go.mod under the native source modules, as forward-slash paths in ordinal order. Any other file
  * outside the directories the go command ignores could be a build input the manifest does not list, so it refuses.
  */
-export function helperSourcePaths(root: string): readonly string[] {
+export function nativeSourcePaths(root: string): readonly string[] {
   const found: string[] = [];
   const moduleFiles = new Set(nativeSourceModules.map(module => `${module}/go.mod`));
   const walk = (relative: string, ignored: boolean): void => {
@@ -125,8 +129,8 @@ function goIgnoredDirectory(name: string): boolean {
   return name === 'testdata' || name.startsWith('_') || name.startsWith('.');
 }
 
-/** The LF-normalized digest of one helper source, as the manifest records it. */
-export function helperSourceDigest(root: string, relative: string): string {
+/** The LF-normalized digest of one native source, as the manifest records it. */
+export function nativeSourceDigest(root: string, relative: string): string {
   let bytes: Buffer;
   try { bytes = readFileSync(path.join(root, relative)); }
   catch { throw refuse('sourceMismatch'); }
@@ -135,13 +139,12 @@ export function helperSourceDigest(root: string, relative: string): string {
   catch { throw refuse('sourceMismatch'); }
 }
 
-/** Requires the checkout's helper source set and every digest to equal the manifest, before any cached image is accepted. */
-export function verifyHelperSources(root: string, release: NativeHelperRelease): void {
-  const listed = release.helper.sources.map(source => source.path);
-  const actual = helperSourcePaths(root);
-  if (listed.length !== actual.length || listed.some((source, index) => source !== actual[index])) { throw refuse('sourceMismatch'); }
-  for (const source of release.helper.sources) {
-    if (helperSourceDigest(root, source.path) !== source.sha256) { throw refuse('sourceMismatch'); }
+/** Requires the checkout's native source set and every digest to equal the manifest, before any cached image is accepted. */
+export function verifyNativeSources(root: string, release: NativeRelease): void {
+  const actual = nativeSourcePaths(root);
+  if (release.sources.length !== actual.length || release.sources.some((source, index) => source.path !== actual[index])) { throw refuse('sourceMismatch'); }
+  for (const source of release.sources) {
+    if (nativeSourceDigest(root, source.path) !== source.sha256) { throw refuse('sourceMismatch'); }
   }
 }
 
@@ -192,15 +195,26 @@ function isUnreadableImage(error: unknown): boolean {
  * rebuildUnreadable, an image that is present but cannot be read for a reason other than being held is also null, so the
  * build step replaces it; an image another process holds still refuses as in use.
  */
-function pinnedImage(location: string, release: NativeHelperRelease, rebuildUnreadable = false): HelperImage | null {
+function pinnedImage(location: string, sha256: string, rebuildUnreadable = false): NativeImage | null {
   let observed;
   try { observed = observeImageFile(location); }
   catch (error) {
     if (rebuildUnreadable && isUnreadableImage(error)) { return null; }
     throw error;
   }
-  if (observed === null || observed.sha256 !== release.helper.sha256) { return null; }
+  if (observed === null || observed.sha256 !== sha256) { return null; }
   return { path: location, sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId };
+}
+
+const imagePath = (root: string, name: NativeProgramName): string => path.join(root, nativePrograms[name].file);
+
+/** The programs whose published image is absent or fails its pin, and all images when there is no such program. */
+function pinnedImages(root: string, release: NativeRelease, rebuildUnreadable: boolean): { readonly images: NativeImages | null; readonly missing: readonly NativeProgramName[] } {
+  const image = (name: NativeProgramName): NativeImage | null => pinnedImage(imagePath(root, name), release.images[name].sha256, rebuildUnreadable);
+  const helper = image('helper');
+  const core = image('core');
+  if (helper !== null && core !== null) { return { images: { helper, core }, missing: [] }; }
+  return { images: null, missing: [...(helper === null ? ['helper'] as const : []), ...(core === null ? ['core'] as const : [])] };
 }
 
 /**
@@ -372,34 +386,47 @@ function runToolchain(go: string, args: readonly string[], cwd: string, environm
   });
 }
 
-/**
- * Compiles the helper into a build directory with the closed environment and the manifest's toolchain and flags, after
- * refusing a root too long to start the toolchain in its module directory and checking the toolchain version; returns
- * the output path. The pin tool and the build step share this one recipe.
- */
-export async function compileHelper(root: string, directory: string, go = resolveGo(), deadlineMs = buildDeadlineMs,
-  source: NodeJS.ProcessEnv = process.env, onAbandoned: () => void = () => {}): Promise<string> {
-  admitLaunchRoot(root, helperModule);
-  const environment = buildIo(() => goEnvironment(directory, go, source));
-  buildIo(() => disableTelemetry(environment));
-  const moduleDirectory = path.join(root, helperModule);
-  const version = await runToolchain(go, ['version'], moduleDirectory, environment, 60_000);
-  if (version.code === null && !version.expired) { throw refuse('toolchainMissing'); }
-  if (version.abandoned) { onAbandoned(); }
-  if (version.expired) { throw refuse('buildFailed'); }
-  if (version.code !== 0 || version.stdout.trim() !== `go version ${goToolchain.version} ${goToolchain.target}`) { throw refuse('toolchainVersion'); }
-  const output = path.join(directory, path.basename(helperImageFile));
-  const compiled = await runToolchain(go, ['build', ...goToolchain.flags, '-o', output, '.'], moduleDirectory, environment, deadlineMs);
-  if (compiled.abandoned) { onAbandoned(); }
-  if (compiled.expired || compiled.code !== 0) { throw refuse('buildFailed'); }
-  return output;
+export interface CompileOptions {
+  /** Defaults to the go.exe on the inherited PATH. */
+  readonly go?: string;
+  readonly deadlineMs?: number;
+  readonly source?: NodeJS.ProcessEnv;
+  readonly onAbandoned?: () => void;
 }
 
 /**
- * With the image already pinned, no build runs and so no build sweep would: a runtime killed after publishing its image
+ * Compiles programs into a build directory with the closed environment and the manifest's toolchain and flags, after
+ * refusing a root too long to start the toolchain in their module directories and checking the toolchain version. Each
+ * output has the file name of its image; the result lists their paths in the order of the names. The pin tool and the
+ * build step share this one recipe.
+ */
+export async function compilePrograms(root: string, directory: string, names: readonly NativeProgramName[], options: CompileOptions = {}): Promise<readonly string[]> {
+  for (const name of names) { admitLaunchRoot(root, nativePrograms[name].module); }
+  const go = options.go ?? resolveGo();
+  const environment = buildIo(() => goEnvironment(directory, go, options.source));
+  buildIo(() => disableTelemetry(environment));
+  const version = await runToolchain(go, ['version'], root, environment, 60_000);
+  if (version.code === null && !version.expired) { throw refuse('toolchainMissing'); }
+  if (version.abandoned) { options.onAbandoned?.(); }
+  if (version.expired) { throw refuse('buildFailed'); }
+  if (version.code !== 0 || version.stdout.trim() !== `go version ${goToolchain.version} ${goToolchain.target}`) { throw refuse('toolchainVersion'); }
+  const outputs: string[] = [];
+  for (const name of names) {
+    const output = path.join(directory, path.posix.basename(nativePrograms[name].file));
+    const compiled = await runToolchain(go, ['build', ...goToolchain.flags, '-o', output, '.'], path.join(root, nativePrograms[name].module), environment,
+      options.deadlineMs ?? buildDeadlineMs);
+    if (compiled.abandoned) { options.onAbandoned?.(); }
+    if (compiled.expired || compiled.code !== 0) { throw refuse('buildFailed'); }
+    outputs.push(output);
+  }
+  return outputs;
+}
+
+/**
+ * With every image already pinned, no build runs and so no build sweep would: a runtime killed after publishing its images
  * but before removing its build directory would leave that directory indefinitely. When claims remain, the guard is
  * tried without waiting and the claimed directories are swept; a held guard or a failed sweep is only reported, since
- * the image is already usable.
+ * the images are already usable.
  */
 async function sweepLeftoverBuilds(root: string, report: (message: string) => void): Promise<void> {
   const buildRoot = path.join(root, buildFolder);
@@ -446,58 +473,71 @@ function removeFailedImage(location: string, hashed: { readonly volume: string; 
   }
 }
 
-/**
- * Returns the verified helper image. The source set and digests are checked against the manifest first, so a cached
- * image is never accepted for changed sources; then a present image matching its pin is used as is, and otherwise
- * chat, consumer and repair build it while status refuses. An image another process holds refuses as in use in both.
- */
-export async function ensureNativeHelperImage(options: NativeImageOptions): Promise<HelperImage> {
-  const root = canonicalInstallationRoot(options.root);
-  const release = readNativeHelperRelease(root);
-  verifyHelperSources(root, release);
-  const image = path.join(root, helperImageFile);
-  const ready = pinnedImage(image, release, options.build);
-  if (ready !== null) {
-    if (options.build) { await sweepLeftoverBuilds(root, options.onDiagnostic ?? (() => {})); }
-    return ready;
+/** Publishes a build output that matches its pin. A hard link creates the image and never replaces one published meanwhile. */
+function publishImage(output: string, location: string, pin: ImagePin): void {
+  const observed = observeImageFile(output, 'buildOutput');
+  if (observed === null || observed.sha256 !== pin.sha256 || observed.bytes !== pin.bytes) { throw refuse('outputMismatch'); }
+  try { linkSync(output, location); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') { throw refuse('publicationFailed'); } }
+}
+
+/** Builds and publishes the missing images in one claimed build directory. The caller holds the build guard. */
+async function buildImages(root: string, buildRoot: string, release: NativeRelease, missing: readonly NativeProgramName[], options: NativeImageOptions): Promise<void> {
+  const go = resolveGo(options.toolchainEnvironment);
+  const { directory, claim } = buildIo(() => createBuildDirectory(buildRoot));
+  let abandoned = false;
+  try {
+    const outputs = await compilePrograms(root, directory, missing, { go, onAbandoned: () => { abandoned = true; },
+      ...(options.buildDeadlineMs === undefined ? {} : { deadlineMs: options.buildDeadlineMs }),
+      ...(options.toolchainEnvironment === undefined ? {} : { source: options.toolchainEnvironment }) });
+    for (const [index, name] of missing.entries()) { publishImage(outputs[index]!, imagePath(root, name), release.images[name]); }
+  } finally {
+    // A toolchain process ended at the deadline can hold its files briefly. A directory that still cannot be removed
+    // keeps its claim, so the next build's sweep removes both instead of this cleanup replacing the build's outcome.
+    // An abandoned process may still be writing, so its directory and claim are always left for a later sweep.
+    if (abandoned) { options.onDiagnostic?.(`Left ${path.basename(directory)} in .tmp/native-build: its toolchain process outlived the deadline.`); }
+    else {
+      try {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        rmSync(claim, { force: true });
+      } catch { /* Left claimed for the next build's sweep. */ }
+    }
   }
-  if (!options.build) { throw refuse(observeImageFile(image) === null ? 'imageAbsent' : 'imagePinMismatch'); }
+}
+
+/**
+ * Returns the verified images of the native programs. The source set and digests are checked against the manifest first,
+ * so a cached image is never accepted for changed sources; then images matching their pins are used as they are, and
+ * chat, consumer and repair build the others while status refuses. An image another process holds refuses as in use in
+ * both.
+ */
+export async function ensureNativeImages(options: NativeImageOptions): Promise<NativeImages> {
+  const root = canonicalInstallationRoot(options.root);
+  const release = readNativeRelease(root);
+  verifyNativeSources(root, release);
+  const present = pinnedImages(root, release, options.build);
+  if (present.images !== null) {
+    if (options.build) { await sweepLeftoverBuilds(root, options.onDiagnostic ?? (() => {})); }
+    return present.images;
+  }
+  if (!options.build) { throw refuse(present.missing.some(name => observeImageFile(imagePath(root, name)) === null) ? 'imageAbsent' : 'imagePinMismatch'); }
   const releaseGuard = await takeBuildGuard(root);
   try {
     // Another start may have finished the build while this one waited for the guard.
-    const built = pinnedImage(image, release, true);
-    if (built !== null) { return built; }
+    const { images, missing } = pinnedImages(root, release, true);
+    if (images !== null) { return images; }
     admitOrCreateDirectory(path.join(root, '.tmp'));
     const buildRoot = path.join(root, buildFolder);
     admitOrCreateDirectory(buildRoot);
     sweepBuildDirectories(buildRoot, options.onDiagnostic ?? (() => {}));
-    const failed = failedImageIdentity(image);
-    if (failed !== null) { removeFailedImage(image, failed); }
-    options.onBuildStart?.();
-    const go = resolveGo(options.toolchainEnvironment);
-    const { directory, claim } = buildIo(() => createBuildDirectory(buildRoot));
-    let abandoned = false;
-    try {
-      const output = await compileHelper(root, directory, go, options.buildDeadlineMs, options.toolchainEnvironment, () => { abandoned = true; });
-      const observed = observeImageFile(output, 'buildOutput');
-      if (observed === null || observed.sha256 !== release.helper.sha256 || observed.bytes !== release.helper.bytes) { throw refuse('outputMismatch'); }
-      // A hard link publishes create-only: it never replaces an image another start published meanwhile.
-      try { linkSync(output, image); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') { throw refuse('publicationFailed'); } }
-    } finally {
-      // A toolchain process ended at the deadline can hold its files briefly. A directory that still cannot be removed
-      // keeps its claim, so the next build's sweep removes both instead of this cleanup replacing the build's outcome.
-      // An abandoned process may still be writing, so its directory and claim are always left for a later sweep.
-      if (abandoned) { options.onDiagnostic?.(`Left ${path.basename(directory)} in .tmp/native-build: its toolchain process outlived the deadline.`); }
-      else {
-        try {
-          rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-          rmSync(claim, { force: true });
-        } catch { /* Left claimed for the next build's sweep. */ }
-      }
+    for (const name of missing) {
+      const failed = failedImageIdentity(imagePath(root, name));
+      if (failed !== null) { removeFailedImage(imagePath(root, name), failed); }
     }
-    const published = pinnedImage(image, release);
-    if (published === null) { throw refuse('publicationFailed'); }
-    return published;
+    options.onBuildStart?.();
+    await buildImages(root, buildRoot, release, missing, options);
+    const published = pinnedImages(root, release, false);
+    if (published.images === null) { throw refuse('publicationFailed'); }
+    return published.images;
   } finally { await releaseGuard(); }
 }

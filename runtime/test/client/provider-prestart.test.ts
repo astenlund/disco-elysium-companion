@@ -13,17 +13,18 @@ function binding(sessionId = 'saved-session') {
     needsState: false, instructionsSha256: instructionHash, stateGeneration: generation };
 }
 
-test('chat backend options carry only a supplied verified image', () => {
+test('chat backend options carry only supplied verified images', () => {
   // Arrange
-  const image = { path: 'C:/fixture/runtime/native/companion-helper.exe', sha256: 'a'.repeat(64), volume: '1', fileId: '2' };
+  const image = { path: 'C:/fixture/program.exe', sha256: 'a'.repeat(64), volume: '1', fileId: '2' };
+  const images = { helper: image, core: image };
 
   // Act
   const ordinary = chatBackendOptions('C:/fixture', () => {}, () => {}, undefined);
-  const built = chatBackendOptions('C:/fixture', () => {}, () => {}, undefined, image);
+  const built = chatBackendOptions('C:/fixture', () => {}, () => {}, undefined, images);
 
   // Assert
-  assert.equal(ordinary.nativeImage, undefined);
-  assert.equal(built.nativeImage, image);
+  assert.equal(ordinary.nativeImages, undefined);
+  assert.equal(built.nativeImages, images);
   assert.equal(Object.getOwnPropertySymbols(ordinary).length + Object.getOwnPropertySymbols(built).length, 0);
 });
 

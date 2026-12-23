@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { openBackend, readBackendStatus } from '../src/backend/index.ts';
 import { runCli } from '../src/cli.ts';
-import { helperImageFile, helperModule } from '../src/compiled-image-release.ts';
+import { nativePrograms } from '../src/compiled-image-release.ts';
 import { ConfigurationError, loadRuntimeConfig } from '../src/config.ts';
 import { admitLaunchRoot, installationRootBound, launchDirectoryRefusal, maxLaunchDirectoryLength, maxLaunchExecutableLength } from '../src/launch-directory.ts';
-import type { HelperImage } from '../src/native-image.ts';
+import type { NativeImage } from '../src/native-image.ts';
 import { pathOfLength } from './support/launch-length.ts';
 import { testChildEnvironment } from './support/contained-environment.ts';
 
@@ -30,10 +30,10 @@ async function openWith(rootLength: number, imageLength = 120): Promise<Opened> 
     const root = pathOfLength(scratch, 'launch-root-', rootLength);
     await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
     await fs.copyFile(configFile, path.join(root, 'runtime', 'companion.config.json'));
-    const image: HelperImage = { path: pathOfLength(scratch, 'image-', imageLength - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
+    const image: NativeImage = { path: pathOfLength(scratch, 'image-', imageLength - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
     let launches = 0;
     try {
-      await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImage: image, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
+      await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImages: { helper: image, core: image }, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
       throw new Error('The backend opened unexpectedly.');
     }
     catch (error) {
@@ -50,8 +50,8 @@ async function expectedInstallationBound(): Promise<number> {
   const adapter = (await loadRuntimeConfig(configFile)).adapter;
   const depth = (relative: string): number => path.join('', relative).length + 1;
 
-  return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - depth(path.join('adapters', adapter)), maxLaunchDirectoryLength - depth(helperModule),
-    maxLaunchExecutableLength - depth(helperImageFile));
+  return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - depth(path.join('adapters', adapter)), maxLaunchDirectoryLength - depth(nativePrograms.helper.module),
+    maxLaunchExecutableLength - depth(nativePrograms.helper.file));
 }
 
 /** Runs one CLI command on a root of `rootLength` characters holding the checked-in configuration, in a folder of this run's own. */
@@ -119,11 +119,11 @@ describe('installation launch admission at the command line', () => {
       const root = pathOfLength(scratch, 'launch-root-', 120);
       await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
       await fs.copyFile(configFile, path.join(root, 'runtime', 'companion.config.json'));
-      const image: HelperImage = { path: pathOfLength(scratch, 'image-', maxLaunchExecutableLength + 1 - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
+      const image: NativeImage = { path: pathOfLength(scratch, 'image-', maxLaunchExecutableLength + 1 - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
       let launches = 0;
 
       // Act
-      const reading = readBackendStatus(root, { nativeImage: image, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
+      const reading = readBackendStatus(root, { nativeImages: { helper: image, core: image }, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
 
       // Assert
       await assert.rejects(reading, error => error instanceof ConfigurationError && error.message.includes(`has ${maxLaunchExecutableLength + 1} characters`));

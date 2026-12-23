@@ -5,7 +5,7 @@ import { asInteger, hasExactKeys, parseStrictJson, stringifyJson, type JsonBudge
 import { admitLaunchExecutable } from './launch-directory.ts';
 import { NativeHelperUnavailableError } from './native-helper-error.ts';
 import { SupervisorError } from './supervisor-error.ts';
-import { observeImageFile, type HelperImage } from './native-image.ts';
+import { observeImageFile, type NativeImage } from './native-image.ts';
 
 /** Requests a caller may send; bindScope belongs to this module. */
 export type HelperOperation = 'admit' | 'hash' | 'inventory' | 'eventMetadata' | 'eventBatch' | 'publish' | 'codec' | 'contextPreparation'
@@ -66,7 +66,7 @@ export function withoutHome(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** @internal Starts one service process from the image; tests substitute a scripted service. */
-export type ServiceSpawn = (image: HelperImage, nonce: string, companionRoot: string) => ChildProcessWithoutNullStreams;
+export type ServiceSpawn = (image: NativeImage, nonce: string, companionRoot: string) => ChildProcessWithoutNullStreams;
 
 const spawnService: ServiceSpawn = (image, nonce, companionRoot) =>
   spawn(image.path, ['service', nonce, companionRoot], { env: withoutHome(process.env), shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -234,7 +234,7 @@ type Phase = 'ready' | 'replacing' | 'exhausted' | 'closed';
  * request in flight. A failure restarts the service at most once; renewal at the sequence bound is not a failure.
  */
 export class NativeHelper {
-  private readonly image: HelperImage;
+  private readonly image: NativeImage;
   private readonly sequenceLimit: number;
   private readonly spawnService: ServiceSpawn;
   /** The canonical companion root every service of this helper is started for; it confines their path-bearing requests. */
@@ -248,7 +248,7 @@ export class NativeHelper {
   private retiring: Promise<void> | null = null;
   private waiters: (() => void)[] = [];
 
-  private constructor(image: HelperImage, companionRoot: string, sequenceLimit: number, launcher: ServiceSpawn) {
+  private constructor(image: NativeImage, companionRoot: string, sequenceLimit: number, launcher: ServiceSpawn) {
     this.image = image;
     this.companionRoot = companionRoot;
     this.sequenceLimit = sequenceLimit;
@@ -259,7 +259,7 @@ export class NativeHelper {
    * Starts and verifies the service from an image whose pin the caller has already checked. The sequence limit and the
    * launcher exist for tests: a low limit drives renewal, and a launcher substitutes a scripted service.
    */
-  static async start(image: HelperImage, companionRoot: string, sequenceLimit = Number.MAX_SAFE_INTEGER, launcher: ServiceSpawn = spawnService): Promise<NativeHelper> {
+  static async start(image: NativeImage, companionRoot: string, sequenceLimit = Number.MAX_SAFE_INTEGER, launcher: ServiceSpawn = spawnService): Promise<NativeHelper> {
     admitLaunchExecutable(image.path);
     const helper = new NativeHelper(image, companionRoot, sequenceLimit, launcher);
     helper.current = await helper.launch();

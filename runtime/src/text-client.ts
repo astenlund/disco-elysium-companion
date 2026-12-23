@@ -75,6 +75,8 @@ function formatOperational(operational: HostStatus['operational']): string {
 
 const restartRemedy = 'Use /quit and restart chat to attempt recovery; if it remains unavailable, run repair after exit.';
 
+export const adapterPackageRemedy = 'The adapter package is missing or damaged. Install it as README.md describes, then ask again.';
+
 /** The remedy of a provider start that provider safety refused, shared by the notice and the status line. */
 export function formatSafetyRefusal(remedy: SafetyRefusalRemedy): string {
   return remedy === 'retryable'
@@ -94,6 +96,9 @@ export function formatJournalForeignEntry(status: Pick<HostStatus, 'freshness' |
 }
 
 export function formatStatus(status: HostStatus): string {
+  const { freshness } = status;
+  const failure = freshness.state === 'failed' ? ` (${freshness.class}: ${freshness.reason})` : '';
+  const packageRemedy = freshness.state === 'failed' && freshness.class === 'config' && freshness.reason === 'adapter-release-corrupt' ? ` ${adapterPackageRemedy}` : '';
   const fault = status.journal.fault === null ? '' : ` (${status.journal.fault})`;
   // A live repairFailed fault means an unfinished repair that resumes only at the next chat or repair start.
   const repairRemedy = status.journal.fault === 'repairFailed' ? ` State validation waits for an unfinished repair. ${restartRemedy}` : '';
@@ -101,7 +106,7 @@ export function formatStatus(status: HostStatus): string {
   const journalForeignEntry = formatJournalForeignEntry(status);
   const journalRemedy = journalForeignEntry === null ? '' : ` ${journalForeignEntry}`;
 
-  return `consumer: ${status.consumer}; state: ${status.freshness.state}; ${formatOperational(status.operational)}; journal: ${status.journal.state}${fault}; safety: ${status.stateSafety.state}; watcher: ${status.watcher}; provider: ${status.provider.state}; API-key source: ${credentialSourceLabel(status.provider.credentialSource)}; window recovery: ${status.windowRecovery?.state ?? 'unavailable'}; ${formatCapacity(status.capacity)}${repairRemedy}${journalRemedy}${safetyRemedy}`;
+  return `consumer: ${status.consumer}; state: ${freshness.state}${failure}; ${formatOperational(status.operational)}; journal: ${status.journal.state}${fault}; safety: ${status.stateSafety.state}; watcher: ${status.watcher}; provider: ${status.provider.state}; API-key source: ${credentialSourceLabel(status.provider.credentialSource)}; window recovery: ${status.windowRecovery?.state ?? 'unavailable'}; ${formatCapacity(status.capacity)}${packageRemedy}${repairRemedy}${journalRemedy}${safetyRemedy}`;
 }
 
 export interface TextClientOptions { readonly input?: Readable; readonly output?: Writable; readonly terminal?: boolean; readonly onAttached?: () => void }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { RuntimeBackend } from '../../src/backend/api.ts';
 import { NativeHelperUnavailableError } from '../../src/native-helper-error.ts';
-import { ensureNativeHelperImage, type HelperImage } from '../../src/native-image.ts';
+import { ensureNativeImages, type NativeImage } from '../../src/native-image.ts';
 import type { SessionHost } from '../../src/session-host.ts';
 import { openSyntheticChat } from './synthetic-chat.ts';
 import type { SyntheticProvider } from './synthetic-provider.ts';
@@ -110,7 +110,7 @@ async function completeOneTurn(backend: RuntimeBackend, host: SessionHost, provi
 }
 
 /** Opens the helper image for write without writing; while the service holds it, Windows sharing must refuse. */
-async function probeArtifactWrite(image: HelperImage): Promise<string> {
+async function probeArtifactWrite(image: NativeImage): Promise<string> {
   try {
     const handle = await fs.open(image.path, 'r+');
     await handle.close();
@@ -128,10 +128,10 @@ async function run(companionRoot: string, turns: 0 | 1, prestart: boolean): Prom
   try {
     const imageStarted = performance.now();
     let built = false;
-    const image = await ensureNativeHelperImage({ build: true, onBuildStart: () => { built = true; } });
+    const images = await ensureNativeImages({ build: true, onBuildStart: () => { built = true; } });
     emit({ event: 'image', built, imageMs: performance.now() - imageStarted, processMs: performance.now() });
     stage = 'chat-startup';
-    const chat = await openSyntheticChat(companionRoot, image, prestart, phase => { phases.push({ phase, processMs: performance.now() }); });
+    const chat = await openSyntheticChat(companionRoot, images, prestart, phase => { phases.push({ phase, processMs: performance.now() }); });
     host = chat.host;
     const readyBackend: RuntimeBackend = chat.backend;
     const readyProvider: SyntheticProvider = chat.provider;
@@ -151,7 +151,7 @@ async function run(companionRoot: string, turns: 0 | 1, prestart: boolean): Prom
       durations.turnMs = performance.now() - turnStarted;
     }
     stage = 'held-image-probe';
-    artifactWrite = await probeArtifactWrite(image);
+    artifactWrite = await probeArtifactWrite(images.helper);
     stage = 'shutdown';
     const shutdownStarted = performance.now();
     await host.shutdown();

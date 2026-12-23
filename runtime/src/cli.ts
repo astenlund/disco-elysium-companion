@@ -10,7 +10,7 @@ import { ConfigurationError, loadRuntimeConfig } from './config.ts';
 import { journalFailureReason } from './journal.ts';
 import { admitInstallationRoot } from './launch-directory.ts';
 import { classifyHelperFailure, finishAfterCleanup, NativeHelperUnavailableError } from './native-helper-error.ts';
-import { ensureNativeHelperImage, type HelperImage, type NativeImageOptions } from './native-image.ts';
+import { ensureNativeImages, type NativeImageOptions, type NativeImages } from './native-image.ts';
 import { createChatRuntime } from './runtime.ts';
 import { formatStartupProgress, StartupProgressReporter, type StartupProgressSink } from './startup-progress.ts';
 import { capacityRemedy, formatCapacity, formatCapacityOwed, formatJournalForeignEntry, journalEventsForeignEntryRemedy, runTextClient } from './text-client.ts';
@@ -71,18 +71,18 @@ export function formatCapacityRewind(result: CapacityRewindResult | null): strin
 }
 
 /**
- * The native build step of chat, consumer and repair: verifies the helper sources and image, building the image when it
+ * The native build step of chat, consumer and repair: verifies the native sources and images, building an image when it
  * is absent or fails its pin. Its own reporter emits nativeBuild only while a build runs and ends with the build terminal.
  * The image options exist for tests, which build into a copied installation.
  */
-export async function prepareNativeImage(progressSink: StartupProgressSink, diagnose: (text: string) => void,
-  imageOptions: Omit<NativeImageOptions, 'build' | 'onBuildStart' | 'onDiagnostic'> = {}): Promise<HelperImage> {
+export async function prepareNativeImages(progressSink: StartupProgressSink, diagnose: (text: string) => void,
+  imageOptions: Omit<NativeImageOptions, 'build' | 'onBuildStart' | 'onDiagnostic'> = {}): Promise<NativeImages> {
   const progress = new StartupProgressReporter(progressSink);
   let building = false;
   try {
-    const image = await ensureNativeHelperImage({ ...imageOptions, build: true, onBuildStart: () => { building = true; progress.phase('nativeBuild'); }, onDiagnostic: diagnose });
+    const images = await ensureNativeImages({ ...imageOptions, build: true, onBuildStart: () => { building = true; progress.phase('nativeBuild'); }, onDiagnostic: diagnose });
     if (building) { progress.finish('nativeHelperBuilt'); } else { progress.cancel(); }
-    return image;
+    return images;
   } catch (error) {
     if (building) { progress.finish('failed'); } else { progress.cancel(); }
     throw error;
@@ -127,10 +127,10 @@ async function runCliInternal(args: readonly string[], givenRoot: string,
     return 0;
   }
   if (command.kind === 'chat') {
-    const image = await prepareNativeImage(progressSink, diagnose);
+    const images = await prepareNativeImages(progressSink, diagnose);
     const progress = new StartupProgressReporter(progressSink);
     try {
-      const runtime = await createChatRuntime(companionRoot, phase => progress.phase(phase), {}, image);
+      const runtime = await createChatRuntime(companionRoot, phase => progress.phase(phase), {}, images);
       if (runtime.result === 'notOwner') { progress.finish('notOwner'); write('notOwner: Continue in the bridge client, or explicitly run consumer runtime to hand ownership over.'); return 1; }
       if (runtime.result === 'providerUnavailable') { progress.finish('providerUnavailable'); write('providerUnavailable: The provider could not start.'); return 1; }
       await runChatClient(runtime, host => runTextClient(host, { onAttached: () => progress.finish('ready') }));
@@ -138,8 +138,8 @@ async function runCliInternal(args: readonly string[], givenRoot: string,
     } catch (error) { progress.finish('failed'); throw error; }
   }
   if (command.kind === 'repair') { write('Repair may set aside undelivered journal changes if a capacity rewind is admitted, then disclose missing history with a current-state resync. Surviving exact core records remain replayable under their retained bindings. No capacity rewind is yet known.'); }
-  const nativeImage = await prepareNativeImage(progressSink, diagnose);
-  const backend = await openBackend({ companionRoot, nativeImage });
+  const nativeImages = await prepareNativeImages(progressSink, diagnose);
+  const backend = await openBackend({ companionRoot, nativeImages });
   const helper = backend.supervisor.nativeHelper;
   // Operator commands print no status line, so the journal/events remedy follows the capacity readout instead.
   const writeJournalForeignEntry = (): void => {

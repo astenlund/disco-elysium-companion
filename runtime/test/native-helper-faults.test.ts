@@ -12,7 +12,7 @@ import type { PayloadCodec } from '../src/codec.ts';
 import { FilePublisher } from '../src/files.ts';
 import { takeInstanceGuard, type InstanceGuard } from '../src/guard.ts';
 import { HelperRequestFailedError, NativeHelper } from '../src/native-helper.ts';
-import { observeImageFile, type HelperImage } from '../src/native-image.ts';
+import { observeImageFile, type NativeImage } from '../src/native-image.ts';
 import { ProcessSupervisor, SupervisorError, type OwnedProcess } from '../src/process.ts';
 import { RecoveryExecutor } from '../src/recovery-executor.ts';
 import type { RecoveryAction } from '../src/recovery-manifest.ts';
@@ -29,7 +29,7 @@ const childOptions = (mode: string, ...args: string[]) => ({ command: process.ex
 const pause = (milliseconds: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, milliseconds); });
 
 /** A bound helper whose service launches run behind proxies, with a supervisor, guard and publisher for one fixture scope. */
-async function faultHarness(launches: readonly ProxyLaunch[], image?: HelperImage) {
+async function faultHarness(launches: readonly ProxyLaunch[], image?: NativeImage) {
   const fixture = await companionFixture();
   const scratch = path.join(repository, '.tmp', `native-faults-${randomUUID()}`);
   let startedHelper: NativeHelper | null = null;

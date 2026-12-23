@@ -14,7 +14,7 @@ import { jsonBudgets, parseStrictJson, readBoundedFile, StrictJsonError, utcNow,
 import { admitInstallationRoot } from '../launch-directory.ts';
 import { NativeHelper, type ServiceSpawn } from '../native-helper.ts';
 import { finishAfterCleanup, type SettledStep } from '../native-helper-error.ts';
-import { ensureNativeHelperImage, type HelperImage } from '../native-image.ts';
+import { ensureNativeImages, type NativeImages } from '../native-image.ts';
 import { effectivelyUnfinished, parseOperation, pendingOperationSafety, type OperationRecord } from '../operation-records.ts';
 import type { OperationInventory } from '../operations.ts';
 import { carryReleaseState } from '../recovery-manifest.ts';
@@ -300,18 +300,19 @@ export async function readAdmittedRuntimeStatus(scope: RuntimeScope, inspector: 
 
 /** Test seams for the helper standalone status starts; production passes neither. */
 export interface StatusHelperOptions {
-  readonly nativeImage?: HelperImage;
+  readonly nativeImages?: NativeImages;
   readonly nativeLauncher?: ServiceSpawn;
 }
 
 /**
- * Standalone status is a read-only reader: it starts its own helper service from a verified image without any build
+ * Standalone status is a read-only reader: it starts its own helper service from the verified images without any build
  * step and never binds it, so it can never mutate. An absent or failing image refuses before scope discovery.
  */
 export async function readRuntimeStatus(companionRoot: string, options: StatusHelperOptions = {}): Promise<StandaloneRuntimeStatus> {
   const config = await loadRuntimeConfig(path.join(companionRoot, 'runtime', 'companion.config.json'));
   admitInstallationRoot(companionRoot, config.adapter);
-  const helper = await NativeHelper.start(options.nativeImage ?? await ensureNativeHelperImage({ build: false }), companionRoot, undefined, options.nativeLauncher);
+  const images = options.nativeImages ?? await ensureNativeImages({ build: false });
+  const helper = await NativeHelper.start(images.helper, companionRoot, undefined, options.nativeLauncher);
 
   return settleStatusRead(() => readStatusWithHelper(companionRoot, config, helper), () => helper.close(), helper);
 }

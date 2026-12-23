@@ -3,7 +3,7 @@ import type { RuntimeBackend } from './backend/api.ts';
 import { ClaudeProvider } from './claude-provider.ts';
 import { FileToolAdapter } from './file-tool-adapter.ts';
 import { classifyHelperFailure } from './native-helper-error.ts';
-import type { HelperImage } from './native-image.ts';
+import type { NativeImages } from './native-image.ts';
 import { assembleInstructions } from './instructions.ts';
 import { PendingProviderStart, selectPendingProviderStart } from './provider-lifecycle.ts';
 import type { Provider } from './provider.ts';
@@ -24,10 +24,10 @@ export interface PrivateRuntimeStartupOptions {
   };
 }
 
-/** @internal The verified image comes from the build step that ran before. */
+/** @internal The verified images come from the build step that ran before. */
 export function chatBackendOptions(companionRoot: string, onStatus: () => void, onInvalidated: (reason: Correction['reason']) => void,
-  onStartupPhase: ((phase: StartupPhase) => void) | undefined, nativeImage?: HelperImage, childEnvironment?: NodeJS.ProcessEnv): Parameters<typeof openBackend>[0] {
-  return { companionRoot, onStatus, onInvalidated, onStartupPhase, ...(nativeImage === undefined ? {} : { nativeImage }),
+  onStartupPhase: ((phase: StartupPhase) => void) | undefined, nativeImages?: NativeImages, childEnvironment?: NodeJS.ProcessEnv): Parameters<typeof openBackend>[0] {
+  return { companionRoot, onStatus, onInvalidated, onStartupPhase, ...(nativeImages === undefined ? {} : { nativeImages }),
     ...(childEnvironment === undefined ? {} : { childEnvironment }) };
 }
 
@@ -113,7 +113,7 @@ export async function startChatProvider(host: SessionHost, backend: RuntimeBacke
 }
 
 export async function createChatRuntime(companionRoot: string, onStartupPhase?: (phase: StartupPhase) => void,
-  privateOptions: PrivateRuntimeStartupOptions = {}, nativeImage?: HelperImage): Promise<ChatRuntime> {
+  privateOptions: PrivateRuntimeStartupOptions = {}, nativeImages?: NativeImages): Promise<ChatRuntime> {
   const reportPhase = onStartupPhase === undefined ? undefined : (phase: StartupPhase) => reportStartupPhase(onStartupPhase, phase);
   let host: SessionHost | null = null;
   let backend: RuntimeBackend | null = null;
@@ -123,7 +123,7 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
   try {
     const opened: RuntimeBackend = await openBackend(chatBackendOptions(companionRoot, () => host?.statusChanged(),
       (reason: Correction['reason']) => { pending?.abort(); if (host === null) { invalidatedBeforeHost = reason; } else { host.invalidate(reason); } }, reportPhase,
-      nativeImage, privateOptions[privateRuntimeStartup]?.childEnvironment));
+      nativeImages, privateOptions[privateRuntimeStartup]?.childEnvironment));
     backend = opened;
     let earlyInstructions: Awaited<ReturnType<typeof assembleInstructions>> | null = null;
     if (privateOptions[privateRuntimeStartup]?.allowUnboundProviderPrestart === true) {

@@ -18,7 +18,7 @@ import { admitInstallationRoot } from '../launch-directory.ts';
 import { invalidOperationOwners, OperationStore } from '../operations.ts';
 import { NativeHelper } from '../native-helper.ts';
 import { classifyHelperFailure, finishAfterCleanup, NativeHelperUnavailableError } from '../native-helper-error.ts';
-import { ensureNativeHelperImage } from '../native-image.ts';
+import { ensureNativeImages, type NativeImages } from '../native-image.ts';
 import { effectivelyUnfinished } from '../operation-records.ts';
 import { cleanupPublicationResidue, WatcherSupervisor } from '../platform/index.ts';
 import { ProcessSupervisor, processRoles } from '../process.ts';
@@ -60,7 +60,7 @@ export class CoordinatorBackend implements RuntimeBackend {
     this.onStartupPhase = onStartupPhase;
     this.kernel = kernel; this.runtime = runtime;
     this.recovery = new RecoveryCoordinator(kernel); this.consumer = new ConsumerCoordinator(kernel); this.delivery = new DeliveryCoordinator(kernel, () => this.retention(false));
-    this.watcher = new WatcherSupervisor({ companionRoot: kernel.scope.companionRoot, adapter: kernel.config.adapter, enabled: kernel.config.watcher.enabled, supervisor: kernel.supervisor,
+    this.watcher = new WatcherSupervisor({ coreImage: kernel.coreImage, companionRoot: kernel.scope.companionRoot, adapter: kernel.config.adapter, enabled: kernel.config.watcher.enabled, supervisor: kernel.supervisor,
       persistWatcher: watcher => this.enqueue(() => kernel.resources.withTransition('runtimeMarker', async () => {
         await kernel.resources.reserveRuntimeMarker();
         const value = { ...this.runtime.value, watcher };
@@ -293,7 +293,7 @@ export class CoordinatorBackend implements RuntimeBackend {
 }
 
 /**
- * Opens the backend. Phase A starts and verifies the helper service from the image the build step verified, then resolves
+ * Opens the backend. Phase A starts and verifies the helper service from the images the build step verified, then resolves
  * the principal and admits the scope through it. Right after the instance guard the helper job and the retired role
  * names must be positively absent and the service is bound to the scope, before any mutating request. A start that fails
  * after binding observes the service's exit before the guard is released; when that exit cannot be observed, the guard
@@ -306,8 +306,12 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
   // same admission earlier.
   admitInstallationRoot(options.companionRoot, config.adapter);
   options.onStartupPhase?.('scopeAdmission');
+  let images: NativeImages;
   let helper: NativeHelper;
-  try { helper = await NativeHelper.start(options.nativeImage ?? await ensureNativeHelperImage({ build: false }), options.companionRoot, undefined, options.nativeLauncher); }
+  try {
+    images = options.nativeImages ?? await ensureNativeImages({ build: false });
+    helper = await NativeHelper.start(images.helper, options.companionRoot, undefined, options.nativeLauncher);
+  }
   catch (error) { throw phaseFatalError(error); }
   let bootstrap: Awaited<ReturnType<typeof createReadOnlyInspection>>;
   try { bootstrap = await createReadOnlyInspection(options.companionRoot, helper, options.childEnvironment); }
@@ -350,7 +354,7 @@ export async function openBackend(options: BackendOptions): Promise<RuntimeBacke
     const operations = new OperationStore(storage, prospectiveFailure, action => resources?.bind(action) ?? action);
     resources = new ResourceAuthority(scope, inspector, operations);
     const { identities, runtime, sha256, previous } = await initializeRuntimeMarker({ scope, guard, inspector, supervisor, storage, resources });
-    kernel = new Kernel({ config, identities, scope, guard, supervisor, inspector, publisher, storage, resources, options });
+    kernel = new Kernel({ config, identities, scope, guard, supervisor, inspector, publisher, storage, resources, options, coreImage: images.core.path });
     kernel.emit({ previousShutdownClean: previous.status === 'valid' && previous.value.cleanShutdown });
     await bootstrap.close();
     return new CoordinatorBackend(kernel, { value: runtime, sha256 }, options.onStartupPhase);

@@ -13,14 +13,14 @@ import type { ProviderSession } from '../../../src/provider.ts';
 import { processRoles, type OwnedProcess } from '../../../src/process.ts';
 import type { SerialQueue } from '../../../src/serial.ts';
 import { bytesHash } from '../../../src/storage.ts';
-import { createTestNative, testHelperImage } from '../../support/native-helper.ts';
+import { createTestNative, testNativeImages } from '../../support/native-helper.ts';
 import { testChildEnvironment } from '../../support/contained-environment.ts';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
 const root = path.resolve(process.argv[2] ?? '');
 assert.equal(path.relative(path.join(repository, '.tmp'), path.dirname(root)), '');
 assert.match(path.basename(root), /^runtime-fixture-[0-9]+-[a-f0-9]{32}$/);
-const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: root });
+const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: root });
 assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
 assert.ok(backend.status.journal.unacknowledgedEvents > 0);
 const instructions = await assembleInstructions(backend.inspector, root);

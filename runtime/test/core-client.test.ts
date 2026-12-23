@@ -9,7 +9,7 @@ import { isOpaqueToken } from '../src/identity.ts';
 import { isObject } from '../src/json.ts';
 import { SupervisorError } from '../src/process.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { createTestNative, testNativeImages, type TestNative } from './support/native-helper.ts';
 import { releaseAll } from './support/release.ts';
 
 describe('validated core command boundary', () => {
@@ -24,7 +24,7 @@ describe('validated core command boundary', () => {
       const admitted: CoreRequest[] = [];
       // This transport fixture records admission. Durable safety/reservations belong
       // to the coordinator and are not exercised by this transport-only fixture.
-      client = new CoreClient({ companionRoot: fixture.root, adapter: 'stub', supervisor, inspector, admit: async request => { admitted.push(request); } });
+      client = new CoreClient({ coreImage: (await testNativeImages()).core.path, companionRoot: fixture.root, adapter: 'stub', supervisor, inspector, admit: async request => { admitted.push(request); } });
       const principal = await resolvePrincipal(inspector);
       assert.equal(isOpaqueToken(principal), true);
       const refused = await client.publish(principal);
@@ -73,7 +73,7 @@ describe('validated core command boundary', () => {
     try {
       native = await createTestNative(fixture.root);
       const supervisor = native.supervisor;
-      client = new CoreClient({ companionRoot: fixture.root, adapter: 'stub', supervisor, inspector: new PathInspector(supervisor), admit: async () => { throw new Error('intent unavailable'); } });
+      client = new CoreClient({ coreImage: (await testNativeImages()).core.path, companionRoot: fixture.root, adapter: 'stub', supervisor, inspector: new PathInspector(supervisor), admit: async () => { throw new Error('intent unavailable'); } });
       await assert.rejects(client.consumer({ kind: 'consumer', owner: 'runtime' }), /intent unavailable/);
       await assert.rejects(fs.readFile(path.join(fixture.root, 'state', 'consumer.json')), { code: 'ENOENT' });
       await supervisor.verifyQuiescent('core');
@@ -92,7 +92,7 @@ describe('validated core command boundary', () => {
         const result = await run(role, options, timeout, input);
         return role === 'core' ? { ...result, stderr: Buffer.concat([Buffer.from('unexpected\n'), result.stderr]) } : result;
       };
-      client = new CoreClient({ companionRoot: fixture.root, adapter: 'stub', supervisor, inspector: new PathInspector(supervisor), admit: async () => {} });
+      client = new CoreClient({ coreImage: (await testNativeImages()).core.path, companionRoot: fixture.root, adapter: 'stub', supervisor, inspector: new PathInspector(supervisor), admit: async () => {} });
       await assert.rejects(client.publish('fixture-principal'), error => error instanceof SupervisorError && error.reason === 'result-invalid');
     } finally { await releaseAll(() => client?.idle(), () => native?.close(), () => fixture.close()); }
   });

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 
 import { readProcessIdentity } from '../../src/process.ts';
 import { companionFixture } from '../support/companion.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { plantOrphanWatcher, type OrphanWatcher } from '../support/orphan-watcher.ts';
 import { releaseAll } from '../support/release.ts';
 import { openSyntheticChat, startAndStopSyntheticChat, type SyntheticChat } from '../support/synthetic-chat.ts';
@@ -18,8 +18,8 @@ describe('chat start over an orphaned watcher', () => {
     let orphan: OrphanWatcher | null = null;
     let second: SyntheticChat | null = null;
     try {
-      const image = await testHelperImage();
-      const { watcherJob, marker } = await startAndStopSyntheticChat(fixture.root, image);
+      const images = await testNativeImages();
+      const { watcherJob, marker } = await startAndStopSyntheticChat(fixture.root, images);
       orphan = await plantOrphanWatcher(fixture.root, watcherJob);
       await fs.rm(path.join(fixture.root, 'descendant.json'), { force: true });
       const previous = JSON.parse(await fs.readFile(marker, 'utf8')) as Record<string, unknown>;
@@ -27,7 +27,7 @@ describe('chat start over an orphaned watcher', () => {
 
       // Act: all-role startup admission would refuse while the watcher job is live, so reaching ready proves the start
       // terminated it first.
-      second = await openSyntheticChat(fixture.root, image);
+      second = await openSyntheticChat(fixture.root, images);
       const attached = await second.host.attachVerified(() => {});
 
       // Assert

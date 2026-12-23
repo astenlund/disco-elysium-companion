@@ -6,24 +6,29 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { prepareNativeImage } from '../src/cli.ts';
-import { goToolchain, helperImageFile, helperModule, manifestFile, nativeHelperSha256, nativeSourceModules } from '../src/compiled-image-release.ts';
+import { prepareNativeImages } from '../src/cli.ts';
+import { companionCoreSha256, goToolchain, manifestFile, nativeHelperSha256, nativeProgramNames, nativePrograms, nativeSourceModules } from '../src/compiled-image-release.ts';
 import { ConfigurationError } from '../src/config.ts';
-import { maxLaunchDirectoryLength } from '../src/launch-directory.ts';
+import { maxLaunchDirectoryLength, runtimeRootBound } from '../src/launch-directory.ts';
 import { nativeHelperReasons, NativeHelperUnavailableError, type NativeHelperReason } from '../src/native-helper-error.ts';
-import { compileHelper, ensureNativeHelperImage, observeImageFile, type NativeImageOptions } from '../src/native-image.ts';
+import { compilePrograms, ensureNativeImages, observeImageFile, type NativeImageOptions, type NativeImages } from '../src/native-image.ts';
 import type { StartupProgress } from '../src/startup-progress.ts';
 import { holdExclusively } from './support/exclusive-hold.ts';
 import { pathOfLength } from './support/launch-length.ts';
-import { compileTestProgram, testHelperImage } from './support/native-helper.ts';
+import { compileTestProgram, testNativeImages } from './support/native-helper.ts';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const fakeGoSource = fileURLToPath(new URL('./support/fake-go/', import.meta.url));
 const buildChild = fileURLToPath(new URL('./support/native-build-child.ts', import.meta.url));
+const helperFile = nativePrograms.helper.file;
+const coreFile = nativePrograms.core.file;
 const scratch = path.join(repository, '.tmp', `native-image-${randomUUID()}`);
 const goVersion = `go version ${goToolchain.version} ${goToolchain.target}`;
 
 interface FakeGo { readonly version?: string; readonly build: 'fail' | 'junk' | 'sleep' | 'late' | 'copy'; readonly copyFrom?: string; readonly junkAt?: string; readonly marker?: string }
+
+/** The verified images by file name, which the fake toolchain hands out as its own output. */
+const finished = path.join(scratch, 'finished');
 
 let fakeGoBinary = '';
 
@@ -35,13 +40,22 @@ function run(command: string, args: readonly string[], cwd: string, env: NodeJS.
   });
 }
 
-/** A copied installation holding only the manifest and the helper sources, with no .tmp. */
-async function installation(): Promise<string> {
-  const root = path.join(scratch, `root-${randomUUID()}`);
+/** A copied installation holding only the manifest and the native sources, with no .tmp. */
+async function installation(root = path.join(scratch, `root-${randomUUID()}`)): Promise<string> {
   await fs.mkdir(path.join(root, path.dirname(manifestFile)), { recursive: true });
   await fs.copyFile(path.join(repository, manifestFile), path.join(root, manifestFile));
   for (const module of nativeSourceModules) { await fs.cp(path.join(repository, module), path.join(root, module), { recursive: true }); }
   return root;
+}
+
+/** Puts verified images into an installation. */
+async function publish(root: string, names = nativeProgramNames): Promise<void> {
+  for (const name of names) { await fs.copyFile(path.join(finished, path.basename(nativePrograms[name].file)), path.join(root, nativePrograms[name].file)); }
+}
+
+function assertPinned(images: NativeImages): void {
+  assert.equal(images.helper.sha256, nativeHelperSha256);
+  assert.equal(images.core.sha256, companionCoreSha256);
 }
 
 /** A toolchain directory whose go.exe is the fake, scripted by the given settings. */
@@ -117,29 +131,32 @@ async function waitFor(location: string, timeoutMs = 60_000): Promise<string> {
 
 const buildRoot = (root: string): string => path.join(root, '.tmp', 'native-build');
 
-describe('native helper first-launch build', () => {
+describe('first-launch build of the native programs', () => {
   before(async () => {
     // Arrange: compile the fake toolchain once, in a closed environment of its own under this run's scratch folder.
     await fs.mkdir(scratch, { recursive: true });
     fakeGoBinary = await compileTestProgram(fakeGoSource, scratch, 'fake-go');
+    await fs.mkdir(finished);
+    const images = await testNativeImages();
+    for (const name of nativeProgramNames) { await fs.copyFile(images[name].path, path.join(finished, path.basename(nativePrograms[name].file))); }
   });
 
   after(async () => { await fs.rm(scratch, { recursive: true, force: true }); });
 
-  it('builds on first launch from an installation with no .tmp and writes nothing outside it but the image, Go telemetry included', { timeout: 600000 }, async () => {
+  it('builds on first launch from an installation with no .tmp and writes nothing outside it but the images, Go telemetry included', { timeout: 600000 }, async () => {
     // Arrange
     const root = await installation();
     const before = await outsideTmp(root);
     const goState = await userGoState();
 
     // Act
-    const image = await ensureNativeHelperImage({ build: true, root });
+    const images = await ensureNativeImages({ build: true, root });
 
     // Assert
-    assert.equal(image.sha256, nativeHelperSha256);
-    assert.equal(image.path, path.join(root, helperImageFile));
-    const imageEntry = path.normalize(helperImageFile);
-    assert.deepEqual((await outsideTmp(root)).filter(entry => !entry.startsWith(`${imageEntry}|`)), before);
+    assertPinned(images);
+    assert.deepEqual([images.helper.path, images.core.path], [path.join(root, helperFile), path.join(root, coreFile)]);
+    const published = [helperFile, coreFile].map(file => `${path.normalize(file)}|`);
+    assert.deepEqual((await outsideTmp(root)).filter(entry => !published.some(file => entry.startsWith(file))), before);
     assert.deepEqual(await fs.readdir(buildRoot(root)), []);
     assert.deepEqual(await userGoState(), goState);
   });
@@ -151,7 +168,7 @@ describe('native helper first-launch build', () => {
     const goState = await userGoState();
 
     // Act and assert: the real toolchain is stopped by its deadline.
-    await refuses(ensureNativeHelperImage({ build: true, root, buildDeadlineMs: 1500 }), 'buildFailed');
+    await refuses(ensureNativeImages({ build: true, root, buildDeadlineMs: 1500 }), 'buildFailed');
 
     // Assert
     assert.deepEqual(await outsideTmp(root), before);
@@ -166,12 +183,12 @@ describe('native helper first-launch build', () => {
     const toolchain = await fakeToolchain({ build: 'sleep', marker });
     const junction = path.join(scratch, `junction-${randomUUID()}`);
     await fs.symlink(root, junction, 'junction');
-    const holding = ensureNativeHelperImage({ build: true, root, buildDeadlineMs: 8000, ...withToolchain(toolchain) });
+    const holding = ensureNativeImages({ build: true, root, buildDeadlineMs: 8000, ...withToolchain(toolchain) });
     const pid = Number(await waitFor(marker));
 
     // Act and assert
-    await refuses(ensureNativeHelperImage({ build: true, root: junction, ...withToolchain(toolchain) }), 'buildGuardHeld');
-    await refuses(ensureNativeHelperImage({ build: true, root: root.toUpperCase(), ...withToolchain(toolchain) }), 'buildGuardHeld');
+    await refuses(ensureNativeImages({ build: true, root: junction, ...withToolchain(toolchain) }), 'buildGuardHeld');
+    await refuses(ensureNativeImages({ build: true, root: root.toUpperCase(), ...withToolchain(toolchain) }), 'buildGuardHeld');
     await refuses(holding, 'buildFailed');
     assert.ok(await processGone(pid));
     assert.deepEqual(await fs.readdir(buildRoot(root)), []);
@@ -189,9 +206,9 @@ describe('native helper first-launch build', () => {
       const toolchain = await fakeToolchain(settings);
 
       // Act and assert
-      await refuses(ensureNativeHelperImage({ build: true, root, ...withToolchain(toolchain) }), reason);
+      await refuses(ensureNativeImages({ build: true, root, ...withToolchain(toolchain) }), reason);
       assert.deepEqual(await fs.readdir(buildRoot(root)), []);
-      assert.ok(!existsSync(path.join(root, helperImageFile)));
+      assert.ok(!existsSync(path.join(root, helperFile)));
     });
   }
 
@@ -203,19 +220,29 @@ describe('native helper first-launch build', () => {
     await fs.writeFile(blocker, 'synthetic');
 
     // Act and assert
-    await assert.rejects(compileHelper(root, path.join(blocker, 'build'), path.join(toolchain, 'go.exe')),
+    await assert.rejects(compilePrograms(root, path.join(blocker, 'build'), nativeProgramNames, { go: path.join(toolchain, 'go.exe') }),
       error => error instanceof NativeHelperUnavailableError && error.reason === 'buildFailed' && error.message.length > nativeHelperReasons.buildFailed.length);
+  });
+
+  it('starts the toolchain below the longest root that the runtime admits, where the build directory is too long to start a process in', { timeout: 120000 }, async () => {
+    // Arrange
+    const root = await installation(pathOfLength(scratch, 'bound-', runtimeRootBound()));
+    const toolchain = await fakeToolchain({ build: 'copy', copyFrom: finished });
+    assert.ok(buildRoot(root).length + 'build-'.length + 32 > maxLaunchDirectoryLength);
+
+    // Act and assert
+    assertPinned(await ensureNativeImages({ build: true, root, ...withToolchain(toolchain) }));
   });
 
   it('refuses an installation whose helper module directory is too long to start the toolchain in, before launching it', { timeout: 120000 }, async () => {
     // Arrange: a root one character longer than the module directory allows, and a toolchain path that does not exist, so
     // any launch would surface as toolchainMissing rather than the length refusal.
-    const allowed = maxLaunchDirectoryLength - path.join('', helperModule).length - 1;
+    const allowed = maxLaunchDirectoryLength - path.join('', nativePrograms.helper.module).length - 1;
     const root = pathOfLength(scratch, 'long-', allowed + 1);
     const build = path.join(scratch, `build-${randomUUID()}`);
 
     // Act and assert
-    await assert.rejects(compileHelper(root, build, path.join(scratch, `absent-${randomUUID()}`, 'go.exe')),
+    await assert.rejects(compilePrograms(root, build, nativeProgramNames, { go: path.join(scratch, `absent-${randomUUID()}`, 'go.exe') }),
       error => error instanceof ConfigurationError && error.code === 'configurationInvalid'
         && error.message.includes(`has ${allowed + 1} characters, but this launch needs one of at most ${allowed}`) && !error.message.includes(root));
     assert.equal(existsSync(build), false);
@@ -238,10 +265,9 @@ describe('native helper first-launch build', () => {
 
   it('rebuilds an image denied read access while status refuses it with the pin-mismatch reason', { timeout: 120000 }, async () => {
     // Arrange: a pinned image whose read-data right is denied to the current user, so opening it fails with EPERM.
-    const real = await testHelperImage();
     const root = await installation();
-    const image = path.join(root, helperImageFile);
-    await fs.copyFile(real.path, image);
+    const image = path.join(root, helperFile);
+    await publish(root);
     const user = execFileSync('whoami', { encoding: 'utf8' }).trim();
     execFileSync('icacls', [image, '/deny', `${user}:(RD)`], { stdio: 'ignore' });
     try {
@@ -249,12 +275,12 @@ describe('native helper first-launch build', () => {
       assert.throws(() => observeImageFile(image), error => error instanceof NativeHelperUnavailableError && error.reason === 'imagePinMismatch');
 
       // Act
-      const status = ensureNativeHelperImage({ build: false, root });
+      const status = ensureNativeImages({ build: false, root });
       await refuses(status, 'imagePinMismatch');
-      const built = await ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
+      const built = await ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
 
       // Assert: the unreadable image was removed and a readable pinned image published in its place.
-      assert.equal(built.sha256, nativeHelperSha256);
+      assertPinned(built);
       assert.equal((await fs.readFile(image)).length > 0, true);
     } finally {
       if (existsSync(image)) { execFileSync('icacls', [image, '/remove:d', user], { stdio: 'ignore' }); }
@@ -282,14 +308,13 @@ describe('native helper first-launch build', () => {
     await fs.symlink(moved, native, 'junction');
 
     // Act and assert
-    await refuses(ensureNativeHelperImage({ build: true, root: missing }), 'admission');
-    await refuses(ensureNativeHelperImage({ build: true, root: linked }), 'admission');
+    await refuses(ensureNativeImages({ build: true, root: missing }), 'admission');
+    await refuses(ensureNativeImages({ build: true, root: linked }), 'admission');
     await fs.rm(native);
   });
 
   it('refuses with buildFailed naming a claimed build directory that a leftover process still holds', { timeout: 120000 }, async () => {
     // Arrange: a claimed build directory whose leftover toolchain process is still running from inside it.
-    const real = await testHelperImage();
     const root = await installation();
     const name = `build-${'e'.repeat(32)}`;
     await fs.mkdir(path.join(buildRoot(root), name), { recursive: true });
@@ -300,7 +325,7 @@ describe('native helper first-launch build', () => {
     await new Promise(resolve => { running.once('spawn', resolve); });
     try {
       // Act and assert
-      await assert.rejects(ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) }),
+      await assert.rejects(ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) }),
         error => error instanceof NativeHelperUnavailableError && error.reason === 'buildFailed' && error.message.includes(name));
       assert.ok(existsSync(path.join(buildRoot(root), `${name}.claim`)));
     } finally {
@@ -309,40 +334,38 @@ describe('native helper first-launch build', () => {
     }
 
     // Act and assert: once the process has ended, the next build sweeps the directory and succeeds.
-    const image = await ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
-    assert.equal(image.sha256, nativeHelperSha256);
+    const images = await ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
+    assertPinned(images);
     assert.ok(!existsSync(path.join(buildRoot(root), name)));
   });
 
-  it('sweeps a build directory left beside a published image without building again', { timeout: 120000 }, async () => {
+  it('sweeps a build directory left beside published images without building again', { timeout: 120000 }, async () => {
     // Arrange: a pinned image, and the claimed directory of a build killed after publishing it.
-    const real = await testHelperImage();
     const root = await installation();
-    await fs.copyFile(real.path, path.join(root, helperImageFile));
+    await publish(root);
     const name = `build-${'f'.repeat(32)}`;
     await fs.mkdir(path.join(buildRoot(root), name, 'cache'), { recursive: true });
     await fs.writeFile(path.join(buildRoot(root), `${name}.claim`), '');
     const progress: StartupProgress[] = [];
 
     // Act
-    const image = await prepareNativeImage(event => progress.push(event), () => {}, { root });
+    const images = await prepareNativeImages(event => progress.push(event), () => {}, { root });
 
     // Assert
-    assert.equal(image.sha256, nativeHelperSha256);
+    assertPinned(images);
     assert.deepEqual(progress, []);
     assert.deepEqual(await fs.readdir(buildRoot(root)), []);
   });
 
   it('refuses a build that exits successfully after its deadline when taskkill could not end it', { timeout: 120000 }, async () => {
     // Arrange: a taskkill that fails, and a toolchain that finishes a valid image three seconds after a one-second deadline.
-    const real = await testHelperImage();
     const root = await installation();
     const systemRoot = await failingTaskkill();
-    const toolchain = await fakeToolchain({ build: 'late', copyFrom: real.path });
+    const toolchain = await fakeToolchain({ build: 'late', copyFrom: finished });
 
     // Act and assert: expiry is final, so the late image is never admitted.
-    await refuses(ensureNativeHelperImage({ build: true, root, buildDeadlineMs: 1000, toolchainEnvironment: { ...process.env, PATH: toolchain, SystemRoot: systemRoot } }), 'buildFailed');
-    assert.ok(!existsSync(path.join(root, helperImageFile)));
+    await refuses(ensureNativeImages({ build: true, root, buildDeadlineMs: 1000, toolchainEnvironment: { ...process.env, PATH: toolchain, SystemRoot: systemRoot } }), 'buildFailed');
+    assert.ok(!existsSync(path.join(root, helperFile)));
   });
 
   it('abandons a build that outlives a failed taskkill after a bounded wait and refuses it', { timeout: 120000 }, async () => {
@@ -354,9 +377,9 @@ describe('native helper first-launch build', () => {
     try {
       // Act and assert
       const started = performance.now();
-      await refuses(ensureNativeHelperImage({ build: true, root, buildDeadlineMs: 1000, toolchainEnvironment: { ...process.env, PATH: toolchain, SystemRoot: systemRoot } }), 'buildFailed');
+      await refuses(ensureNativeImages({ build: true, root, buildDeadlineMs: 1000, toolchainEnvironment: { ...process.env, PATH: toolchain, SystemRoot: systemRoot } }), 'buildFailed');
       assert.ok(performance.now() - started < 60_000);
-      assert.ok(!existsSync(path.join(root, helperImageFile)));
+      assert.ok(!existsSync(path.join(root, helperFile)));
       // The abandoned build keeps its directory and claim, since its process may still write there.
       const left = await fs.readdir(buildRoot(root));
       assert.equal(left.filter(name => name.startsWith('build-') && name.endsWith('.claim')).length, 1);
@@ -368,9 +391,8 @@ describe('native helper first-launch build', () => {
     }
 
     // Act and assert: once the process has ended, the next build sweeps the claimed directory and succeeds.
-    const real = await testHelperImage();
-    const image = await ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
-    assert.equal(image.sha256, nativeHelperSha256);
+    const images = await ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
+    assertPinned(images);
     assert.deepEqual(await fs.readdir(buildRoot(root)), []);
   });
 
@@ -381,17 +403,16 @@ describe('native helper first-launch build', () => {
     await fs.mkdir(empty);
 
     // Act and assert
-    await refuses(ensureNativeHelperImage({ build: true, root, ...withToolchain(empty) }), 'toolchainMissing');
+    await refuses(ensureNativeImages({ build: true, root, ...withToolchain(empty) }), 'toolchainMissing');
   });
 
   it('refuses with publicationFailed when another image was published meanwhile, and with imageInUse for a running failed image', { timeout: 120000 }, async () => {
     // Arrange
-    const real = await testHelperImage();
     const root = await installation();
-    const image = path.join(root, helperImageFile);
+    const image = path.join(root, helperFile);
 
     // Act and assert: the build's own output is pinned, but the image published meanwhile is not.
-    await refuses(ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path, junkAt: image })) }), 'publicationFailed');
+    await refuses(ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished, junkAt: image })) }), 'publicationFailed');
     assert.equal(await fs.readFile(image, 'utf8'), 'published meanwhile');
 
     // Arrange: the failed image is a running program, which Windows will not delete.
@@ -401,89 +422,100 @@ describe('native helper first-launch build', () => {
     await new Promise(resolve => { running.once('spawn', resolve); });
     try {
       // Act and assert
-      await refuses(ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) }), 'imageInUse');
+      await refuses(ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) }), 'imageInUse');
     } finally {
       running.kill();
       await new Promise(resolve => { running.once('exit', resolve); });
     }
   });
 
+  it('builds only the image that is missing and leaves the other one in place', { timeout: 120000 }, async () => {
+    for (const present of nativeProgramNames) {
+      // Arrange
+      const root = await installation();
+      await publish(root, [present]);
+      const before = observeImageFile(path.join(root, nativePrograms[present].file));
+
+      // Act and assert
+      await refuses(ensureNativeImages({ build: false, root }), 'imageAbsent');
+      const built = await ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
+      assertPinned(built);
+      assert.equal(built[present].fileId, before?.fileId);
+    }
+  });
+
   it('refuses status with an absent image and with one that fails its pin, and replaces a failed image on the next build', { timeout: 120000 }, async () => {
     // Arrange
-    const real = await testHelperImage();
     const root = await installation();
-    const image = path.join(root, helperImageFile);
+    const image = path.join(root, helperFile);
 
     // Act and assert: status never builds.
-    await refuses(ensureNativeHelperImage({ build: false, root }), 'imageAbsent');
+    await refuses(ensureNativeImages({ build: false, root }), 'imageAbsent');
+    await publish(root);
     await fs.writeFile(image, 'not the pinned image');
-    await refuses(ensureNativeHelperImage({ build: false, root }), 'imagePinMismatch');
+    await refuses(ensureNativeImages({ build: false, root }), 'imagePinMismatch');
     assert.ok(!existsSync(path.join(root, '.tmp')));
 
     // Act and assert: a build removes the failed image and publishes the pinned one.
-    const built = await ensureNativeHelperImage({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
-    assert.equal(built.sha256, nativeHelperSha256);
+    const built = await ensureNativeImages({ build: true, root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
+    assertPinned(built);
   });
 
-  it('refuses changed sources beside a still-valid cached image for both chat and status', { timeout: 120000 }, async () => {
+  it('refuses changed sources beside still-valid cached images for both chat and status', { timeout: 120000 }, async () => {
     // Arrange
-    const real = await testHelperImage();
     for (const module of nativeSourceModules) {
       const root = await installation();
-      await fs.copyFile(real.path, path.join(root, helperImageFile));
-      assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
+      await publish(root);
+      assertPinned(await ensureNativeImages({ build: false, root }));
       await fs.appendFile(path.join(root, module, 'go.mod'), '\n// changed\n');
 
       // Act and assert
-      await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
-      await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
+      await refuses(ensureNativeImages({ build: true, root }), 'sourceMismatch');
+      await refuses(ensureNativeImages({ build: false, root }), 'sourceMismatch');
       assert.ok(!existsSync(path.join(root, '.tmp')));
     }
   });
 
   it('refuses a file under a native source module that could be an unlisted build input', { timeout: 120000 }, async () => {
     // Arrange: an assembly file the go command would build, and ignored files that it would not.
-    const real = await testHelperImage();
     for (const module of nativeSourceModules) {
       const root = await installation();
-      await fs.copyFile(real.path, path.join(root, helperImageFile));
+      await publish(root);
       for (const ignored of ['testdata/notes.txt', '_scratch/notes.txt', '.cache/notes.txt']) {
         await fs.mkdir(path.dirname(path.join(root, module, ignored)), { recursive: true });
         await fs.writeFile(path.join(root, module, ignored), 'synthetic');
       }
-      assert.equal((await ensureNativeHelperImage({ build: false, root })).sha256, nativeHelperSha256);
+      assertPinned(await ensureNativeImages({ build: false, root }));
       await fs.writeFile(path.join(root, module, 'stub_amd64.s'), '// synthetic');
 
       // Act and assert
-      await refuses(ensureNativeHelperImage({ build: true, root }), 'sourceMismatch');
-      await refuses(ensureNativeHelperImage({ build: false, root }), 'sourceMismatch');
+      await refuses(ensureNativeImages({ build: true, root }), 'sourceMismatch');
+      await refuses(ensureNativeImages({ build: false, root }), 'sourceMismatch');
     }
   });
 
   it('reports a build guard held by another build when a pinned image leaves claims to sweep', { timeout: 120000 }, async () => {
     // Arrange: a build that sleeps until its deadline holds the guard and its claim, while another start publishes the image.
-    const real = await testHelperImage();
     const root = await installation();
     const marker = path.join(scratch, `marker-${randomUUID()}`);
-    const holding = ensureNativeHelperImage({ build: true, root, buildDeadlineMs: 8000, ...withToolchain(await fakeToolchain({ build: 'sleep', marker })) });
+    const holding = ensureNativeImages({ build: true, root, buildDeadlineMs: 8000, ...withToolchain(await fakeToolchain({ build: 'sleep', marker })) });
     await waitFor(marker);
-    await fs.copyFile(real.path, path.join(root, helperImageFile));
+    await publish(root);
     const diagnostics: string[] = [];
 
     // Act
-    const image = await ensureNativeHelperImage({ build: true, root, onDiagnostic: text => diagnostics.push(text) });
+    const images = await ensureNativeImages({ build: true, root, onDiagnostic: text => diagnostics.push(text) });
 
     // Assert: the image is usable, the held guard is reported and the holder's claimed directory is left in place.
-    assert.equal(image.sha256, nativeHelperSha256);
+    assertPinned(images);
     assert.equal(diagnostics.length, 1);
-    assert.match(diagnostics[0]!, /Another start is building the native helper/);
+    assert.match(diagnostics[0]!, /Another start is building the native programs/);
     assert.equal((await fs.readdir(buildRoot(root))).filter(name => name.endsWith('.claim')).length, 1);
     await refuses(holding, 'buildFailed');
   });
 
   it('sweeps interrupted builds it provably created and leaves foreign entries untouched', { timeout: 300000 }, async () => {
     // Arrange: a build process killed while its toolchain runs leaves a claimed directory with its owner record.
-    const real = await testHelperImage();
     const root = await installation();
     const untouched = await outsideTmp(root);
     const marker = path.join(scratch, `marker-${randomUUID()}`);
@@ -520,11 +552,11 @@ describe('native helper first-launch build', () => {
     const diagnostics: string[] = [];
 
     // Act
-    const image = await ensureNativeHelperImage({ build: true, root, onDiagnostic: message => diagnostics.push(message),
-      ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
+    const images = await ensureNativeImages({ build: true, root, onDiagnostic: message => diagnostics.push(message),
+      ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
 
     // Assert
-    assert.equal(image.sha256, nativeHelperSha256);
+    assertPinned(images);
     assert.deepEqual((await fs.readdir(buildRoot(root))).sort(), [foreign, 'notes.txt'].sort());
     assert.equal(await fs.readFile(path.join(buildRoot(root), foreign, 'keep.txt'), 'utf8'), 'foreign');
     assert.equal(diagnostics.length, 2);
@@ -532,16 +564,15 @@ describe('native helper first-launch build', () => {
 
   it('reports a consumer build through the nativeBuild phase and its build terminal', { timeout: 120000 }, async () => {
     // Arrange
-    const real = await testHelperImage();
     const built: StartupProgress[] = [];
     const failed: StartupProgress[] = [];
     const cached: StartupProgress[] = [];
     const root = await installation();
 
     // Act
-    await prepareNativeImage(event => built.push(event), () => {}, { root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: real.path })) });
-    await prepareNativeImage(event => cached.push(event), () => {}, { root });
-    await refuses(prepareNativeImage(event => failed.push(event), () => {}, { root: await installation(), ...withToolchain(await fakeToolchain({ build: 'fail' })) }), 'buildFailed');
+    await prepareNativeImages(event => built.push(event), () => {}, { root, ...withToolchain(await fakeToolchain({ build: 'copy', copyFrom: finished })) });
+    await prepareNativeImages(event => cached.push(event), () => {}, { root });
+    await refuses(prepareNativeImages(event => failed.push(event), () => {}, { root: await installation(), ...withToolchain(await fakeToolchain({ build: 'fail' })) }), 'buildFailed');
 
     // Assert
     assert.deepEqual(built.map(event => [event.kind, event.phase]), [['phase', 'nativeBuild'], ['nativeHelperBuilt', null]]);

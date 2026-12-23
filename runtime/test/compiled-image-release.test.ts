@@ -4,33 +4,36 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { compiledImageGeneration as releaseGeneration, manifestFile, nativeHelperSha256 as releaseImage, parseNativeHelperRelease,
-  readNativeHelperRelease } from '../src/compiled-image-release.ts';
+import { companionCoreSha256 as releaseCore, compiledImageGeneration as releaseGeneration, manifestFile, nativeHelperSha256 as releaseHelper, nativeProgramNames,
+  parseNativeRelease, readNativeRelease } from '../src/compiled-image-release.ts';
 import { NativeHelperUnavailableError } from '../src/native-helper-error.ts';
-import { canonicalInstallationRoot, compileHelper, helperSourcePaths, verifyHelperSources } from '../src/native-image.ts';
+import { canonicalInstallationRoot, compilePrograms, nativeSourcePaths, verifyNativeSources } from '../src/native-image.ts';
 
 // The reviewed pins, repeated here so a pin change is visible in review; the pin tool rewrites both copies.
-const compiledImageGeneration = '9250ca54c5019d511571ce4edb5030fc648e8c022b1b6e805a87da07fe35511d';
+const compiledImageGeneration = '1216cd5cc712df01187e9fecc1e1daf7033fcd9031a01b2cde4c0393691551f5';
 const nativeHelperSha256 = '9bd74feab9251a19a65d058cac3dbdcd731871033a11e35174d800a282ee47e2';
+const companionCoreSha256 = '21ebb2d478ba681c8f973d50fc81678f5d722dfe7537031470e2770aadcebe9b';
 
 const root = canonicalInstallationRoot();
 
-test('the helper release manifest binds the reviewed pins and the checkout source set', async () => {
+test('the release manifest binds the reviewed pins and the checkout source set', async () => {
   // Arrange
   const bytes = await fs.readFile(path.join(root, manifestFile));
 
   // Act
-  const parsed = parseNativeHelperRelease(bytes);
+  const parsed = parseNativeRelease(bytes);
 
   // Assert
   assert.equal(bytes.includes(13), false);
   assert.equal(releaseGeneration, compiledImageGeneration);
-  assert.equal(releaseImage, nativeHelperSha256);
+  assert.equal(releaseHelper, nativeHelperSha256);
+  assert.equal(releaseCore, companionCoreSha256);
   assert.equal(parsed.generation, compiledImageGeneration);
-  assert.equal(parsed.helper.sha256, nativeHelperSha256);
-  assert.deepEqual(readNativeHelperRelease(root), parsed);
-  assert.deepEqual(parsed.helper.sources.map(source => source.path), helperSourcePaths(root));
-  verifyHelperSources(root, parsed);
+  assert.equal(parsed.images.helper.sha256, nativeHelperSha256);
+  assert.equal(parsed.images.core.sha256, companionCoreSha256);
+  assert.deepEqual(readNativeRelease(root), parsed);
+  assert.deepEqual(parsed.sources.map(source => source.path), nativeSourcePaths(root));
+  verifyNativeSources(root, parsed);
 });
 
 test('a changed manifest refuses with the source-digest reason', async () => {
@@ -39,23 +42,25 @@ test('a changed manifest refuses with the source-digest reason', async () => {
   changed[changed.length - 1] = 32;
 
   // Act
-  const attempt = () => parseNativeHelperRelease(changed);
+  const attempt = () => parseNativeRelease(changed);
 
   // Assert
   assert.throws(attempt, error => error instanceof NativeHelperUnavailableError && error.reason === 'sourceMismatch');
 });
 
-test('a build into a private .tmp location reproduces the pinned image', { timeout: 900000 }, async () => {
+test('a build into a private .tmp location reproduces the pinned images', { timeout: 900000 }, async () => {
   // Arrange
   const directory = path.join(root, '.tmp', `native-reproduce-${randomBytes(16).toString('hex')}`);
   await fs.mkdir(directory, { recursive: true });
   try {
     // Act
-    const output = await compileHelper(root, directory);
-    const bytes = await fs.readFile(output);
+    const outputs = await compilePrograms(root, directory, nativeProgramNames);
 
     // Assert
-    assert.equal(bytes.length, parseNativeHelperRelease(await fs.readFile(path.join(root, manifestFile))).helper.bytes);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), nativeHelperSha256);
+    const { images } = readNativeRelease(root);
+    for (const [index, name] of nativeProgramNames.entries()) {
+      const bytes = await fs.readFile(outputs[index]!);
+      assert.deepEqual({ bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }, images[name]);
+    }
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });

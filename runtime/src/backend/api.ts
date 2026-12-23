@@ -1,5 +1,5 @@
 import type { ServiceSpawn } from '../native-helper.ts';
-import type { HelperImage } from '../native-image.ts';
+import type { NativeImages } from '../native-image.ts';
 import type { RuntimeConfig } from '../config.ts';
 import type { CapacityStatus } from '../capacity.ts';
 import type { ConsumerReceipt, CoreResult } from '../core-client.ts';
@@ -77,8 +77,8 @@ export interface CapacityRewindResult {
 export interface BackendStartup { readonly notOwner: boolean; readonly consumerResult: CoreResult<ConsumerReceipt> | null; readonly requiredWorkCompleted: boolean; readonly capacityRewind: CapacityRewindResult | null }
 export interface BackendOptions {
   readonly companionRoot: string;
-  /** The helper image the build step verified; without it the backend checks the image without building. */
-  readonly nativeImage?: HelperImage;
+  /** The images the build step verified; without them the backend checks the images without building. */
+  readonly nativeImages?: NativeImages;
   /** @internal Tests only: starts each helper service process, so a test can stand between the runtime and the service. */
   readonly nativeLauncher?: ServiceSpawn;
   /** @internal Tests only: the environment of every process the supervisor launches without one, in place of this process's own. */

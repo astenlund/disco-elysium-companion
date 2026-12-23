@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { companionFixture } from '../support/companion.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { plantOrphanWatcher, type OrphanWatcher } from '../support/orphan-watcher.ts';
 import { releaseAll } from '../support/release.ts';
 import { openSyntheticChat, startAndStopSyntheticChat, type SyntheticChat } from '../support/synthetic-chat.ts';
@@ -30,8 +30,8 @@ describe('operator recovery from a content-invalid runtime marker', () => {
     let orphan: OrphanWatcher | null = null;
     let second: SyntheticChat | null = null;
     try {
-      const image = await testHelperImage();
-      const { watcherJob, marker } = await startAndStopSyntheticChat(fixture.root, image);
+      const images = await testNativeImages();
+      const { watcherJob, marker } = await startAndStopSyntheticChat(fixture.root, images);
       const invalid = '{"runtimeInstanceId":"not a marker"}';
       await fs.writeFile(marker, invalid);
 
@@ -50,7 +50,7 @@ describe('operator recovery from a content-invalid runtime marker', () => {
       orphan.kill();
       await orphan.closed;
       orphan = null;
-      second = await openSyntheticChat(fixture.root, image);
+      second = await openSyntheticChat(fixture.root, images);
 
       // Assert: the start publishes a fresh marker, reads the prior shutdown as unclean and leaves the evidence alone.
       assert.equal(second.backend.status.previousShutdownClean, false);

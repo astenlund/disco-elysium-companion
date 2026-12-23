@@ -9,7 +9,7 @@ import { settlePreHostInvalidation } from '../../src/runtime.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
 import { companionFixture } from '../support/companion.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
 import { openSyntheticChat, type SyntheticChat } from '../support/synthetic-chat.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
@@ -21,15 +21,15 @@ describe('chat start after startup recovery invalidates context', () => {
     const fixture = await companionFixture('runtime-owned');
     let restarted: SyntheticChat | null = null;
     try {
-      const image = await testHelperImage();
-      const first = await openSyntheticChat(fixture.root, image);
+      const images = await testNativeImages();
+      const first = await openSyntheticChat(fixture.root, images);
       // The restart must coexist with the binding this first start leaves, so the first start has to have bound one fresh session.
       const firstProvider = first.host.status.provider.state;
       const firstCalls = [...first.provider.calls];
       await first.host.shutdown();
       assert.equal(firstProvider, 'ready');
       assert.deepEqual(firstCalls, [null]);
-      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: image, companionRoot: fixture.root });
+      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: images, companionRoot: fixture.root });
       let armedGeneration: string;
       try {
         assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
@@ -43,7 +43,7 @@ describe('chat start after startup recovery invalidates context', () => {
 
       // Act
       const phases: StartupPhase[] = [];
-      restarted = await openSyntheticChat(fixture.root, image, false, phase => { phases.push(phase); });
+      restarted = await openSyntheticChat(fixture.root, images, false, phase => { phases.push(phase); });
       const status = restarted.host.status;
       const safety = await restarted.backend.safety();
       const events: HostEvent[] = [];
@@ -76,11 +76,11 @@ describe('chat start after startup recovery invalidates context', () => {
     let restarted: SyntheticChat | null = null;
     let safetyPath: string | null = null;
     try {
-      const image = await testHelperImage();
-      const first = await openSyntheticChat(fixture.root, image);
+      const images = await testNativeImages();
+      const first = await openSyntheticChat(fixture.root, images);
       safetyPath = path.join(first.backend.scope.dataRoot, 'state-safety.json');
       await first.host.shutdown();
-      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: image, companionRoot: fixture.root });
+      const backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: images, companionRoot: fixture.root });
       try {
         assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
         const k = (backend as unknown as { readonly kernel: Kernel }).kernel;
@@ -89,7 +89,7 @@ describe('chat start after startup recovery invalidates context', () => {
       await fs.chmod(safetyPath, 0o444);
 
       // Act
-      restarted = await openSyntheticChat(fixture.root, image);
+      restarted = await openSyntheticChat(fixture.root, images);
       const status = restarted.host.status;
       const lifecycle = (restarted.host as unknown as { readonly lifecycle: { readonly startSafetyRefusal: unknown } }).lifecycle;
 

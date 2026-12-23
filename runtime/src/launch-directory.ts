@@ -1,12 +1,11 @@
 import path from 'node:path';
 
-import { helperImageFile, helperModule } from './compiled-image-release.ts';
+import { nativePrograms } from './compiled-image-release.ts';
 import { ConfigurationError } from './config.ts';
 
 /**
  * The longest working directory Windows starts a process in. Measured on the Go helper path, where the broker and the
- * owned child both start in the companion root: 258 characters launched and 259 failed, and a plain Node spawn agrees,
- * as does the core's own adapter launch (core/tests/Measure-AdapterLaunchLimits.ps1).
+ * owned child both start in the companion root: 258 characters launched and 259 failed, and a plain Node spawn agrees.
  */
 export const maxLaunchDirectoryLength = 258;
 
@@ -53,10 +52,11 @@ const launchDepth = (relative: string): number => path.win32.join('', relative).
 
 /**
  * The part of the installation bound that needs no configuration: owned children in the root and the helper build in
- * its module directory as working directories, and the helper image as an executable.
+ * its module directory as working directories, and the helper image as an executable. The core module and the core image
+ * lie less deep than those of the helper, so they never decide the bound.
  */
 export function runtimeRootBound(): number {
-  return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - launchDepth(helperModule), maxLaunchExecutableLength - launchDepth(helperImageFile));
+  return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - launchDepth(nativePrograms.helper.module), maxLaunchExecutableLength - launchDepth(nativePrograms.helper.file));
 }
 
 /**

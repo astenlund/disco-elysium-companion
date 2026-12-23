@@ -19,7 +19,7 @@ import { readAdmittedRuntimeStatus, readRuntimeStatus, StatusIdentityError } fro
 import { reconcileWatcherOrphan } from '../../src/platform/watcher-supervisor.ts';
 import { companionFixture } from '../support/companion.ts';
 import { deferredRepair, repair } from '../backend/authority-fixtures.ts';
-import { createTestNative, helperProxies, testHelperImage, type TestNative } from '../support/native-helper.ts';
+import { createTestNative, helperProxies, testNativeImages, type TestNative } from '../support/native-helper.ts';
 import { startOrphanWatcher, type OrphanWatcher } from '../support/orphan-watcher.ts';
 import { releaseAfter, releaseAll } from '../support/release.ts';
 
@@ -231,7 +231,7 @@ describe('native runtime platform', () => {
       const proxies = await helperProxies(path.join(fixture.root, 'proxy.log'), [{ rules: { processIdentity: die } }, { rules: { principal: die } }]);
 
       // Act
-      const read = await Promise.allSettled([readRuntimeStatus(fixture.root, { nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher })]);
+      const read = await Promise.allSettled([readRuntimeStatus(fixture.root, { nativeImages: await testNativeImages(), nativeLauncher: proxies.launcher })]);
 
       // Assert
       assert.equal(read[0]!.status, 'rejected');
@@ -250,7 +250,7 @@ describe('native runtime platform', () => {
       const proxies = await helperProxies(path.join(fixture.root, 'proxy.log'), [{ rules: { principal: [{ die: 'beforeForward' }] } }, {}]);
 
       // Act
-      const read = await Promise.allSettled([readRuntimeStatus(fixture.root, { nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher })]);
+      const read = await Promise.allSettled([readRuntimeStatus(fixture.root, { nativeImages: await testNativeImages(), nativeLauncher: proxies.launcher })]);
 
       // Assert
       assert.equal(read[0]!.status, 'rejected');

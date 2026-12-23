@@ -71,7 +71,7 @@ test('the build reporter reports nativeBuild with its own terminal and stays sil
 
   // Assert
   assert.deepEqual(events.map(event => formatStartupProgress(event)), [
-    '[2026-10-13T13:00:00.000Z] startup: building the native helper (first launch); elapsed 0s',
-    '[2026-10-13T13:00:00.000Z] startup: native helper built; elapsed 4s',
+    '[2026-10-13T13:00:00.000Z] startup: building the native programs (first launch); elapsed 0s',
+    '[2026-10-13T13:00:00.000Z] startup: native programs built; elapsed 4s',
   ]);
 });

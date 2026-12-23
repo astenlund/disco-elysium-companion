@@ -63,9 +63,9 @@ async function tree(root: string): Promise<Map<string, Buffer>> {
 
 export async function sourceManifest(): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
-  for (const relative of ['runtime/src', 'runtime/test/backend-crash', 'runtime/test/client', 'runtime/test/support', 'runtime/test/fixtures', 'core']) {
+  for (const relative of ['runtime/src', 'runtime/test/backend-crash', 'runtime/test/client', 'runtime/test/support', 'runtime/test/fixtures', 'core/native']) {
     for (const [name, bytes] of await tree(path.join(repository, relative))) {
-      if (/\.(?:ts|ps1|psm1)$/.test(name)) { result[relative + '/' + name] = bytesHash(bytes); }
+      if (/\.(?:ts|ps1|go)$/.test(name)) { result[relative + '/' + name] = bytesHash(bytes); }
     }
   }
   return result;

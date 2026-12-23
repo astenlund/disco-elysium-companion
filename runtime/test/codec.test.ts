@@ -11,7 +11,7 @@ import { takeInstanceGuard, type InstanceGuard } from '../src/guard.ts';
 import { asInteger, hasExactKeys, parseStrictJson, utcNow } from '../src/json.ts';
 import { OutboxReader } from '../src/outbox.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { createTestNative, testNativeImages, type TestNative } from './support/native-helper.ts';
 import { releaseAfter, releaseAll } from './support/release.ts';
 
 describe('file-backed lossless codec', () => {
@@ -36,7 +36,7 @@ describe('file-backed lossless codec', () => {
         reservations++;
       });
       const principal = 'S-1-5-21-1000-1001-1002-1003';
-      const core = async (name: string, args: string[]) => supervisor.run('core', { command: 'pwsh', args: ['-NoProfile', '-File', path.join(fixture.root, 'core', name), '-CompanionRoot', fixture.root, ...args], cwd: fixture.root }, 120000);
+      const { core } = await testNativeImages();
       const records = (await fs.readdir(path.join(fixture.root, 'state', 'outbox'))).filter(name => /^event-[0-9]{16}\.json$/.test(name));
       assert.equal(records.length, 1);
       const sourcePath = path.join(fixture.root, 'state', 'outbox', records[0]!);
@@ -91,7 +91,8 @@ describe('file-backed lossless codec', () => {
       assert.equal(reconstructed.metadata['payloadBindingSha256'], created.metadata['payloadBindingSha256']);
       await fs.unlink(path.join(dataRoot, 'copy.json'));
 
-      const settled = await core('Set-StateEventSettlement.ps1', ['-LogicalOutboxId', String(metadata.logicalOutboxId), '-RecordSha256', inspected.sha256, '-JournalId', metadata.journalId, '-EventId', metadata.eventId]);
+      const settled = await supervisor.run('core', { command: core.path, args: ['settle', '-CompanionRoot', fixture.root, '-LogicalOutboxId', String(metadata.logicalOutboxId),
+        '-RecordSha256', inspected.sha256, '-JournalId', metadata.journalId, '-EventId', metadata.eventId], cwd: fixture.root }, 120000);
       assert.equal(settled.exitCode, 0, settled.stderr.toString());
       const settlement = parseStrictJson(settled.stdout);
       assert.ok(hasExactKeys(settlement, ['outcome', 'logicalOutboxId']));

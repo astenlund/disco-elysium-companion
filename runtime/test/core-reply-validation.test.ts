@@ -7,7 +7,7 @@ import { openBackend } from '../src/backend/index.ts';
 import { resolvePrincipal } from '../src/core-client.ts';
 import { asInteger, isObject, type JsonValue } from '../src/json.ts';
 import { companionFixture } from './support/companion.ts';
-import { testHelperImage } from './support/native-helper.ts';
+import { testNativeImages } from './support/native-helper.ts';
 import { testChildEnvironment } from './support/contained-environment.ts';
 
 type CoreOperation = 'Publish' | 'Settlement' | 'Consumer';
@@ -18,11 +18,11 @@ test('the helper validates real consumer, publication and settlement replies, su
   const fixture = await companionFixture('runtime-owned-empty');
   let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
   try {
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
     const opened = backend;
-    const runCore = async (script: string, args: readonly string[]): Promise<CoreOutput> => {
-      const result = await opened.supervisor.run('core', { command: 'pwsh', args: ['-NoProfile', '-File', path.join(fixture.root, 'core', script),
-        '-CompanionRoot', fixture.root, ...args], cwd: fixture.root }, 60000);
+    const { core } = await testNativeImages();
+    const runCore = async (command: string, args: readonly string[]): Promise<CoreOutput> => {
+      const result = await opened.supervisor.run('core', { command: core.path, args: [command, '-CompanionRoot', fixture.root, ...args], cwd: fixture.root }, 60000);
       await opened.supervisor.verifyQuiescent('core');
       return { exitCode: result.exitCode, stdout: result.stdout.toString('utf8'), stderr: result.stderr.toString('utf8') };
     };
@@ -35,10 +35,10 @@ test('the helper validates real consumer, publication and settlement replies, su
     };
 
     // Act
-    const consumer = await runCore('Set-CompanionConsumer.ps1', ['-Owner', 'runtime']);
+    const consumer = await runCore('consumer', ['-Owner', 'runtime']);
     const consumerReply = await succeeded('Consumer', consumer);
     const refusal = await validate('Consumer', { ...consumer, stdout: 'invalid receipt' }).then(() => null, (error: unknown) => error);
-    const published = await runCore('Publish-StateEvent.ps1', ['-Adapter', 'stub', '-Principal', await resolvePrincipal(opened.inspector), '-RequireRecord']);
+    const published = await runCore('publish', ['-Adapter', 'stub', '-Principal', await resolvePrincipal(opened.inspector), '-RequireRecord']);
     const publication = await succeeded('Publish', published);
     const data = publication['data'] as Record<string, JsonValue>;
     const sequence = asInteger(data['sequence']);
@@ -48,9 +48,9 @@ test('the helper validates real consumer, publication and settlement replies, su
     assert.ok(isObject(observed) && Array.isArray(observed['documents']) && isObject(observed['documents'][0]));
     const recordSha256 = observed['documents'][0]['sha256'];
     assert.ok(typeof recordSha256 === 'string');
-    const settled = await runCore('Set-StateEventSettlement.ps1', ['-LogicalOutboxId', data['logicalOutboxId'], '-RecordSha256', recordSha256, '-JournalId', 'journal', '-EventId', 'event']);
+    const settled = await runCore('settle', ['-LogicalOutboxId', data['logicalOutboxId'], '-RecordSha256', recordSha256, '-JournalId', 'journal', '-EventId', 'event']);
     const settlement = await succeeded('Settlement', settled);
-    const conflicting = await runCore('Set-StateEventSettlement.ps1', ['-LogicalOutboxId', data['logicalOutboxId'], '-RecordSha256', 'f'.repeat(64), '-JournalId', 'journal', '-EventId', 'event']);
+    const conflicting = await runCore('settle', ['-LogicalOutboxId', data['logicalOutboxId'], '-RecordSha256', 'f'.repeat(64), '-JournalId', 'journal', '-EventId', 'event']);
     const failure = await validate('Settlement', conflicting);
 
     // Assert
@@ -73,7 +73,7 @@ test('chat startup validates its own core calls through validateCore', { timeout
   const fixture = await companionFixture('runtime-owned-empty');
   let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
   try {
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
     const helper = backend.supervisor.nativeHelper;
     const request = helper.request.bind(helper);
     const validations: string[] = [];

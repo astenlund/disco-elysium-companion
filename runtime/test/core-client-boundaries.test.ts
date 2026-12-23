@@ -13,7 +13,7 @@ describe('core acquisition termination boundary', () => {
       data: { outcome: 'replayed', kind: 'resync', logicalOutboxId: `${'b'.repeat(32)}-1`, sequence: 1, schemaVersion: 2, adapterVersion: 1,
         game: 'fixture', target: { generatedAt: '2026-10-08T00:00:00.0000000Z' }, baselineApplied: false, cacheDegraded: false, warnings: [] },
     }) } as unknown as PathInspector;
-    const client = new CoreClient({ companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
+    const client = new CoreClient({ coreImage: 'C:/private-fixture/core.exe', companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
     const repair = await client.publish('principal', false, 'repair-operation');
     assert.equal(repair.success && repair.value.outcome, 'replayed');
     for (const requireRecord of [false, true]) {
@@ -25,7 +25,7 @@ describe('core acquisition termination boundary', () => {
     const order: string[] = [];
     const supervisor = { run: async () => { order.push('child'); return { exitCode: 0, stdout: Buffer.from('{}'), stderr: Buffer.alloc(0) }; } } as unknown as ProcessSupervisor;
     const inspector = { native: async () => { order.push('validate'); throw new NativeOperationError('coreReplyInvalid'); } } as unknown as PathInspector;
-    const client = new CoreClient({ companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => { order.push('admit'); } });
+    const client = new CoreClient({ coreImage: 'C:/private-fixture/core.exe', companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => { order.push('admit'); } });
     const start = performance.now();
     let ended: number | null = null;
     await assert.rejects(client.publish('principal', false, null, Infinity, at => { ended = at; order.push('terminated'); }), SupervisorError);
@@ -39,7 +39,7 @@ describe('core acquisition termination boundary', () => {
     const outcome = async (failure: Error): Promise<unknown> => {
       const requests: Record<string, unknown>[] = [];
       const inspector = { native: async (op: string, fields: Record<string, unknown>) => { requests.push({ op, ...fields }); throw failure; } } as unknown as PathInspector;
-      const client = new CoreClient({ companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
+      const client = new CoreClient({ coreImage: 'C:/private-fixture/core.exe', companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
       const error = await client.settle({ logicalOutboxId: `${'b'.repeat(32)}-1`, recordSha256: 'c'.repeat(64), journalId: 'journal', eventId: 'event' }).then(() => null, (caught: unknown) => caught);
       assert.deepEqual(requests, [{ op: 'validateCore', operation: 'Settlement', exitCode: 0, stdout: '{}', stderr: '' }]);
       return error;
@@ -62,7 +62,7 @@ describe('core acquisition termination boundary', () => {
     const supervisor = { run: async () => { await new Promise(resolve => setTimeout(resolve, 120)); return { exitCode: 0, stdout: Buffer.from('{}'), stderr: Buffer.alloc(0) }; } } as unknown as ProcessSupervisor;
     let validations = 0;
     const inspector = { native: async () => { validations += 1; return {}; } } as unknown as PathInspector;
-    const client = new CoreClient({ companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
+    const client = new CoreClient({ coreImage: 'C:/private-fixture/core.exe', companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector, admit: async () => {} });
 
     // Act
     const error = await client.settle({ logicalOutboxId: `${'b'.repeat(32)}-1`, recordSha256: 'c'.repeat(64), journalId: 'journal', eventId: 'event' }, performance.now() + 60)
@@ -80,7 +80,7 @@ describe('core acquisition termination boundary', () => {
         run: async () => { order.push('child'); throw new SupervisorError('deadline', 'Fixture child deadline.'); },
         verifyQuiescent: async () => { order.push('verify'); if (fault === 'termination') { throw new SupervisorError('termination-unverified', 'Fixture termination unknown.'); } },
       } as unknown as ProcessSupervisor;
-      const client = new CoreClient({ companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector: {} as PathInspector,
+      const client = new CoreClient({ coreImage: 'C:/private-fixture/core.exe', companionRoot: 'C:/private-fixture', adapter: 'fixture', supervisor, inspector: {} as PathInspector,
         admit: async () => { if (fault === 'admission') { throw new Error('Fixture admission refused.'); } } });
       await assert.rejects(client.publish('principal', false, null, Infinity, () => { order.push('terminated'); }));
       assert.deepEqual(order, fault === 'admission' ? [] : fault === 'termination' ? ['child', 'verify'] : ['child', 'verify', 'terminated']);

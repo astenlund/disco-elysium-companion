@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { openBackend } from '../../src/backend/index.ts';
 import { ReleaseRefusedError } from '../../src/backend/consumer.ts';
 import { companionFixture } from '../support/companion.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
 
 describe('production coordinator command authority', () => {
@@ -14,7 +14,7 @@ describe('production coordinator command authority', () => {
     const fixture = await companionFixture('runtime');
     let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
     try {
-      backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+      backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
       await assert.rejects(backend.startup({ kind: 'consumer', owner: 'bridge', abandonUndelivered: false }), ReleaseRefusedError);
       const safety = await backend.safety();
       assert.equal(safety.pendingCheck, null);
@@ -35,7 +35,7 @@ describe('production coordinator command authority', () => {
     const fixture = await companionFixture('runtime');
     let backend: Awaited<ReturnType<typeof openBackend>> | null = null;
     try {
-      backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+      backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
       const startup = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
       assert.equal(startup.consumerResult?.success, true);
       const records = await fs.readdir(path.join(backend.scope.dataRoot, 'operations'));

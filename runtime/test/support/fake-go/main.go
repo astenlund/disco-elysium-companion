@@ -15,7 +15,7 @@ import (
 type config struct {
 	Version  string `json:"version"`
 	Build    string `json:"build"`
-	CopyFrom string `json:"copyFrom"`
+	CopyFrom string `json:"copyFrom"` // The folder that holds the finished images by file name.
 	JunkAt   string `json:"junkAt"`
 	Marker   string `json:"marker"`
 }
@@ -56,14 +56,14 @@ func main() {
 		time.Sleep(10 * time.Minute)
 	case "late":
 		time.Sleep(3 * time.Second)
-		if copyFile(settings.CopyFrom, output) != nil {
+		if copyFile(filepath.Join(settings.CopyFrom, filepath.Base(output)), output) != nil {
 			os.Exit(1)
 		}
 	case "copy":
 		if settings.JunkAt != "" {
 			_ = os.WriteFile(settings.JunkAt, []byte("published meanwhile"), 0o600)
 		}
-		if copyFile(settings.CopyFrom, output) != nil {
+		if copyFile(filepath.Join(settings.CopyFrom, filepath.Base(output)), output) != nil {
 			os.Exit(1)
 		}
 	default:

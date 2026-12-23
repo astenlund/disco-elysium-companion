@@ -15,7 +15,7 @@ import { SupervisorError } from '../../src/process.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
 import { childEnd, stopChild } from '../support/child-end.ts';
 import { companionFixture } from '../support/companion.ts';
-import { helperProxies, testHelperImage } from '../support/native-helper.ts';
+import { helperProxies, testNativeImages } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
 import { exhaustHelper, openSyntheticChat, releaseExhaustedChat, releaseUnexpectedStarts, settleRefusedStart, type SyntheticChat,
   type UnexpectedStart } from '../support/synthetic-chat.ts';
@@ -46,7 +46,7 @@ describe('chat lifecycle on the native helper', () => {
     const fixture = await companionFixture('runtime-owned');
     let opened: SyntheticChat | null = null;
     try {
-      const chat = await openSyntheticChat(fixture.root, await testHelperImage());
+      const chat = await openSyntheticChat(fixture.root, await testNativeImages());
       opened = chat;
       await attach(chat);
       const helper = chat.backend.supervisor.nativeHelper;
@@ -80,7 +80,7 @@ describe('chat lifecycle on the native helper', () => {
     const fixture = await companionFixture('runtime-owned');
     let opened: SyntheticChat | null = null;
     try {
-      const chat = await openSyntheticChat(fixture.root, await testHelperImage());
+      const chat = await openSyntheticChat(fixture.root, await testNativeImages());
       opened = chat;
       const events: HostEvent[] = [];
       let terminal: ((event: HostEvent) => void) | null = null;
@@ -113,7 +113,7 @@ describe('chat lifecycle on the native helper', () => {
     const fixture = await companionFixture('runtime-owned');
     let opened: SyntheticChat | null = null;
     try {
-      const chat = await openSyntheticChat(fixture.root, await testHelperImage());
+      const chat = await openSyntheticChat(fixture.root, await testNativeImages());
       opened = chat;
       let terminal: ((event: HostEvent) => void) | null = null;
       await attach(chat, event => { if (event.type === 'turn.completed' || event.type === 'turn.failed') { terminal?.(event); } });
@@ -182,8 +182,8 @@ describe('chat lifecycle on the native helper', () => {
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { bindScope: [{ die: 'beforeForward' }] } }, { rules: { bindScope: [{ die: 'beforeForward' }] } }]);
 
       // Act
-      const opened = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected)];
-      const again = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImage: await testHelperImage() }), unexpected)];
+      const opened = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImages: await testNativeImages(), nativeLauncher: proxies.launcher }), unexpected)];
+      const again = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImages: await testNativeImages() }), unexpected)];
 
       // Assert: the start reports the helper refusal with its restart remedy, and the failed cleanup kept the guard held.
       assert.equal(opened[0]!.status, 'rejected');
@@ -207,7 +207,7 @@ describe('chat lifecycle on the native helper', () => {
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { principal: [{ die: 'beforeForward' }] } }, {}]);
 
       // Act
-      const opened = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected)];
+      const opened = [await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImages: await testNativeImages(), nativeLauncher: proxies.launcher }), unexpected)];
 
       // Assert: the start keeps its fatal code, and the cause chain reaches the helper's own fault.
       assert.equal(opened[0]!.status, 'rejected');
@@ -230,12 +230,12 @@ describe('chat lifecycle on the native helper', () => {
     try {
       await fs.mkdir(scratch, { recursive: true });
       const proxies = await helperProxies(path.join(scratch, 'proxy.log'), [{ rules: { publish: [{ die: 'beforeForward' }] } }, {}]);
-      const failed = await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImage: await testHelperImage(), nativeLauncher: proxies.launcher }), unexpected);
+      const failed = await settleRefusedStart(openBackend({ childEnvironment: testChildEnvironment(), companionRoot: fixture.root, nativeImages: await testNativeImages(), nativeLauncher: proxies.launcher }), unexpected);
       assert.equal(failed.status, 'rejected');
       assert.ok((await proxies.records()).some(record => record.op === 'bindScope'));
 
       // Act
-      const chat = await openSyntheticChat(fixture.root, await testHelperImage());
+      const chat = await openSyntheticChat(fixture.root, await testNativeImages());
 
       // Assert
       try { await attach(chat); }
@@ -259,7 +259,7 @@ describe('chat lifecycle on the native helper', () => {
       await stopChild(child, ended);
 
       // Act
-      const chat = await openSyntheticChat(fixture.root, await testHelperImage());
+      const chat = await openSyntheticChat(fixture.root, await testNativeImages());
 
       // Assert
       try { await attach(chat); }

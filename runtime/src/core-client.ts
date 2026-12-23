@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import { Deadline } from './deadline.ts';
 import { NativeOperationError, PathInspector } from './admission.ts';
 import { isOpaqueToken } from './identity.ts';
@@ -42,6 +40,8 @@ export type CoreRequest =
 
 interface ValidatedReply { readonly success: boolean; readonly class: string | null; readonly reason: string | null; readonly targetIdentitySha256: string | null; readonly data: { [key: string]: JsonValue } }
 export interface CoreClientOptions {
+  /** The path of the verified core image. */
+  readonly coreImage: string;
   readonly companionRoot: string;
   readonly adapter: string;
   readonly supervisor: ProcessSupervisor;
@@ -116,14 +116,14 @@ export class CoreClient {
     return { success: value['success'], class: value['class'] as string | null, reason: value['reason'] as string | null, targetIdentitySha256: value['targetIdentitySha256'], data: value['data'] };
   }
 
-  private invoke(request: CoreRequest, script: string, operation: 'Publish' | 'Settlement' | 'Consumer', args: readonly string[], deadline: number | Deadline, cap: number, onTerminated?: (terminatedAt: number) => void): Promise<ValidatedReply> {
+  private invoke(request: CoreRequest, command: 'publish' | 'settle' | 'consumer', operation: 'Publish' | 'Settlement' | 'Consumer', args: readonly string[], deadline: number | Deadline, cap: number, onTerminated?: (terminatedAt: number) => void): Promise<ValidatedReply> {
     return this.queue.run(async () => {
       this.remaining(deadline, cap);
       await this.options.admit(request, deadline);
       const timeout = this.remaining(deadline, cap);
       let result: CommandResult;
       try {
-        result = await this.options.supervisor.run('core', { command: 'pwsh', args: ['-NoProfile', '-File', path.join(this.options.companionRoot, 'core', script), '-CompanionRoot', this.options.companionRoot, ...args], cwd: this.options.companionRoot }, timeout);
+        result = await this.options.supervisor.run('core', { command: this.options.coreImage, args: [command, '-CompanionRoot', this.options.companionRoot, ...args], cwd: this.options.companionRoot }, timeout);
       } catch (error) {
         if (onTerminated !== undefined) {
           const observedAt = performance.now();
@@ -143,7 +143,7 @@ export class CoreClient {
     if (!isOpaqueToken(principal) || repairOperationId !== null && !isOpaqueToken(repairOperationId) || requireRecord && repairOperationId !== null) { return invalid(); }
     const request: CoreRequest = Object.freeze({ kind: 'publish', principal, requireRecord, repairOperationId });
     const args = ['-Adapter', this.options.adapter, '-Principal', principal, ...(requireRecord ? ['-RequireRecord'] : []), ...(repairOperationId === null ? [] : ['-Resync', '-RepairOperationId', repairOperationId])];
-    const reply = await this.invoke(request, 'Publish-StateEvent.ps1', 'Publish', args, deadline, 3600000, onTerminated);
+    const reply = await this.invoke(request, 'publish', 'Publish', args, deadline, 3600000, onTerminated);
     if (!reply.success) { return parseFailure(reply); }
     const data = reply.data;
     const outcome = data['outcome'];
@@ -166,7 +166,7 @@ export class CoreClient {
   async settle(binding: SettlementBinding, deadline: number | Deadline = Infinity): Promise<CoreResult<'settled' | 'already-settled'>> {
     if (logicalOutboxSequence(binding.logicalOutboxId) === null || !isLowerHex(binding.recordSha256, 64) || !isOpaqueToken(binding.journalId) || !isOpaqueToken(binding.eventId)) { return invalid(); }
     const frozen = Object.freeze({ ...binding });
-    const reply = await this.invoke(Object.freeze({ kind: 'settlement', binding: frozen }), 'Set-StateEventSettlement.ps1', 'Settlement', ['-LogicalOutboxId', frozen.logicalOutboxId, '-RecordSha256', frozen.recordSha256, '-JournalId', frozen.journalId, '-EventId', frozen.eventId], deadline, 120000);
+    const reply = await this.invoke(Object.freeze({ kind: 'settlement', binding: frozen }), 'settle', 'Settlement', ['-LogicalOutboxId', frozen.logicalOutboxId, '-RecordSha256', frozen.recordSha256, '-JournalId', frozen.journalId, '-EventId', frozen.eventId], deadline, 120000);
     if (!reply.success) { return parseFailure(reply); }
     if (reply.data['logicalOutboxId'] !== frozen.logicalOutboxId || reply.data['outcome'] !== 'settled' && reply.data['outcome'] !== 'already-settled') { return invalid(); }
     return { success: true, value: reply.data['outcome'] };
@@ -176,7 +176,7 @@ export class CoreClient {
     const frozen = Object.freeze({ ...request });
     if (frozen.owner !== 'runtime' && (frozen.owner !== 'bridge' || frozen.mode !== 'confirmed' && frozen.mode !== 'abandon')) { return invalid(); }
     const args = ['-Owner', frozen.owner, ...(frozen.owner === 'runtime' ? [] : [frozen.mode === 'confirmed' ? '-DeliveryConfirmed' : '-AbandonUndelivered'])];
-    const reply = await this.invoke(frozen, 'Set-CompanionConsumer.ps1', 'Consumer', args, deadline, 120000);
+    const reply = await this.invoke(frozen, 'consumer', 'Consumer', args, deadline, 120000);
     if (!reply.success) { return parseFailure(reply); }
     const data = reply.data;
     const count = asInteger(data['abandonedCount']);

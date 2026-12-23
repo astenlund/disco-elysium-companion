@@ -11,10 +11,35 @@ import type { JsonValue } from '../../src/json.ts';
 import { parseSessionBinding } from '../../src/session-records.ts';
 import { SessionHost } from '../../src/session-host.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
+import { adapterPackageRemedy, formatStatus } from '../../src/text-client.ts';
 import { companionFixture } from '../support/companion.ts';
 import { FakeProvider, instructionHash } from './support.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
+
+test('a chat without its adapter package opens and its status names the reason and the remedy', { timeout: 600000 }, async () => {
+  // Arrange
+  const fixture = await companionFixture('runtime-owned-empty');
+  let backend: RuntimeBackend | null = null;
+  try {
+    await fs.rm(path.join(fixture.root, 'adapters', 'stub', 'releases'), { recursive: true });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
+
+    // Act
+    const startup = await backend.startup({ kind: 'chat' });
+    const host = new SessionHost({ backend, provider: new FakeProvider(), instructionsSha256: instructionHash, providerTerminated: async () => {},
+      verifyTools: async () => {}, closeTools: async () => {} });
+    const rendered = formatStatus(host.status);
+
+    // Assert
+    assert.equal(startup.notOwner, false);
+    assert.ok(rendered.includes('; state: failed (config: adapter-release-corrupt); '), rendered);
+    assert.ok(rendered.includes(adapterPackageRemedy), rendered);
+  } finally {
+    if (backend !== null) { await backend.shutdown(true); }
+    await fixture.close();
+  }
+});
 
 // This private fixture includes release, hand-over and safety recovery before the turn; the runtime settlement gate stays at 120 seconds.
 test('real private coordinator carries accepted state through SessionHost and resumes its acknowledged binding', { timeout: 3000000 }, async () => {
@@ -30,7 +55,7 @@ test('real private coordinator carries accepted state through SessionHost and re
   };
   try {
     progress('releasing the private empty runtime-owned fixture to bridge');
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root, onDiagnostic: diagnose });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onDiagnostic: diagnose });
     const release = await backend.startup({ kind: 'consumer', owner: 'bridge', abandonUndelivered: true });
     assert.equal(release.consumerResult?.success, true);
     if (release.consumerResult?.success !== true) { assert.fail('Private bridge release failed.'); }
@@ -38,7 +63,7 @@ test('real private coordinator carries accepted state through SessionHost and re
     assert.equal(release.consumerResult.value.abandonedCount, 0);
     await backend.shutdown(true); backend = null;
     progress('opening private consumer hand-over from bridge');
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root, onDiagnostic: diagnose });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onDiagnostic: diagnose });
     const ownership = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
     assert.equal(ownership.consumerResult?.success, true);
     if (ownership.consumerResult?.success !== true) { assert.fail('Private runtime hand-over failed.'); }
@@ -49,7 +74,7 @@ test('real private coordinator carries accepted state through SessionHost and re
     progress('verified private bridge hand-over completed; opening chat backend');
 
     const events: HostEvent[] = [];
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root, onStatus: status => {
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onStatus: status => {
       host?.statusChanged();
       progress(`status freshness=${status.freshness.state} reason=${status.freshness.reason ?? 'none'} journal=${status.journal.state} safety=${status.stateSafety.state}`);
     }, onInvalidated: reason => host?.invalidate(reason), onDiagnostic: diagnose });
@@ -96,7 +121,7 @@ test('real private coordinator carries accepted state through SessionHost and re
     backend = null;
     progress('acknowledged runtime closed; reopening for resume');
 
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root, onDiagnostic: diagnose });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onDiagnostic: diagnose });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
     const resumed = new FakeProvider();
     host = new SessionHost({ backend, provider: resumed, instructionsSha256: instructionHash, providerTerminated: async () => backend!.supervisor.verifyQuiescent('provider'),

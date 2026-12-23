@@ -48,7 +48,7 @@ function resolveBudget(profile: JsonProfile | JsonBudget): JsonBudget {
   return budget;
 }
 
-// Control metadata only. Source payloads and context rendering belong to the PowerShell codec.
+// Control metadata only. Source payloads and context rendering belong to the helper's codec.
 class JsonReader {
   private offset = 0;
   private tokens = 0;

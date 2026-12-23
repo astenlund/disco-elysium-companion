@@ -47,7 +47,7 @@ function harness(persistWatcher?: (identity: ProcessIdentity | null) => Promise<
   const identities: (ProcessIdentity | null)[] = [];
   const states: WatcherState[] = [];
   const errors: Error[] = [];
-  const watcher = new WatcherSupervisor({ companionRoot: 'fixture', adapter: 'fixture', enabled, clock,
+  const watcher = new WatcherSupervisor({ coreImage: 'fixture', companionRoot: 'fixture', adapter: 'fixture', enabled, clock,
     supervisor: { spawn: () => { const child = new Child(children.length + 1); children.push(child); return child; }, verifyQuiescent: async () => {} },
     persistWatcher: async identity => { identities.push(identity); await persistWatcher?.(identity); }, onState: state => states.push(state), onFailure: error => errors.push(error) });
   return { watcher, clock, children, identities, states, errors };

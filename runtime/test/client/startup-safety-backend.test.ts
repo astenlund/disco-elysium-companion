@@ -9,7 +9,7 @@ import { startChatProvider } from '../../src/runtime.ts';
 import { SessionHost } from '../../src/session-host.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
 import { companionFixture } from '../support/companion.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { FakeProvider, instructionHash, until } from './support.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
 
@@ -21,7 +21,7 @@ test('real coordinator content-invalid safety at provider start requires a resta
   let backend: RuntimeBackend | null = null;
   let host: SessionHost | null = null;
   try {
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root, onStatus: () => host?.statusChanged(),
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root, onStatus: () => host?.statusChanged(),
       onInvalidated: reason => host?.invalidate(reason) });
     const opened = backend;
     assert.equal((await opened.startup({ kind: 'chat' })).notOwner, false);
@@ -38,7 +38,7 @@ test('real coordinator content-invalid safety at provider start requires a resta
     await until(() => events.some(event => event.type === 'notice' && event.code === 'providerSafetyRefused'));
     const retried = await host.startNewAgentSession();
     await host.shutdown(); host = null; backend = null;
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.root });
     const restarted = await backend.startup({ kind: 'chat' });
     const reconciled = await backend.safety();
 

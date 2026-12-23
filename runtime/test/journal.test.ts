@@ -14,7 +14,7 @@ import { Journal, JournalUnavailableError, SentMarkPublicationError, type Journa
 import { eventRewriteMetadata } from '../src/journal-records.ts';
 import { parseStrictJson, utcNow } from '../src/json.ts';
 import { companionFixture } from './support/companion.ts';
-import { createTestNative, type TestNative } from './support/native-helper.ts';
+import { createTestNative, testNativeImages, type TestNative } from './support/native-helper.ts';
 import { releaseAfter, releaseAll } from './support/release.ts';
 
 describe('journal durable write ordering', () => {
@@ -110,8 +110,8 @@ describe('journal durable write ordering', () => {
       assert.deepEqual(await journal.acknowledge([pending.metadata], generation), []);
       await assert.rejects(journal.markSent([pending.metadata], generation), JournalUnavailableError);
       const settled = await supervisor.run('core', {
-        command: 'pwsh', cwd: fixture.root,
-        args: ['-NoProfile', '-File', path.join(fixture.root, 'core', 'Set-StateEventSettlement.ps1'), '-CompanionRoot', fixture.root,
+        command: (await testNativeImages()).core.path, cwd: fixture.root,
+        args: ['settle', '-CompanionRoot', fixture.root,
           '-LogicalOutboxId', pending.metadata.logicalOutboxId, '-RecordSha256', pending.metadata.recordSha256, '-JournalId', pending.metadata.journalId, '-EventId', pending.metadata.eventId],
       }, 120000);
       assert.equal(settled.exitCode, 0, settled.stderr.toString());

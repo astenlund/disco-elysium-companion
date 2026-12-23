@@ -8,7 +8,7 @@
 # Adapter release packages: dedump.exe binary plus vendored game DBs.
 adapters/disco_elysium/releases/
 
-# Build artifact; rebuilt from dump-tool sources via build.ps1.
+# Build artifact of the dump tool; the adapter's install command builds its own copy.
 dedump.exe
 
 # Machine-local instruction/settings overlays.

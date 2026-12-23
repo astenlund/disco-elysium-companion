@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -37,21 +38,12 @@ type step struct {
 	Removed []string          `json:"removed,omitempty"`
 }
 
-// engine is one of the two cores.
-type engine interface {
-	// install puts the engine's adapter package into a companion root.
-	install(f *fixture)
-	// configure returns the members of adapter.json that only this engine reads or spells its own way.
-	configure() map[string]any
-	run(f *fixture, arguments []string) (exit int, stdout, stderr []byte)
-}
-
 // fixture is a companion root with the stub adapter.
 type fixture struct {
 	t    *testing.T
 	root string
-	// engines run the commands in turn.
-	engines []engine
+	// stdout replaces the writer that a command prints to. Nil captures the output for the step.
+	stdout io.Writer
 	// settings change adapter.json. A nil value removes a member. A rawConfig replaces the whole file.
 	settings  map[string]any
 	rawConfig *string
@@ -60,14 +52,12 @@ type fixture struct {
 	names     *names
 }
 
-func newFixture(t *testing.T, engines ...engine) *fixture {
+func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, root: filepath.Join(t.TempDir(), "root"), engines: engines, settings: map[string]any{}, files: map[string]string{}}
+	f := &fixture{t: t, root: filepath.Join(t.TempDir(), "root"), settings: map[string]any{}, files: map[string]string{}}
 	f.names = newNames(f.root, f.path("saves"))
 	f.folder("saves")
-	for _, engine := range engines {
-		engine.install(f)
-	}
+	stubadapter.Install(t, f.path(stubadapter.Package))
 	return f
 }
 
@@ -181,15 +171,15 @@ func verdict(name string) paritytest.Change {
 	return stubadapter.Verdict(name)
 }
 
-// configure writes adapter.json for an engine.
-func (f *fixture) configure(engine engine) {
+// configure writes adapter.json.
+func (f *fixture) configure() {
 	f.t.Helper()
 	path := "adapters/" + adapterName + "/adapter.json"
 	if f.rawConfig != nil {
 		f.write(path, *f.rawConfig)
 		return
 	}
-	data := stubadapter.Configuration(f.t, f.path("saves"), engine.configure(), f.settings)
+	data := stubadapter.Configuration(f.t, f.path("saves"), stubadapter.NativeCommands(), f.settings)
 	f.write(path, string(data))
 }
 
@@ -202,15 +192,19 @@ func (f *fixture) run(command string, options ...string) step {
 // runIn runs a command with another companion root. An empty one leaves the option out.
 func (f *fixture) runIn(root, command string, options ...string) step {
 	f.t.Helper()
-	engine := f.engines[len(f.steps)%len(f.engines)]
-	f.configure(engine)
+	f.configure()
 	arguments := []string{command}
 	if root != "" {
 		arguments = append(arguments, "-CompanionRoot", root)
 	}
-	exit, stdout, stderr := engine.run(f, append(arguments, options...))
+	var captured, stderr bytes.Buffer
+	stdout := f.stdout
+	if stdout == nil {
+		stdout = &captured
+	}
+	exit := Run(context.Background(), append(arguments, options...), f.root, stdout, &stderr)
 	name := strings.Join(append([]string{command}, options...), " ")
-	return f.observe(step{Run: f.names.replace(name), Exit: exit, Stdout: f.names.replace(string(stdout)), Stderr: f.names.replace(strings.ReplaceAll(string(stderr), "\r\n", "\n"))})
+	return f.observe(step{Run: f.names.replace(name), Exit: exit, Stdout: f.names.replace(captured.String()), Stderr: f.names.replace(stderr.String())})
 }
 
 // observe adds a step with the changes of the files since the last one.
@@ -337,17 +331,4 @@ func (n *names) replace(text string) string {
 		}
 		return "<now>"
 	})
-}
-
-// goCore runs the commands of this package.
-type goCore struct{}
-
-func (goCore) install(f *fixture) { stubadapter.Install(f.t, f.path(stubadapter.Package)) }
-
-func (goCore) configure() map[string]any { return stubadapter.NativeCommands() }
-
-func (goCore) run(f *fixture, arguments []string) (int, []byte, []byte) {
-	var stdout, stderr bytes.Buffer
-	exit := Run(context.Background(), arguments, f.root, &stdout, &stderr)
-	return exit, stdout.Bytes(), stderr.Bytes()
 }

@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
 import { asInteger, hasExactKeys } from '../json.ts';
@@ -21,6 +20,8 @@ export interface WatcherClock {
   cancel(timer: unknown): void;
 }
 export interface WatcherOptions {
+  /** The path of the verified core image. */
+  readonly coreImage: string;
   readonly companionRoot: string;
   readonly adapter: string;
   readonly enabled: boolean;
@@ -147,8 +148,8 @@ export class WatcherSupervisor {
     try {
       await this.options.supervisor.verifyQuiescent('watcher');
       if (!this.wanted) { return; }
-      const child = this.options.supervisor.spawn('watcher', { command: 'pwsh', args: ['-NoProfile', '-File',
-        path.join(this.options.companionRoot, 'core', 'Watch-Saves.ps1'), '-Adapter', this.options.adapter, '-CompanionRoot', this.options.companionRoot], cwd: this.options.companionRoot });
+      const child = this.options.supervisor.spawn('watcher', { command: this.options.coreImage,
+        args: ['watch', '-Adapter', this.options.adapter, '-CompanionRoot', this.options.companionRoot], cwd: this.options.companionRoot });
       attempt = { child, startedAt: this.clock.now() };
       this.active = attempt;
       child.stdout.resume();

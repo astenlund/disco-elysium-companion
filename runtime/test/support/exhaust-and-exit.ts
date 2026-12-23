@@ -3,13 +3,13 @@
 // returns with an exit code, as the CLI does, without forcing an exit, so a test can check whether the process ends and
 // what is still running when the failed shutdown returns.
 import { runChatClient } from '../../src/cli.ts';
-import { testHelperImage } from './native-helper.ts';
+import { testNativeImages } from './native-helper.ts';
 import { processRunning } from './process-liveness.ts';
 import { exhaustHelper, openSyntheticChat } from './synthetic-chat.ts';
 
 const root = process.argv[2];
 if (root === undefined) { throw new Error('Usage: exhaust-and-exit.ts <companion root>'); }
-const chat = await openSyntheticChat(root, await testHelperImage());
+const chat = await openSyntheticChat(root, await testNativeImages());
 const helper = chat.backend.supervisor.nativeHelper;
 const attached = await chat.host.attachVerified(() => {});
 await exhaustHelper(chat);

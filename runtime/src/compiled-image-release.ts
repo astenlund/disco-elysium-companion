@@ -6,22 +6,32 @@ import { goToolchain } from './go-toolchain.ts';
 import { asInteger, hasExactKeys, isLowerHex, jsonBudgets, parseStrictJson, type JsonValue } from './json.ts';
 import { NativeHelperUnavailableError } from './native-helper-error.ts';
 
-/** The reviewed pins: the release manifest's digest and the helper image's digest. The pin tool rewrites both together. */
-export const compiledImageGeneration = '9250ca54c5019d511571ce4edb5030fc648e8c022b1b6e805a87da07fe35511d';
+/** The reviewed pins: the digests of the release manifest and of both images. The pin tool rewrites them together. */
+export const compiledImageGeneration = '1216cd5cc712df01187e9fecc1e1daf7033fcd9031a01b2cde4c0393691551f5';
 export const nativeHelperSha256 = '9bd74feab9251a19a65d058cac3dbdcd731871033a11e35174d800a282ee47e2';
+export const companionCoreSha256 = '21ebb2d478ba681c8f973d50fc81678f5d722dfe7537031470e2770aadcebe9b';
 
 export const manifestFile = 'runtime/native/compiled-images.json';
-export const helperModule = 'runtime/native/helper';
-/** The Go modules whose files the images are built from: the helper's own and the core module, whose packages it shares. */
-export const nativeSourceModules = ['core/native', helperModule] as const;
-export const helperImageFile = 'runtime/native/companion-helper.exe';
 export { goToolchain };
 const maximumImageBytes = 33_554_432;
 
+/** One program that the build step compiles: its Go module and the file that its image is published as. */
+export interface NativeProgram { readonly module: string; readonly file: string }
+export const nativePrograms = {
+  helper: { module: 'runtime/native/helper', file: 'runtime/native/companion-helper.exe' },
+  core: { module: 'core/native', file: 'core/companion-core.exe' },
+} as const satisfies Record<string, NativeProgram>;
+export type NativeProgramName = keyof typeof nativePrograms;
+export const nativeProgramNames = Object.keys(nativePrograms) as readonly NativeProgramName[];
+/** The Go modules whose files the images are built from. The helper also uses packages of the core module. */
+export const nativeSourceModules: readonly string[] = [nativePrograms.core.module, nativePrograms.helper.module];
+
 export interface NativeSource { readonly path: string; readonly sha256: string }
-export interface NativeHelperRelease {
+export interface ImagePin { readonly bytes: number; readonly sha256: string }
+export interface NativeRelease {
   readonly generation: string;
-  readonly helper: { readonly file: string; readonly bytes: number; readonly sha256: string; readonly sources: readonly NativeSource[] };
+  readonly sources: readonly NativeSource[];
+  readonly images: Readonly<Record<NativeProgramName, ImagePin>>;
 }
 
 function sourceMismatch(): NativeHelperUnavailableError { return new NativeHelperUnavailableError('sourceMismatch'); }
@@ -36,35 +46,37 @@ function sourceList(value: JsonValue | undefined): readonly NativeSource[] {
   });
 }
 
+function imagePin(value: JsonValue | undefined, program: NativeProgram, expected: string): ImagePin {
+  if (!hasExactKeys(value, ['file', 'bytes', 'sha256']) || value['file'] !== program.file || value['sha256'] !== expected) { throw sourceMismatch(); }
+  const bytes = asInteger(value['bytes']);
+  if (bytes === undefined || bytes < 1 || bytes > maximumImageBytes) { throw sourceMismatch(); }
+  return { bytes, sha256: expected };
+}
+
 /**
  * Parses manifest bytes whose digest must equal the reviewed generation pin. A changed manifest is a checkout that no
  * longer matches its review, so it refuses with the source-digest reason.
  */
-export function parseNativeHelperRelease(bytes: Uint8Array, expectedGeneration = compiledImageGeneration,
-  expectedImage = nativeHelperSha256): NativeHelperRelease {
+export function parseNativeRelease(bytes: Uint8Array): NativeRelease {
   const generation = createHash('sha256').update(bytes).digest('hex');
-  if (generation !== expectedGeneration) { throw sourceMismatch(); }
+  if (generation !== compiledImageGeneration) { throw sourceMismatch(); }
   let value: JsonValue;
   try { value = parseStrictJson(bytes); }
   catch { throw sourceMismatch(); }
-  if (!hasExactKeys(value, ['compiledImagesVersion', 'toolchain', 'helper']) || asInteger(value['compiledImagesVersion']) !== 2
-    || !hasExactKeys(value['toolchain'], ['name', 'version', 'target', 'flags'])
-    || !hasExactKeys(value['helper'], ['file', 'bytes', 'sha256', 'sources'])) { throw sourceMismatch(); }
+  if (!hasExactKeys(value, ['compiledImagesVersion', 'toolchain', 'sources', 'helper', 'core']) || asInteger(value['compiledImagesVersion']) !== 3
+    || !hasExactKeys(value['toolchain'], ['name', 'version', 'target', 'flags'])) { throw sourceMismatch(); }
   const toolchain = value['toolchain'];
-  const helper = value['helper'];
   const flags = toolchain['flags'];
   if (toolchain['name'] !== goToolchain.name || toolchain['version'] !== goToolchain.version || toolchain['target'] !== goToolchain.target
-    || !Array.isArray(flags) || flags.length !== goToolchain.flags.length || flags.some((flag, index) => flag !== goToolchain.flags[index])
-    || helper['file'] !== path.posix.basename(helperImageFile) || helper['sha256'] !== expectedImage) { throw sourceMismatch(); }
-  const bytesValue = asInteger(helper['bytes']);
-  if (bytesValue === undefined || bytesValue < 1 || bytesValue > maximumImageBytes) { throw sourceMismatch(); }
-  return { generation, helper: { file: helper['file'], bytes: bytesValue, sha256: expectedImage, sources: sourceList(helper['sources']) } };
+    || !Array.isArray(flags) || flags.length !== goToolchain.flags.length || flags.some((flag, index) => flag !== goToolchain.flags[index])) { throw sourceMismatch(); }
+  return { generation, sources: sourceList(value['sources']),
+    images: { helper: imagePin(value['helper'], nativePrograms.helper, nativeHelperSha256), core: imagePin(value['core'], nativePrograms.core, companionCoreSha256) } };
 }
 
-export function readNativeHelperRelease(root: string): NativeHelperRelease {
+export function readNativeRelease(root: string): NativeRelease {
   let bytes: Buffer;
   try { bytes = readFileSync(path.join(root, manifestFile)); }
   catch { throw sourceMismatch(); }
   if (bytes.length > jsonBudgets.config.maxBytes) { throw sourceMismatch(); }
-  return parseNativeHelperRelease(bytes);
+  return parseNativeRelease(bytes);
 }

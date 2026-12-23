@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { RuntimeBackend } from '../../src/backend/api.ts';
 import type { Kernel } from '../../src/backend/kernel.ts';
 import type { FileToolAdapter } from '../../src/file-tool-adapter.ts';
-import type { HelperImage } from '../../src/native-image.ts';
+import type { NativeImages } from '../../src/native-image.ts';
 import { createChatRuntime, privateRuntimeStartup, type ChatRuntime } from '../../src/runtime.ts';
 import type { SessionHost } from '../../src/session-host.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
@@ -23,7 +23,7 @@ export interface SyntheticChat {
  * Opens the product chat runtime on a companion root with the synthetic provider in place of the real one. Throws when
  * chat does not become ready; the caller attaches and shuts the host down.
  */
-export async function openSyntheticChat(companionRoot: string, image: HelperImage, prestart = false,
+export async function openSyntheticChat(companionRoot: string, images: NativeImages, prestart = false,
   onStartupPhase?: (phase: StartupPhase) => void): Promise<SyntheticChat> {
   let backend: RuntimeBackend | null = null;
   let provider: SyntheticProvider | null = null;
@@ -40,7 +40,7 @@ export async function openSyntheticChat(companionRoot: string, image: HelperImag
         provider ??= new SyntheticProvider(current.supervisor, companionRoot);
         return provider;
       },
-    } }, image);
+    } }, images);
   if (opened.result !== 'ready') { throw new Error(`Chat did not become ready: ${opened.result}.`); }
   if (backend === null || provider === null || fileTools === null) { throw new Error('The fixture provider was never created.'); }
 
@@ -124,8 +124,8 @@ function kernelOf(backend: RuntimeBackend): Kernel {
 }
 
 /** A clean first chat start and shutdown, naming the watcher job and runtime marker of the scope it leaves behind. */
-export async function startAndStopSyntheticChat(companionRoot: string, image: HelperImage): Promise<{ readonly watcherJob: string; readonly marker: string }> {
-  const first = await openSyntheticChat(companionRoot, image);
+export async function startAndStopSyntheticChat(companionRoot: string, images: NativeImages): Promise<{ readonly watcherJob: string; readonly marker: string }> {
+  const first = await openSyntheticChat(companionRoot, images);
   const watcherJob = first.backend.supervisor.jobName('watcher');
   const marker = path.join(first.backend.scope.dataRoot, 'runtime.json');
   await first.host.shutdown();

@@ -29,10 +29,15 @@ func Verify() (root string, err error) {
 		return "", ErrMismatch
 	}
 	root = filepath.Dir(filepath.Dir(executable))
-	if !matches(executable, filepath.Join(root, filepath.FromSlash(ManifestFile))) {
+	if !Pinned(executable, root) {
 		return "", ErrMismatch
 	}
 	return root, nil
+}
+
+// Pinned reports whether an executable is the core that the manifest of a checkout names.
+func Pinned(executable, root string) bool {
+	return matches(executable, filepath.Join(root, filepath.FromSlash(ManifestFile)))
 }
 
 func matches(executable, manifest string) bool {

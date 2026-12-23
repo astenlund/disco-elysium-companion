@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { NativeHelperUnavailableError } from '../src/native-helper-error.ts';
 import { boundServiceOwner, HelperRequestFailedError, NativeHelper, type ServiceSpawn } from '../src/native-helper.ts';
-import { observeImageFile, type HelperImage } from '../src/native-image.ts';
+import { observeImageFile, type NativeImage } from '../src/native-image.ts';
 import type { FakeAction, FakeScenario } from './support/fake-helper-service.ts';
 import { testHelperImage } from './support/native-helper.ts';
 
@@ -26,7 +26,7 @@ async function fakeHelper(launches: readonly Launch[]) {
   const imagePath = path.join(scratch, 'companion-helper.exe');
   await fs.writeFile(imagePath, 'fake helper image');
   const observed = observeImageFile(imagePath)!;
-  const image: HelperImage = { path: imagePath, sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId };
+  const image: NativeImage = { path: imagePath, sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId };
   const log = path.join(scratch, 'requests.log');
   await fs.writeFile(log, '');
   const children: ChildProcessWithoutNullStreams[] = [];

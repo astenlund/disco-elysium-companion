@@ -14,7 +14,7 @@ export type StartupProgressSink = (event: StartupProgress) => void;
 export const startupHeartbeatMs = 15000;
 
 const phaseLabels: Readonly<Record<StartupPhase, string>> = {
-  nativeBuild: 'building the native helper (first launch)',
+  nativeBuild: 'building the native programs (first launch)',
   configuration: 'loading configuration',
   scopeAdmission: 'validating the companion scope',
   instanceGuard: 'claiming the runtime instance',
@@ -49,7 +49,7 @@ export function formatStartupProgress(event: StartupProgress): string {
     const label = event.phase === null ? 'working' : phaseLabels[event.phase];
     return `${prefix}${label}; elapsed ${elapsed}${event.kind === 'heartbeat' ? '; still working' : ''}`;
   }
-  const outcome = event.kind === 'nativeHelperBuilt' ? 'native helper built' : event.kind === 'ready' ? 'chat client ready' : event.kind === 'notOwner' ? 'stopped: runtime is not the consumer'
+  const outcome = event.kind === 'nativeHelperBuilt' ? 'native programs built' : event.kind === 'ready' ? 'chat client ready' : event.kind === 'notOwner' ? 'stopped: runtime is not the consumer'
     : event.kind === 'providerUnavailable' ? 'stopped: provider unavailable' : 'failed';
   return `${prefix}${outcome}; elapsed ${elapsed}`;
 }

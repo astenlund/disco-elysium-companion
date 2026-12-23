@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { promises as fs, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { NativeHelper, type ServiceSpawn } from '../../src/native-helper.ts';
-import { ensureNativeHelperImage, goEnvironment, resolveGo, type HelperImage } from '../../src/native-image.ts';
+import { NativeHelperUnavailableError } from '../../src/native-helper-error.ts';
+import { ensureNativeImages, goEnvironment, resolveGo, type NativeImage, type NativeImages } from '../../src/native-image.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
 import { testChildEnvironment } from './contained-environment.ts';
 import type { ProxyLaunch, ProxyScenario } from './helper-proxy.ts';
@@ -13,13 +15,31 @@ const proxyScript = fileURLToPath(new URL('./helper-proxy.ts', import.meta.url))
 /** The repository root, which holds every test fixture under .tmp; helpers confine their reads to it by default. */
 const repository = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
-let image: Promise<HelperImage> | null = null;
+let images: Promise<NativeImages> | null = null;
 
-/** The verified helper image, built once per test process when the checkout has none. */
-export function testHelperImage(): Promise<HelperImage> {
-  image ??= ensureNativeHelperImage({ build: true });
-  return image;
+const otherBuildLimitMs = 180_000;
+
+/**
+ * The verified images of the native programs, built when the checkout lacks them. A test process verifies them once.
+ * The first run after a source change starts several test files at once, so each one waits for the file that builds.
+ */
+export function testNativeImages(): Promise<NativeImages> {
+  images ??= imagesAfterOtherBuilds();
+  return images;
 }
+
+async function imagesAfterOtherBuilds(): Promise<NativeImages> {
+  const deadline = Date.now() + otherBuildLimitMs;
+  for (;;) {
+    try { return await ensureNativeImages({ build: true }); } catch (error) {
+      const otherBuild = error instanceof NativeHelperUnavailableError && error.reason === 'buildGuardHeld';
+      if (!otherBuild || Date.now() >= deadline) { throw error; }
+      await delay(250);
+    }
+  }
+}
+
+export async function testHelperImage(): Promise<NativeImage> { return (await testNativeImages()).helper; }
 
 /**
  * Compiles one test-support Go program from its source folder into the given scratch folder, with the build step's closed

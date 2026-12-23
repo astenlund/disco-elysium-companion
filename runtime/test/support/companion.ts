@@ -1,19 +1,20 @@
-import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { testChildEnvironment } from './contained-environment.ts';
+import { processRunning } from './process-liveness.ts';
+import { installStubAdapter, ownPrincipal, runCore } from './stub-adapter.ts';
 
 /**
- * A companion root owned by a PowerShell host. `close` removes the root. `retain` is for a teardown that cannot prove the
- * root's writers stopped: it ends the host but keeps the root for inspection. The first of the two to run decides the
- * fixture's fate, and a later call of either shares its completion.
+ * A private companion root. `close` removes the root. `retain` is for a teardown that cannot prove that the root's writers
+ * stopped: it keeps the root for inspection. The first of the two to run decides the fixture's fate, and a later call of
+ * either shares its completion.
  */
 export interface CompanionFixture { readonly root: string; close(): Promise<void>; retain(): Promise<void> }
 
-/** The file that keeps a retained root out of the stale sweep's reach; `Clear-StaleScratchRoots` checks the same name. */
+/** The file that keeps a retained root out of the stale sweep's reach. */
 export const retainedRootMarker = '.retained-unverified-quiescence';
 
 /** The root was kept because its writers were not proven stopped; it stays under `.tmp` until removed by hand. */
@@ -26,59 +27,21 @@ export class FixtureRetainedError extends Error {
 
 /**
  * What still stands at a fixture root after removal: a directory, with its entry count (null when unlistable) and a
- * bounded root-relative sample; another kind of entry; or residue the host reported in a form that could not be read.
+ * bounded root-relative sample, or another kind of entry.
  */
-export interface FixtureResidue { readonly kind: 'directory' | 'not-a-directory' | 'unknown'; readonly remaining: number | null; readonly sample: readonly string[] }
+export interface FixtureResidue { readonly kind: 'directory' | 'not-a-directory'; readonly remaining: number | null; readonly sample: readonly string[] }
 
-/**
- * The fixture root outlived its removal; distinct from a host failure, and its message names no path. `hostExitCode` is
- * how the host ended (null when it was killed), so a residue left behind a failed host keeps both facts apart.
- */
+/** The fixture root outlived its removal. The message names no path outside the root. */
 export class FixtureResidueError extends Error {
   readonly residue: FixtureResidue;
-  readonly hostExitCode: number | null;
 
-  constructor(residue: FixtureResidue, hostExitCode: number | null) {
+  constructor(residue: FixtureResidue) {
     // Test reporters print only the message, so it carries the bounded, root-relative sample too.
     const sample = residue.sample.length === 0 ? '' : ` (${residue.sample.join(', ')})`;
     super(residue.kind === 'not-a-directory' ? 'Fixture root was not removed: an entry that is not a directory remains at its path.'
       : `Fixture root was not removed: ${residue.remaining ?? 'an unknown number of'} entries remain${sample}.`);
     this.name = 'FixtureResidueError';
     this.residue = residue;
-    this.hostExitCode = hostExitCode;
-  }
-}
-
-/**
- * The fixture host was killed because it had not printed its root within the initialization limit. A host that printed
- * its root only as the kill landed is still a timeout; `lateRoot` names that root. Once its killed host has exited, that
- * root matches the stale sweep, and the next PowerShell process to create a scratch root, such as the next fixture host,
- * removes it.
- */
-export class FixtureInitializationTimeoutError extends Error {
-  /** The killed host's process id, which also names any root that host created (`runtime-fixture-<pid>-...`). */
-  readonly hostPid: number | undefined;
-  readonly lateRoot: string | null;
-
-  constructor(limitMs: number, elapsedMs: number, hostPid: number | undefined, lateRoot: string | null, stderr: string) {
-    const late = lateRoot === null ? '' : `, after it printed the root .tmp/${path.basename(lateRoot)} too late`;
-    super(`Fixture host did not print its root within its ${limitMs} ms limit and was killed after ${elapsedMs} ms${late}: ${stderr}`);
-    this.name = 'FixtureInitializationTimeoutError';
-    this.hostPid = hostPid;
-    this.lateRoot = lateRoot;
-  }
-}
-
-/** The root a host's first line names, or null when the line is not the host's root report. */
-function printedRoot(line: string): string | null {
-  try {
-    const root = (JSON.parse(line) as { root?: unknown }).root;
-
-    return typeof root === 'string' ? root : null;
-  }
-  catch {
-    // A line that is not JSON names no root.
-    return null;
   }
 }
 
@@ -86,126 +49,126 @@ function printedRoot(line: string): string | null {
 export function fixtureCloseFailure(error: unknown): Record<string, unknown> {
   const name = error instanceof Error ? error.name : 'unknown';
 
-  return error instanceof FixtureResidueError ? { fixtureCloseFailure: name, fixtureResidue: error.residue, fixtureHostExitCode: error.hostExitCode } : { fixtureCloseFailure: name };
+  return error instanceof FixtureResidueError ? { fixtureCloseFailure: name, fixtureResidue: error.residue } : { fixtureCloseFailure: name };
 }
 
-const residueExitCode = 3;
-const retainedExitCode = 4;
 const residueSampleLimit = 16;
-/**
- * How long a fixture host may take to print its root before it is killed. In a full runtime suite run on 2026-12-22 the
- * slowest of 92 hosts took 8.2 s, so the limit leaves room for a loaded machine while still ending a host that hangs.
- */
-const hostInitializationLimitMs = 60_000;
+const removalAttempts = 25;
+const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const scratchParent = path.join(repository, '.tmp');
+const rootName = /^runtime-fixture-([0-9]+)-[a-f0-9]{32}$/;
 
-function reportedResidue(stderr: string): FixtureResidue {
-  const last = stderr.trimEnd().split(/\r?\n/).at(-1) ?? '';
-  try {
-    const value = (JSON.parse(last) as { fixtureResidue?: { kind?: unknown; remaining?: unknown; sample?: unknown } }).fixtureResidue;
-    const sample = Array.isArray(value?.sample) ? value.sample.filter((entry): entry is string => typeof entry === 'string') : [];
-
-    return { kind: value?.kind === 'not-a-directory' ? 'not-a-directory' : 'directory', remaining: typeof value?.remaining === 'number' ? value.remaining : null, sample };
-  }
-  catch {
-    // A residue exit whose report cannot be read is still residue, of unknown extent.
-    return { kind: 'unknown', remaining: null, sample: [] };
-  }
-}
-
-/**
- * @internal Resolves when nothing stands at the root; otherwise rejects with what stands there, tagged with how the
- * host ended.
- */
-export async function assertRootRemoved(root: string, hostExitCode: number | null = 0): Promise<void> {
+/** @internal Resolves when nothing stands at the root; otherwise rejects with what stands there. */
+export async function assertRootRemoved(root: string): Promise<void> {
   let entry;
   try { entry = await fs.lstat(root); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') { return; }
     throw new Error('Fixture root removal could not be verified.', { cause: error });
   }
-  if (!entry.isDirectory()) { throw new FixtureResidueError({ kind: 'not-a-directory', remaining: null, sample: [] }, hostExitCode); }
+  if (!entry.isDirectory()) { throw new FixtureResidueError({ kind: 'not-a-directory', remaining: null, sample: [] }); }
   let names: string[];
   try { names = (await fs.readdir(root, { recursive: true })).map(name => name.replaceAll(path.sep, '/')).sort(); }
   catch {
     // A directory that cannot be listed is still residue, of unknown extent.
-    throw new FixtureResidueError({ kind: 'directory', remaining: null, sample: [] }, hostExitCode);
+    throw new FixtureResidueError({ kind: 'directory', remaining: null, sample: [] });
   }
-  throw new FixtureResidueError({ kind: 'directory', remaining: names.length, sample: names.slice(0, residueSampleLimit) }, hostExitCode);
+  throw new FixtureResidueError({ kind: 'directory', remaining: names.length, sample: names.slice(0, residueSampleLimit) });
 }
 
-// The shared PowerShell fixture owns its root until stdin closes, then removes it; close() resolves only once the root is
-// gone. A 'retain' line ends the host without the removal. A host that has not printed its root within the initialization
-// limit is killed; only the fixture's own tests pass a limit.
-export async function companionFixture(mode: 'empty' | 'core' | 'state-event' | 'context' | 'context-event' | 'runtime' | 'runtime-owned' | 'runtime-owned-empty' = 'empty',
-  initializationLimitMs = hostInitializationLimitMs): Promise<CompanionFixture> {
-  const script = fileURLToPath(new URL('../fixtures/companion-root.ps1', import.meta.url));
-  const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-  const modes = { empty: [], core: ['-Core'], 'state-event': ['-StateEvent'], context: ['-Context'], 'context-event': ['-ContextEvent'], runtime: ['-Runtime'], 'runtime-owned': ['-RuntimeOwned'], 'runtime-owned-empty': ['-RuntimeOwnedEmpty'] };
-  const child = spawn('pwsh', ['-NoProfile', '-File', script, ...modes[mode]], { cwd: repository, windowsHide: true, shell: false, env: testChildEnvironment(),
-    stdio: ['pipe', 'pipe', 'pipe'] });
-  let error = '';
-  child.stderr.on('data', (chunk: Buffer) => { error = (error + chunk.toString('utf8')).slice(-4096); });
-  const closed = new Promise<number | null>((resolve, reject) => { child.once('close', resolve); child.once('error', reject); });
-  void closed.catch(() => undefined);
-  const lines = createInterface({ input: child.stdout });
-  const started = performance.now();
-  let killedAfterMs: number | null = null;
-  const timer = setTimeout(() => { killedAfterMs = Math.round(performance.now() - started); child.kill(); }, initializationLimitMs);
-  let transferred = false;
-  try {
-    const first = await lines[Symbol.asyncIterator]().next();
-    // A kill decides the outcome even when the host printed its root as the kill landed, because a killed host can no longer
-    // remove that root.
-    if (killedAfterMs !== null) { throw new FixtureInitializationTimeoutError(initializationLimitMs, killedAfterMs, child.pid, first.done ? null : printedRoot(first.value), error); }
-    if (first.done) { throw new Error(`Fixture host exited before initialization: ${error}`); }
-    const value = JSON.parse(first.value) as { root?: unknown };
-    const tmp = path.join(repository, '.tmp');
-    if (typeof value.root !== 'string' || path.dirname(path.resolve(value.root)).toLowerCase() !== tmp.toLowerCase() || !/^runtime-fixture-[0-9]+-[a-f0-9]{32}$/.test(path.basename(value.root))) {
-      throw new Error('Fixture host returned an invalid root.');
+/**
+ * Removes the directory at a root and waits a bounded time for handles that close late. Whatever else stands at the path,
+ * such as a junction that a test put there, is not the fixture's own and stays.
+ */
+async function removeRoot(root: string): Promise<void> {
+  const entry = await fs.lstat(root).catch(() => null);
+  if (entry?.isDirectory() === true) {
+    // Windows can hold a file for a moment after its last writer ended. The retries of fs.rm multiply with every folder
+    // level, so this loop bounds them. The residue check below reports what a failed removal leaves.
+    for (let attempt = 0; attempt < removalAttempts; attempt++) {
+      if (await fs.rm(root, { recursive: true, force: true }).then(() => true, () => false)) { break; }
+      await delay(200);
     }
-    const root = value.root;
-    transferred = true;
-    let completion: Promise<void> | null = null;
-    const endHost = async (command: string | null): Promise<number | null> => {
-      // A host that already exited breaks the pipe; its exit code, not the pipe error, decides the outcome.
-      child.stdin.on('error', () => undefined);
-      if (command !== null) { child.stdin.write(command + '\n'); }
-      child.stdin.end();
-      const timeout = setTimeout(() => child.kill(), 10000);
-      try { return await closed; }
-      finally { clearTimeout(timeout); }
-    };
-
-    return {
-      root,
-      close(): Promise<void> {
-        completion ??= (async () => {
-          const code = await endHost(null);
-          if (code === residueExitCode) { throw new FixtureResidueError(reportedResidue(error), code); }
-          // Whatever else ended the host, a root still standing is residue first; only a verifiably gone root leaves a
-          // host failure.
-          await assertRootRemoved(root, code);
-          if (code !== 0) { throw new Error(`Fixture cleanup failed: ${error}`); }
-        })();
-
-        return completion;
-      },
-      retain(): Promise<void> {
-        completion ??= (async () => {
-          // Once the host ends, its root matches the stale sweep, so the marker must stand first. A marker that cannot be
-          // written leaves the host running and its root unreaped, and this rejects with the write failure.
-          await fs.writeFile(path.join(root, retainedRootMarker), 'Writers not proven stopped; inspect, then remove this root by hand.\n');
-          const code = await endHost('retain');
-          if (code !== retainedExitCode) { throw new Error(`Fixture host did not confirm retention (exit ${code}): ${error}`); }
-          throw new FixtureRetainedError(root);
-        })();
-
-        return completion;
-      },
-    };
-  } finally {
-    clearTimeout(timer);
-    lines.close();
-    if (!transferred) { child.stdin.end(); child.kill(); await closed; }
   }
+  await assertRootRemoved(root);
+}
+
+/** @internal Removes the roots of test processes that ended before they closed their fixtures, except retained roots. */
+export async function sweepStaleRoots(): Promise<void> {
+  for (const entry of await fs.readdir(scratchParent, { withFileTypes: true })) {
+    const creator = rootName.exec(entry.name)?.[1];
+    if (creator === undefined || !entry.isDirectory() || processRunning(Number(creator))) { continue; }
+    const root = path.join(scratchParent, entry.name);
+    const retained = await fs.lstat(path.join(root, retainedRootMarker)).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT');
+    // A root that something still holds stays for a later sweep.
+    if (!retained) { await fs.rm(root, { recursive: true, force: true }).catch(() => undefined); }
+  }
+}
+
+async function writeContext(root: string, withEvent: boolean): Promise<void> {
+  await fs.writeFile(path.join(root, 'scope.json'), '{"runtimeScopeVersion":1,"game":"game","principal":"principal"}');
+  await fs.writeFile(path.join(root, 'state-safety.json'),
+    `{"stateSafetyVersion":1,"generation":"${'1'.repeat(32)}","pendingCheck":null,"correction":null,"recoveryWitness":null}`);
+  if (withEvent) {
+    // An accepted event whose bytes the retired C# payload codec produced for the shared raw transport sample.
+    await fs.mkdir(path.join(root, 'journal', 'events'), { recursive: true });
+    await fs.copyFile(fileURLToPath(new URL('../fixtures/context-event-accepted.json', import.meta.url)), path.join(root, 'journal', 'events', '0000000000000001.json'));
+  }
+}
+
+async function writeRuntime(root: string): Promise<void> {
+  const runtime = path.join(root, 'runtime');
+  await fs.mkdir(path.join(runtime, 'instructions'), { recursive: true });
+  await fs.writeFile(path.join(runtime, 'companion.config.json'), JSON.stringify({ configVersion: 1, adapter: 'stub', game: 'stubgame',
+    provider: { model: 'fixture-model', effort: 'medium', questionOverride: { model: 'fixture-override', effort: 'high' } }, watcher: { enabled: false } }));
+  await fs.writeFile(path.join(root, 'CLAUDE.md'), 'Private runtime coordinator fixture. Use only supplied state.\n');
+  await fs.copyFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), path.join(runtime, 'instructions', 'runtime-mode.md'));
+}
+
+/** Makes the runtime the consumer of the root and, with a principal, publishes the state of its save as one record. */
+async function giveToRuntime(root: string, principal: string | null): Promise<void> {
+  await runCore(root, 'consumer', '-Owner', 'runtime');
+  if (principal !== null) { await runCore(root, 'publish', '-Principal', principal); }
+}
+
+/** The principal of the record that the mode `state-event` publishes. */
+export const stateEventPrincipal = 'S-1-5-21-1000-1001-1002-1003';
+
+const stages = {
+  empty: async () => {},
+  core: installStubAdapter,
+  'state-event': async root => { await installStubAdapter(root); await giveToRuntime(root, stateEventPrincipal); },
+  context: root => writeContext(root, false),
+  'context-event': root => writeContext(root, true),
+  runtime: async root => { await installStubAdapter(root); await writeRuntime(root); },
+  'runtime-owned': async root => { await installStubAdapter(root); await writeRuntime(root); await giveToRuntime(root, await ownPrincipal()); },
+  'runtime-owned-empty': async root => { await installStubAdapter(root); await writeRuntime(root); await giveToRuntime(root, null); },
+} as const satisfies Record<string, (root: string) => Promise<void>>;
+
+let swept: Promise<void> | null = null;
+
+/** Creates a private companion root under `.tmp` in one of the prepared states. */
+export async function companionFixture(mode: keyof typeof stages = 'empty'): Promise<CompanionFixture> {
+  await fs.mkdir(scratchParent, { recursive: true });
+  await (swept ??= sweepStaleRoots());
+  const root = path.join(scratchParent, `runtime-fixture-${process.pid}-${randomBytes(16).toString('hex')}`);
+  await fs.mkdir(root);
+  try { await stages[mode](root); }
+  catch (error) {
+    // The staging failure is what the test needs to see; a root that stays is for the next sweep.
+    await removeRoot(root).catch(() => undefined);
+    throw error;
+  }
+  let completion: Promise<void> | null = null;
+
+  return {
+    root,
+    close(): Promise<void> { return completion ??= removeRoot(root); },
+    retain(): Promise<void> {
+      return completion ??= (async () => {
+        await fs.writeFile(path.join(root, retainedRootMarker), 'Writers not proven stopped; inspect, then remove this root by hand.\n');
+        throw new FixtureRetainedError(root);
+      })();
+    },
+  };
 }

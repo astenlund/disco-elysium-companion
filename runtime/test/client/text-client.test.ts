@@ -7,7 +7,7 @@ import { SessionHost } from '../../src/session-host.ts';
 import type { SessionHostV1 } from '../../src/session-host-contract.ts';
 import { initialCapacity, inventoryFailureReasons } from '../../src/capacity.ts';
 import type { DialogAnswer } from '../../src/provider.ts';
-import { credentialSourceLabel, formatCapacity, formatStatus, journalEventsForeignEntryRemedy, runTextClient } from '../../src/text-client.ts';
+import { adapterPackageRemedy, credentialSourceLabel, formatCapacity, formatStatus, journalEventsForeignEntryRemedy, runTextClient } from '../../src/text-client.ts';
 import { deferred, FakeBackend, FakeProvider, flush, instructionHash, until } from './support.ts';
 
 function clientStreams() {
@@ -442,6 +442,32 @@ test('capacity readout names each inventory failure category with its own remedy
     assert.match(rendered, remedies[reason]);
     assert.doesNotMatch(rendered, /Restore a complete resource inventory/);
   }
+});
+
+test('status names the reason of a failed state and the remedy for a missing adapter package', () => {
+  // Arrange
+  const backend = new FakeBackend();
+  const host = new SessionHost({ backend: backend.asRuntime(), provider: new FakeProvider(), instructionsSha256: instructionHash,
+    providerTerminated: async () => {}, verifyTools: async () => {}, closeTools: async () => {} });
+  const render = (state: string, failureClass: string | null, reason: string | null): string => {
+    Object.assign(backend.status, { freshness: { ...backend.status.freshness, state, class: failureClass, reason } });
+
+    return formatStatus(host.status);
+  };
+
+  // Act
+  const missingPackage = render('failed', 'config', 'adapter-release-corrupt');
+  const otherFailure = render('failed', 'source', 'save-enumeration-failed');
+  const acquiring = render('acquiring', 'config', 'adapter-release-corrupt');
+  const fresh = render('fresh', null, null);
+
+  // Assert
+  assert.ok(missingPackage.includes('; state: failed (config: adapter-release-corrupt); '), missingPackage);
+  assert.ok(missingPackage.includes(adapterPackageRemedy), missingPackage);
+  assert.ok(otherFailure.includes('; state: failed (source: save-enumeration-failed); '), otherFailure);
+  assert.ok(acquiring.includes('; state: acquiring; '), acquiring);
+  assert.ok(fresh.includes('; state: fresh; '), fresh);
+  for (const rendered of [otherFailure, acquiring, fresh]) { assert.equal(rendered.includes(adapterPackageRemedy), false, rendered); }
 });
 
 test('status names a foreign journal events entry and its manual remedy', () => {

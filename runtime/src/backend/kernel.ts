@@ -42,7 +42,9 @@ interface SafetyObservation {
 }
 
 export interface KernelInput { readonly config: RuntimeConfig; readonly identities: ProcessIdentities; readonly scope: RuntimeScope; readonly guard: InstanceGuard;
-  readonly inspector: PathInspector; readonly supervisor: ProcessSupervisor; readonly publisher: FilePublisher; readonly storage: ScopeStorage; readonly options: BackendOptions; readonly resources: ResourceAuthority }
+  readonly inspector: PathInspector; readonly supervisor: ProcessSupervisor; readonly publisher: FilePublisher; readonly storage: ScopeStorage; readonly options: BackendOptions; readonly resources: ResourceAuthority;
+  /** The path of the verified core image. */
+  readonly coreImage: string }
 export interface RepairRequest { readonly cause: RepairCause; readonly journal: JournalSnapshot; readonly rejected?: { readonly name: string; readonly sha256: string }; readonly rejectedEvent?: EventDescription; readonly unboundCarrySha256?: string }
 
 export class Kernel {
@@ -62,6 +64,7 @@ export class Kernel {
   readonly journal: Journal;
   readonly outbox: OutboxReader;
   readonly core: CoreClient;
+  readonly coreImage: string;
   readonly operational = new OperationalObservation();
   readonly options: BackendOptions;
   status: BackendStatus;
@@ -76,6 +79,7 @@ export class Kernel {
   private journalObservation: BackendStatus['journal'] = { state: 'healthy', fault: null, unacknowledgedEvents: 0 };
 
   constructor(input: KernelInput) {
+    this.coreImage = input.coreImage;
     this.config = input.config; this.identities = input.identities; this.scope = input.scope; this.guard = input.guard; this.inspector = input.inspector;
     this.supervisor = input.supervisor; this.publisher = input.publisher; this.storage = input.storage; this.options = input.options; this.resources = input.resources;
     this.operations = new OperationStore(input.storage, error => this.resources.prospectiveFailure(error), action => this.resources.bind(action));
@@ -99,7 +103,7 @@ export class Kernel {
       eventIdAvailable: async (eventId, _, deadline) => !(await this.retainedEventIdentities(deadline)).has(eventId),
     });
     this.outbox = new OutboxReader(input.scope.companionRoot, input.inspector, this.codec);
-    this.core = new CoreClient({ companionRoot: input.scope.companionRoot, adapter: input.config.adapter, inspector: input.inspector, supervisor: input.supervisor,
+    this.core = new CoreClient({ coreImage: input.coreImage, companionRoot: input.scope.companionRoot, adapter: input.config.adapter, inspector: input.inspector, supervisor: input.supervisor,
       admit: async (request, deadline) => {
         this.owned();
         const capacityKind = this.resources.assertReservation();

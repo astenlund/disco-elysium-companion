@@ -18,7 +18,7 @@ import (
 func TestAnEmptyInventoryIsAnOrdinaryChange(t *testing.T) {
 	// The PowerShell core lost an empty set of items and could not compute the change.
 	t.Parallel()
-	f := newFixture(t, goCore{})
+	f := newFixture(t)
 	f.save("s-a.zip", 0)
 	f.run("turn-context")
 	f.save("s-b.zip", 5, set("/inventory/owned", "[]"), set("/inventory/equipped", "[]"))
@@ -65,15 +65,6 @@ type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("the reader is gone") }
 
-// brokenCore is the Go core with a stdout that nobody reads.
-type brokenCore struct{ goCore }
-
-func (brokenCore) run(f *fixture, arguments []string) (int, []byte, []byte) {
-	var stderr bytes.Buffer
-	exit := Run(context.Background(), arguments, f.root, brokenWriter{}, &stderr)
-	return exit, nil, stderr.Bytes()
-}
-
 func TestAFailedWriteToStdoutTellsWhatWasConsumed(t *testing.T) {
 	t.Parallel()
 	source := `"sourceIdentity":{"domainId":"<domain>","saveFile":"s-a.zip","savedAt":"2020-01-01T10:00:00.0012345Z"},"generationTimestamp":"2020-02-01T00:00:00.0000000Z"`
@@ -95,14 +86,14 @@ func TestAFailedWriteToStdoutTellsWhatWasConsumed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, goCore{})
+			f := newFixture(t)
 			f.save("s-a.zip", 0)
 			for _, step := range test.prepare {
 				if result := f.run(step[0], step[1:]...); result.Exit != 0 {
 					t.Fatal(result.Stderr)
 				}
 			}
-			f.engines = []engine{brokenCore{}}
+			f.stdout = brokenWriter{}
 
 			result := f.run(test.arguments[0], test.arguments[1:]...)
 
@@ -116,7 +107,7 @@ func TestAFailedWriteToStdoutTellsWhatWasConsumed(t *testing.T) {
 
 func TestAnInterruptedCommandClaimsNothing(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, goCore{})
+	f := newFixture(t)
 	f.save("s-a.zip", 0)
 	f.run("consumer", "-Owner", "bridge")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -140,7 +131,7 @@ func TestAnInterruptedCommandClaimsNothing(t *testing.T) {
 
 func TestACommandGivesUpOnASaveThatAnotherProcessKeepsProcessing(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, goCore{})
+	f := newFixture(t)
 	f.save("s-a.zip", 0)
 	f.run("consumer", "-Owner", "runtime")
 	f.run("consumer", "-Owner", "bridge", "-DeliveryConfirmed")
@@ -166,10 +157,10 @@ func TestACommandGivesUpOnASaveThatAnotherProcessKeepsProcessing(t *testing.T) {
 }
 
 // watchUntilDone lets a watcher run until it has processed the newest save, and returns the files that it left.
-func watchUntilDone(f *fixture, start func() (stop func())) map[string]string {
+func watchUntilDone(f *fixture) map[string]string {
 	f.t.Helper()
-	f.configure(f.engines[0])
-	stop := start()
+	f.configure()
+	stop := startWatcher(f)
 	defer stop()
 	deadline := time.Now().Add(time.Minute)
 	for {
@@ -194,7 +185,7 @@ func withoutLocks(files map[string]string) map[string]string {
 	return files
 }
 
-func startGoWatcher(f *fixture) func() {
+func startWatcher(f *fixture) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	go func() {
@@ -214,9 +205,9 @@ func startGoWatcher(f *fixture) func() {
 }
 
 // updated returns the files that one refresh on demand leaves for the same save.
-func updated(t *testing.T, engine engine) map[string]string {
+func updated(t *testing.T) map[string]string {
 	t.Helper()
-	f := newFixture(t, engine)
+	f := newFixture(t)
 	f.save("s-a.zip", 0, clues(7))
 	if result := f.run("update"); result.Exit != 0 {
 		t.Fatal(result.Stderr)
@@ -226,20 +217,20 @@ func updated(t *testing.T, engine engine) map[string]string {
 
 func TestTheWatcherLeavesTheSameStateAsARefreshOnDemand(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, goCore{})
+	f := newFixture(t)
 	f.save("s-a.zip", 0, clues(7))
 
-	files := watchUntilDone(f, func() func() { return startGoWatcher(f) })
+	files := watchUntilDone(f)
 
-	if expected := updated(t, goCore{}); !reflect.DeepEqual(files, expected) {
+	if expected := updated(t); !reflect.DeepEqual(files, expected) {
 		t.Errorf("files = %v, expected %v", files, expected)
 	}
 }
 
 func TestTheWatcherReportsAPollThatFailsAndGoesOn(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, goCore{})
-	f.configure(goCore{})
+	f := newFixture(t)
+	f.configure()
 	config := f.read("adapters/stub/adapter.json")
 	f.write("adapters/stub/adapter.json", "{")
 	f.save("s-a.zip", 0)

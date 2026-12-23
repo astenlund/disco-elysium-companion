@@ -16,7 +16,7 @@ import { bytesHash } from '../../src/storage.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
 import { CrashFixture, readDocument } from '../backend-crash/support.ts';
 import { FakeProvider, instructionHash } from './support.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
 
 test('first owner resumes a witnessed lostJournal repair before provider input and discharges it on acknowledgement', { timeout: 5400000 }, async () => {
@@ -52,7 +52,7 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     assert.equal((await readDocument<{ owner: string }>(path.join(fixture.fixture.root, 'state', 'consumer.json'))).owner, 'runtime');
     await assert.rejects(fs.access(path.join(dataRoot, 'agent-session.json')), { code: 'ENOENT' });
 
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     const blockedProvider = new FakeProvider();
     host = new SessionHost({ backend, provider: blockedProvider, instructionsSha256: instructionHash,
       providerTerminated: async () => backend!.supervisor.verifyQuiescent('provider'),
@@ -63,7 +63,7 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     assert.deepEqual(blockedProvider.sessions, []);
     await host.shutdown(); host = null; backend = null;
 
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.fixture.root, onStartupPhase: phase => recoveryPhases.push(phase) });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root, onStartupPhase: phase => recoveryPhases.push(phase) });
     const repaired = await backend.startup({ kind: 'repair' });
     assert.equal(repaired.notOwner, false);
     assert.ok(recoveryPhases.includes('streamRecovery'));
@@ -85,7 +85,7 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     assert.equal((await fs.readdir(path.join(dataRoot, 'operations'))).filter(name => name.startsWith('jr-')).length, 1);
     await backend.shutdown(true); backend = null;
 
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
     const provider = new FakeProvider();
     let deliveredResync = false;
@@ -121,7 +121,7 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     const sessionId = binding.providerSessionId;
     backend = null;
 
-    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImage: await testHelperImage(), companionRoot: fixture.fixture.root });
+    backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
     const resumedProvider = new FakeProvider();
     host = new SessionHost({ backend, provider: resumedProvider, instructionsSha256: instructionHash,

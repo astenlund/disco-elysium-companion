@@ -7,7 +7,7 @@ import { ProviderUnavailableError } from '../../src/provider-support.ts';
 import { createChatRuntime, privateRuntimeStartup } from '../../src/runtime.ts';
 import { companionFixture } from '../support/companion.ts';
 import { testChildEnvironment } from '../support/contained-environment.ts';
-import { testHelperImage } from '../support/native-helper.ts';
+import { testNativeImages } from '../support/native-helper.ts';
 import { releaseAll } from '../support/release.ts';
 import { releaseUnexpectedStarts, settleRefusedStart, type UnexpectedStart } from '../support/synthetic-chat.ts';
 
@@ -18,11 +18,11 @@ describe('failed chat start cleanup on the native helper', () => {
     const previous = process.env['CLAUDE_CONFIG_DIR'];
     const unexpected: UnexpectedStart[] = [];
     try {
-      const image = await testHelperImage();
+      const images = await testNativeImages();
       process.env['CLAUDE_CONFIG_DIR'] = fixture.root;
 
       // Act
-      const start = await settleRefusedStart(createChatRuntime(fixture.root, undefined, { [privateRuntimeStartup]: { childEnvironment: testChildEnvironment() } }, image),
+      const start = await settleRefusedStart(createChatRuntime(fixture.root, undefined, { [privateRuntimeStartup]: { childEnvironment: testChildEnvironment() } }, images),
         unexpected);
 
       // Assert: the original refusal surfaces, not a cleanup failure through the closed helper, and the namespace is free.
