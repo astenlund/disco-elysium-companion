@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	j "companion-core/jsondoc"
+	"companion-core/paritytest"
 	"companion-core/pipeline"
 	"companion-core/state"
 	"companion-core/stubadapter"
@@ -77,6 +79,31 @@ func TestAWalkNeedsAStableNewestSave(t *testing.T) {
 
 	if err != Unstable || document != nil {
 		t.Errorf("the walk gives %q, %v", document, err)
+	}
+}
+
+func TestTheWalkPassesIdleSaves(t *testing.T) {
+	root := stubadapter.NewRoot(t)
+	config := root.Config()
+	progress, later := paritytest.Set("/character/xp", "20"), paritytest.Set("/session/time", `"08:30"`)
+	root.Save("saves/s-a.zip", 0)
+	root.Save("saves/s-b.zip", 5, progress)
+	root.Save("saves/s-c.zip", 10, progress, later)
+	root.Save("saves/s-d.zip", 15, progress, later, paritytest.Set("/session/day", "2"))
+	root.Save("saves/s-e.zip", 20, progress, later, paritytest.Set("/session/day", "2"), paritytest.Set("/session/location", `"church"`))
+
+	document, err := Find(t.Context(), state.At(root.Path), config, Limits{MaxSaves: 8, MaxAgeHours: 72}, warnings.NewSink(warnings.Walk))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := j.Parse(document, j.WalkResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span := result.Get("span")
+	if from, to := span.Get("from").Get("saveFile").Str, span.Get("to").Get("saveFile").Str; from != "s-a.zip" || to != "s-b.zip" {
+		t.Errorf("the walk ends between %q and %q", from, to)
 	}
 }
 

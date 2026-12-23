@@ -77,12 +77,12 @@ func RequireSemantics(diff, baseline, target *j.Value, excludedPaths []string) e
 	return nil
 }
 
-// Uneventful reports a diff without changes, or one whose only changes lie at or below the ambient extra paths.
+// Uneventful reports a diff without progress. The clock, the day, the place and the ambient extra paths can change without any.
 func Uneventful(diff *j.Value, ambientPaths []string) bool {
 	if diff.Get("hasChanges").Kind == j.False {
 		return true
 	}
-	if diff.Get("sessionChange").Kind != j.Null || hasProgress(diff) {
+	if hasProgress(diff) {
 		return false
 	}
 	for _, change := range diff.Get("extraChanges").Items {

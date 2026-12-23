@@ -103,6 +103,10 @@ The port follows the PowerShell core's behavior. Where that behavior contradicts
 3. **Stale or missing executable.** The refusal of an executable that does not match the manifest is new.
 4. **Internal exceptions.** The exception classes of section 7.1 are a PowerShell mechanism. The Go core replaces them with typed errors that keep the same distinctions: rejected content, a failure to read, and a fault in the program. A fault in the program is never reported as rejected content.
 
+The user decided this difference on 2026-12-23, after a reviewer had compared the design with the code:
+
+5. **Idle autosaves.** The PowerShell core took a change of only the clock, the day or the place for progress, so `last-eventful-span` stopped at the first pair of idle autosaves. The Go core passes such a pair, as section 7.4 of the state extraction design requires. The tag `companion-walk-policy-v1` stays the same, because it names the policy that section 7.4 describes, and that policy did not change. The PowerShell core did not follow it. A later change of the policy itself still needs a new tag.
+
 If the port reveals any other contradiction whose resolution would change what the player or the runtime sees, the user decides it.
 
 ## Proof

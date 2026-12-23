@@ -90,8 +90,10 @@ func TestComparisonMatchesThePowerShellCore(t *testing.T) {
 			if slices.Sort(unused); !slices.Equal(unused, item.Unused) {
 				t.Errorf("unused = %v, expected %v", unused, item.Unused)
 			}
-			if Uneventful(diff, item.Ambient) != item.Uneventful {
-				t.Errorf("uneventful = %v", !item.Uneventful)
+			// The PowerShell core took a change of the clock, the day or the place for progress, against the design.
+			corrected := []string{"session day", "session time", "session location", "ambient with session"}
+			if expected := item.Uneventful || slices.Contains(corrected, item.Name); Uneventful(diff, item.Ambient) != expected {
+				t.Errorf("uneventful = %v", !expected)
 			}
 			if err := RequireSemantics(diff, baseline, target, item.Excluded); err != nil {
 				t.Error(err)

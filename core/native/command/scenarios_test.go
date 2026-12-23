@@ -379,9 +379,10 @@ var scenarios = map[string]func(f *fixture){
 	// The walk through older saves.
 	"walk-found": func(f *fixture) {
 		f.save("s-a.zip", 0)
-		f.save("s-b.zip", 5, clues(2))
-		f.save("s-c.zip", 10, clues(2), set("/extra/clock/slept", "true"))
-		f.save("s-d.zip", 15, clues(2), set("/session/time", `"08:30"`))
+		later := set("/session/time", `"08:30"`)
+		f.save("s-b.zip", 5, clues(2), later)
+		f.save("s-c.zip", 10, clues(2), later, set("/extra/clock/slept", "true"))
+		f.save("s-d.zip", 15, clues(2), later)
 		f.run("last-eventful-span")
 		f.settings["diffExcludePaths"] = []string{"/extra/absent"}
 		f.run("last-eventful-span")
