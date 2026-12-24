@@ -105,7 +105,12 @@ The port follows the PowerShell core's behavior. Where that behavior contradicts
 
 The user decided this difference on 2026-12-23, after a reviewer had compared the design with the code:
 
-5. **Idle autosaves.** The PowerShell core took a change of only the clock, the day or the place for progress, so `last-eventful-span` stopped at the first pair of idle autosaves. The Go core passes such a pair, as section 7.4 of the state extraction design requires. The tag `companion-walk-policy-v1` stays the same, because it names the policy that section 7.4 describes, and that policy did not change. The PowerShell core did not follow it. A later change of the policy itself still needs a new tag.
+5. **Idle autosaves.** The PowerShell core took a change of only the clock, the day or the place for progress, so `last-eventful-span` stopped at the first pair of idle autosaves. The Go core passes such a pair, as section 7.4 of the state extraction design requires. The tag `companion-walk-policy-v1` stayed the same at that time, because it names the policy that section 7.4 describes, and that policy did not change. The PowerShell core did not follow it. A later change of the policy itself still needs a new tag.
+
+The user agreed to these differences on 2026-12-24, when the recorded [contradictions between the core and its design](../bugs/state-core-contradicts-design.md) were settled:
+
+6. **Settled contradictions.** The Go core now follows the state extraction design in fourteen of the twenty recorded cases, which the bug record lists. It had copied the behavior of the PowerShell core in all of them except the case of a diff that fails its own check during the walk. In the other six cases, the design now describes what both cores do.
+7. **Tag of the walk policy.** A skill that only one digest has no longer sets `hasUnrepresentedChanges`. This changes the diff that `last-eventful-span` can print for the same saves, so the tag is now `companion-walk-policy-v2`.
 
 If the port reveals any other contradiction whose resolution would change what the player or the runtime sees, the user decides it.
 
