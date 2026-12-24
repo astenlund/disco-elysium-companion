@@ -247,9 +247,10 @@ func (c *checker) sessionChange(v *j.Value) {
 		return
 	}
 	c.Fields(v, "from", "to", "locationChanged")
-	c.dayTime(c.Property(v, "from"))
-	c.dayTime(c.Property(v, "to"))
-	c.Boolean(c.Property(v, "locationChanged"))
+	from, to := c.Property(v, "from"), c.Property(v, "to")
+	c.dayTime(from)
+	c.dayTime(to)
+	c.Require(c.Boolean(c.Property(v, "locationChanged")) || !j.DeepEquals(from, to))
 }
 
 func (c *checker) objectiveChanges(v *j.Value) {

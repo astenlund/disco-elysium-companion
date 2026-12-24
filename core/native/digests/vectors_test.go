@@ -54,6 +54,30 @@ func TestDocumentRulesMatchThePowerShellCore(t *testing.T) {
 	}
 }
 
+func TestASessionChangeHasAChange(t *testing.T) {
+	for name, test := range map[string]struct {
+		changes []paritytest.Change
+		valid   bool
+	}{
+		"nothing changed": {[]paritytest.Change{paritytest.Set("/sessionChange/to", `{"day":1,"time":"08:09"}`), paritytest.Set("/sessionChange/locationChanged", "false")}, false},
+		"only the place":  {[]paritytest.Change{paritytest.Set("/sessionChange/to", `{"day":1,"time":"08:09"}`)}, true},
+		"only the clock":  {[]paritytest.Change{paritytest.Set("/sessionChange/locationChanged", "false")}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			document := paritytest.Build(t, readVectors(t).Bases["diff"], test.changes)
+
+			// Act
+			_, err := ReadDiff(document)
+
+			// Assert
+			if (err == nil) != test.valid || err != nil && !errors.Is(err, j.ErrInvalid) {
+				t.Errorf("the diff gives %v", err)
+			}
+		})
+	}
+}
+
 func TestASourceHasNoOtherMembers(t *testing.T) {
 	all := readVectors(t)
 	if _, err := ReadDiff(paritytest.Build(t, all.Bases["diff"], []paritytest.Change{paritytest.Set("/currentSource/unexpected", "1")})); !errors.Is(err, j.ErrInvalid) {
