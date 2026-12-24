@@ -37,7 +37,7 @@
     },
     {
       "path": "core/native/command/command_test.go",
-      "sha256": "8dc9cfd47763a68a537d8bf38712426d1a36913d020469d0c9ff51a56507f74a"
+      "sha256": "4c62a212909fbf63cc37f1c26ecc189dabc7e4081b5ef86a64c050403ca1d066"
     },
     {
       "path": "core/native/command/comparison_test.go",
@@ -329,11 +329,11 @@
     },
     {
       "path": "core/native/refresh/refresh_test.go",
-      "sha256": "9865ad94edde957cbacf27ed78aec275d7ce4e8193f394772aeb14a92728653c"
+      "sha256": "ea67d0d0de2bd2d34a023761383d5abb8c8deea332d11c65a42d414a784ec92f"
     },
     {
       "path": "core/native/refresh/watch.go",
-      "sha256": "c6799fb615322b2ec47ba9c1374357602ff6ad3e673f84b9cc6efe4834932b09"
+      "sha256": "44a9c3bcb3d228aa9f479821f7d6debcc28c4fde43c67f94471269b07f74b00b"
     },
     {
       "path": "core/native/reply/diagnostic.go",
@@ -588,6 +588,6 @@
   "core": {
     "file": "core/companion-core.exe",
     "bytes": 5073408,
-    "sha256": "9d0db8072899e98c531a76fcde6611ac9a98b5eeea367d0f81e80c53512af760"
+    "sha256": "23b696a53d1efacf63da59801b5f37bd78e68c2a2886a8bc3a84fe1f1517fc15"
   }
 }

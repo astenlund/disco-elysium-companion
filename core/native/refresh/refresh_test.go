@@ -308,6 +308,38 @@ func TestASaveThatIsNotReadyIsNotProcessed(t *testing.T) {
 	}
 }
 
+func TestAWatcherGoesOnAfterAPollThatFails(t *testing.T) {
+	// Arrange
+	root := stubadapter.NewRoot(t)
+	root.Save("saves/s-a.zip", 0)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	started, failures := false, 0
+	report := func(err error, _ []warnings.Warning) {
+		var failure *reply.Failure
+		switch {
+		case !started:
+			started = true
+			root.Write("adapters/stub/adapter.json", "{")
+		case errors.As(err, &failure) && failure.Class == reply.Config && failure.Reason == "adapter-config-invalid":
+			failures++
+			root.Configure(nil)
+		case err != nil:
+			t.Errorf("a poll gives %v", err)
+		case nativefs.IsFile(root.File("state/last-processed.json")):
+			cancel()
+		}
+	}
+
+	// Act
+	err := Watch(ctx, state.At(root.Path), "", 10*time.Millisecond, report)
+
+	// Assert
+	if err != nil || failures != 1 || !errors.Is(ctx.Err(), context.Canceled) {
+		t.Errorf("the watcher gives %v after %d failures, and its end is %v", err, failures, ctx.Err())
+	}
+}
+
 func TestAStoppedWatcherDoesNotFinishItsPause(t *testing.T) {
 	root := stubadapter.NewRoot(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -328,6 +360,23 @@ func TestAStoppedWatcherDoesNotFinishItsPause(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Error("the watcher is still running")
+	}
+}
+
+func TestAnInterruptDuringTheStartOfTheWatcherIsNoFailure(t *testing.T) {
+	// Arrange
+	root := stubadapter.NewRoot(t)
+	root.Write("adapters/stub/adapter.json", "{")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reports := 0
+
+	// Act
+	err := Watch(ctx, state.At(root.Path), "", time.Hour, func(error, []warnings.Warning) { reports++ })
+
+	// Assert
+	if err != nil || reports != 0 {
+		t.Errorf("the watcher gives %v after %d reports", err, reports)
 	}
 }
 

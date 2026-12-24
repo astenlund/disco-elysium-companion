@@ -17,10 +17,16 @@ const MinimumInterval = 2 * time.Second
 
 // Watch processes every new save until the context ends. It reports the failure and the warnings of each poll that had
 // any, and then goes on, because the next poll can succeed. Of a poll that the end of the context interrupts it reports
-// only the warnings. The error means that the watcher could not start.
+// only the warnings. The error means that the watcher could not start, for example with an invalid configuration.
 func Watch(ctx context.Context, store state.Store, adapterName string, interval time.Duration, report func(error, []warnings.Warning)) error {
 	w := &watcher{refresher: refresher{store: store, adapterName: adapterName}}
 	defer w.close()
+	if err := w.resolve(); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
 	sink := warnings.NewSink(warnings.Cycle)
 	if err := w.prepare(sink); err != nil {
 		return err

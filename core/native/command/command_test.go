@@ -294,46 +294,23 @@ func TestADiffNamesTheUpdateWhenTheCurrentDigestChangesDuringTheWait(t *testing.
 	}
 }
 
-func TestTheWatcherReportsAPollThatFailsAndGoesOn(t *testing.T) {
+func TestTheWatcherRefusesAnInvalidConfigurationAtItsStart(t *testing.T) {
 	t.Parallel()
+	// Arrange
 	f := newFixture(t)
 	f.configure()
-	config := f.read("adapters/stub/adapter.json")
 	f.write("adapters/stub/adapter.json", "{")
-	f.save("s-a.zip", 0)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	stderr := &repairOnFirstLine{repair: func() { f.write("adapters/stub/adapter.json", config) }}
-	go func() {
-		for ctx.Err() == nil {
-			if _, err := os.Stat(f.path("state/last-processed.json")); err == nil {
-				cancel()
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	}()
-	timeout := time.AfterFunc(time.Minute, cancel)
-	defer timeout.Stop()
+	var stdout, stderr bytes.Buffer
 
-	exit := Run(ctx, []string{"watch", "-IntervalSeconds", "2"}, f.root, &bytes.Buffer{}, stderr)
+	// Act
+	exit := Run(ctx, []string{"watch"}, f.root, &stdout, &stderr)
 
-	if _, err := os.Stat(f.path("state/last-processed.json")); err != nil || exit != 0 || !strings.HasPrefix(stderr.text, "[config] ") {
-		t.Errorf("exit = %d, stderr = %q, bookkeeping: %v", exit, stderr.text, err)
+	// Assert
+	if exit != 1 || stdout.Len() != 0 || stderr.String() != "[config] adapter-config-invalid\n" || ctx.Err() != nil {
+		t.Errorf("the command gives %d, %q and %q", exit, &stdout, &stderr)
 	}
-}
-
-// repairOnFirstLine repairs the cause of a failure as soon as the command has reported it.
-type repairOnFirstLine struct {
-	repair func()
-	text   string
-}
-
-func (r *repairOnFirstLine) Write(data []byte) (int, error) {
-	if r.text == "" {
-		r.repair()
-	}
-	r.text += string(data)
-	return len(data), nil
 }
 
 // TestTheExecutable runs the built program, because only it checks itself against the manifest of its checkout.
