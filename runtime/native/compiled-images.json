@@ -421,7 +421,7 @@
     },
     {
       "path": "core/native/walk/walk.go",
-      "sha256": "d72cf475a7de774e5b4927bc02b249cb59596d02da7f5c9f0f798f6c90b54b7d"
+      "sha256": "8ea02e34ceba80185113d52a97410f87732745b5a462f7afef55b01e0445995e"
     },
     {
       "path": "core/native/walk/walk_test.go",
@@ -588,6 +588,6 @@
   "core": {
     "file": "core/companion-core.exe",
     "bytes": 5074432,
-    "sha256": "26362c41fa6dd22bde1f01cf353fcc42cc0bb2d6112dbc7c7bcfd40a314c0d10"
+    "sha256": "4bb4af32419ab4aa6d153b1c1cc081724ff2d00633bd9d76106b5ab9982681af"
   }
 }

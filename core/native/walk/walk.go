@@ -121,9 +121,6 @@ func search(ctx context.Context, store state.Store, config *adapter.Config, save
 			}
 		}
 		diff, err := config.Diff(baseline, target, sink)
-		if errors.Is(err, digests.ErrSemantics) {
-			return 0, nil, "", Protocol
-		}
 		if err != nil {
 			return 0, nil, "", Compare
 		}
