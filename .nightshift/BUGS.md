@@ -31,12 +31,6 @@ A missing `Requires:` line is a structural error. `/nightshift:ready` parses the
 
 (The reputation-mapping observability entry was resolved 2026-08-12 via the documented option-b narrowing and archived in [`BUGS_HISTORY.md`](BUGS_HISTORY.md); its diagnosis file [`bugs/mapper-reputation-observability.md`](bugs/mapper-reputation-observability.md) remains as the historical record. The duplicate-vendor / misspelled-entry / bad-initial-value clauses it names are spec-deferred, not open bugs.)
 
-### The runtime does nothing when it starts through a linked folder
-
-When the path to `runtime/src/cli.ts` leads through a junction, which is a folder that links to another folder, the program prints nothing and ends with exit code 0. On 2026-12-24, `node <junction>/runtime/src/cli.ts bogus` did this, while the same command through the real path printed the usage text and ended with exit code 2. The last block of `runtime/src/cli.ts` runs the command only if `import.meta.url` equals the address of the path in `process.argv[1]`. Node has resolved the junction in the first value but not in the second, so the two differ and the block is skipped. The comparison has been there since the program was added on 2026-10-08. A player who starts the companion through such a link sees nothing at all, and a script takes the start for a success. Compare the real paths instead, and add a test that starts the program through a junction.
-
-**Requires:** none.
-
 ### A read during a file replacement failed once with "invalid argument"
 
 This bug has low priority, because it was seen only once. On 2026-12-24, during a run of all tests of the state core, `TestReplacementsUnderOpenReadersShowOnlyWholeVersions` in `core/native/nativefs/replace_test.go` reported "a reader failed: invalid argument". The test made 1200 replacements and 404658 complete reads in total, and its output does not show when the error came. The test passed in every later run of that day. The cause is unknown. One explanation, which nobody has confirmed, is that the `syscall` package of Go returns this error when a Windows call fails but reports the error code 0. Nobody knows whether the test or the code that it tests is at fault. The test reads through `ReadUpTo`, which the core also uses to read its state files. If such a read met the same error, the file would count as unreadable once. If the failure returns, record which call failed and the error code that Windows reported, and decide on a repair from that evidence.
