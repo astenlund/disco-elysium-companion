@@ -20,4 +20,4 @@ Confirm each of these before a fix.
 
 ## Status
 
-The user chose to track this entry on 2026-12-23. None of the gaps is fixed.
+The user chose to track this entry on 2026-12-23. Gap 4 is fixed: since 2026-12-24, `diff` prints `run companion-core update`. The other seven gaps are open.

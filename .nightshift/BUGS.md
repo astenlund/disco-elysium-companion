@@ -38,15 +38,9 @@ A 2026-12-03 pair review of the fswatch fix found, by static reading of the bund
 **Requires:** none.
 **External:** user decision on whether managed settings are in the provider contract's scope.
 
-### [State core contradicts its design](bugs/state-core-contradicts-design.md)
-
-The Go state core does something else than the state extraction design asks for in twenty places, nearly all of them inherited from the PowerShell core. The user decided on 2026-12-23 that the core shall follow the design in the first eight. The most useful one makes `diff` name the update as the remedy for a damaged `current.json`. For the other twelve, decide case by case whether the code or the text changes. No case loses state.
-
-**Requires:** none.
-
 ### [Smaller gaps between the state core and its design](bugs/state-core-smaller-design-gaps.md)
 
-Eight minor gaps, which are rare or concern the wording of an error, such as a message that does not name `companion-core update`. Four are confirmed in the code, and four need a check first.
+Seven minor gaps, which are rare or concern the wording of an error, such as a message that does not name the missing skill. Three are confirmed in the code, and four need a check first.
 
 **Requires:** none.
 

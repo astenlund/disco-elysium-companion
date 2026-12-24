@@ -42,4 +42,9 @@ The agent also reported 13 places where the design is unclear, or where its text
 
 ## Status
 
-The user chose to track this entry on 2026-12-23. None of the cases is fixed.
+Settled on 2026-12-24 and archived in [`BUGS_HISTORY.md`](../BUGS_HISTORY.md). The sections above describe the state before that.
+
+- **The design text changed** for six contradictions, so that it describes what the core does: the member names of `last-processed.json`, the single reason `document-invalid`, the missing exit code and time limit in the report of a failed command, the silence of the watcher about damaged bookkeeping, an object below `extra` that is reported as a whole, and the refusal of a configured path with a token of digits only.
+- **The code changed** for all other contradictions. A diff that fails its own check during the walk now always gets the class `compare`, and section 7.4 of the design no longer says otherwise.
+
+The places where the design is unclear were not part of this work.
