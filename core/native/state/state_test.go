@@ -254,6 +254,37 @@ func TestTheReaperRemovesOnlyOldResidueOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestALeaseThatCannotBeOpenedGivesAWarning(t *testing.T) {
+	store := prepared(t)
+	held := filepath.Join(store.WorkDirectory(), "held.lease")
+	write(t, held, "")
+	lease, err := nativefs.HoldExisting(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	for name, test := range map[string]struct {
+		path  string
+		warns bool
+	}{
+		"held": {held, false},
+		"gone": {filepath.Join(store.WorkDirectory(), "gone.lease"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			sink := warnings.NewSink(warnings.Cycle)
+
+			// Act
+			free := abandoned(test.path, sink)
+
+			// Assert
+			if list := sink.List(); free || test.warns != (len(list) == 1 && list[0].Code == warnings.CleanupDegraded) || !test.warns && len(list) != 0 {
+				t.Errorf("the lease counts as abandoned: %v, and the warnings are %v", free, list)
+			}
+		})
+	}
+}
+
 func TestTheReaperLeavesAnOvercrowdedFolderAlone(t *testing.T) {
 	// Arrange
 	store := prepared(t)

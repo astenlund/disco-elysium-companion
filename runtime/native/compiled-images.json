@@ -33,11 +33,11 @@
     },
     {
       "path": "core/native/command/command.go",
-      "sha256": "9f55989fe5dedf99b25882a78b4416919b165b84666844334abbb3b8045898e9"
+      "sha256": "532390b4d6f01c189dadc49b88765f348bc08ca0250970eeaccf310bf08f44a1"
     },
     {
       "path": "core/native/command/command_test.go",
-      "sha256": "bd51eeb8801140eada84a54a02ae133e449308bdf3173d188a4dc3f312a8bcce"
+      "sha256": "451d41f2f0c2b5193c0cfc0e0a6be14155b577fbc014683c92c1c1320986f053"
     },
     {
       "path": "core/native/command/comparison_test.go",
@@ -49,7 +49,7 @@
     },
     {
       "path": "core/native/command/direct.go",
-      "sha256": "a9cff0bb667c62b5cd7ced58f7469bd5d834c7b7256abf2b9e0a20d666fc7ec3"
+      "sha256": "ba62387ebc18ca4f443866d63b5872d01595178b7e6953c7d03b7b5780b00618"
     },
     {
       "path": "core/native/command/fake_test.go",
@@ -109,7 +109,7 @@
     },
     {
       "path": "core/native/digests/documents.go",
-      "sha256": "0d66f7416bcdcf5b1c3fd8bd9c000191360db0aadbf32bc914e1c369e4f2b0da"
+      "sha256": "c6a3616918d7b0f25154f62292481cc9d4ac97255df4ce298a10d4d1658dc163"
     },
     {
       "path": "core/native/digests/extra.go",
@@ -125,7 +125,7 @@
     },
     {
       "path": "core/native/digests/vectors_test.go",
-      "sha256": "5eb45e0043d4f300b9394553a30d68637cb5a2d45f0db1e33e53f5a4ae8d0370"
+      "sha256": "f567ab15267adf3d4d5b71ea05aed00c4c7b808994c748a4e6203035aaf8c5c5"
     },
     {
       "path": "core/native/go.mod",
@@ -165,11 +165,11 @@
     },
     {
       "path": "core/native/jsondoc/jsondoc.go",
-      "sha256": "5ae28b176f88e6f47362440fc7b5d3d5194ec1d49dfd6ed5a27ff75f3e7280aa"
+      "sha256": "f32bf0eb6ec84052d257ac3b468c14a6a1ef0f9982fd06bd6ca0c1f7644236eb"
     },
     {
       "path": "core/native/jsondoc/jsondoc_test.go",
-      "sha256": "4bc537318478cfb87421dc7a8db91b65e7a54e6075f7f5cfa7dde7c049fd279f"
+      "sha256": "f4edd9751ac3803b1febe1ae2b49d43f95437ebabfddef37742813629547706d"
     },
     {
       "path": "core/native/jsondoc/normalize_windows.go",
@@ -365,11 +365,11 @@
     },
     {
       "path": "core/native/state/reaper.go",
-      "sha256": "ef0530cfb226867accef62987af2bf07eff036cc2bf71b027948a7c43db53573"
+      "sha256": "00dc70da87b6db9ba768ce73026aac038aab3c5ea05c63c8ad6a2a11af192244"
     },
     {
       "path": "core/native/state/state_test.go",
-      "sha256": "ee0f529a67b6520f48e460d4da5cecb36584fa545988ff0edd0a1fd6a6fc3da8"
+      "sha256": "2ffd1539239c0f1b595bc944f56e05feb1eeccfbbc30d29872091de1dfee26ab"
     },
     {
       "path": "core/native/state/store.go",
@@ -586,12 +586,12 @@
   ],
   "helper": {
     "file": "runtime/native/companion-helper.exe",
-    "bytes": 5003776,
-    "sha256": "951db6e2598067074152c519b2bab8ffc7467a66a57b9ceb258d7ec59176dfbe"
+    "bytes": 5004288,
+    "sha256": "6650ae72b793f5e726dc5c91d975e8cb8a306f08e62337bfe62ed8bed8cf1cd2"
   },
   "core": {
     "file": "core/companion-core.exe",
-    "bytes": 5080064,
-    "sha256": "794ed4e030a8a5d27150feef106c6fe983f4777fcefdb4bcdc632511bddb64b3"
+    "bytes": 5082624,
+    "sha256": "568e72cf34b2ab547f7ca3e80c0604732ea50de8cd2f66480f280bcb55a9fcd7"
   }
 }

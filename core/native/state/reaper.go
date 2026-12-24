@@ -90,13 +90,14 @@ func groupMembers(entries []nativefs.Entry, lease string) []string {
 
 func isResidue(entry nativefs.Entry) bool { return time.Since(entry.Modified) > residueAge }
 
-// abandoned reports that no process holds a lease.
+// abandoned reports that no process holds a lease. Only a sharing violation shows that a process holds it, so every other
+// failure gives a warning.
 func abandoned(lease string, sink *warnings.Sink) bool {
 	file, err := nativefs.HoldExisting(lease)
 	if err == nil {
 		return file.Close() == nil
 	}
-	if errors.Is(err, fs.ErrPermission) {
+	if !nativefs.IsSharingViolation(err) {
 		sink.Add(warnings.CleanupDegraded, "")
 	}
 	return false
