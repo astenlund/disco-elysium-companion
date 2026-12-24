@@ -224,7 +224,7 @@ describe('first-launch build of the native programs', () => {
       error => error instanceof NativeHelperUnavailableError && error.reason === 'buildFailed' && error.message.length > nativeHelperReasons.buildFailed.length);
   });
 
-  it('builds below the longest root that the runtime admits, where the temporary folder of the toolchain has the longest path that works', { timeout: 120000 }, async () => {
+  it('publishes the images below the longest root that the runtime admits, with a stand-in for the toolchain', { timeout: 120000 }, async () => {
     // Arrange
     const root = await installation(pathOfLength(scratch, 'bound-', runtimeRootBound()));
     const toolchain = await fakeToolchain({ build: 'copy', copyFrom: finished });
