@@ -7,6 +7,7 @@
 package jsondoc
 
 import (
+	"cmp"
 	"errors"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -21,16 +22,19 @@ type Budget struct {
 	Bytes     int
 	Tokens    int64
 	TextBytes int64
+	// Depth is how deep objects and arrays may be nested. Zero stands for maxDepth.
+	Depth int
 }
 
-// Profiles of the documents that the core, its adapters and the runtime exchange.
+// Profiles of the documents that the core, its adapters and the runtime exchange. A diff holds values of a digest one level
+// deeper, and an envelope holds a diff one level deeper, so each leaves a level for the next.
 var (
 	Config       = Budget{Bytes: 1048576, Tokens: 65536, TextBytes: 524288}
 	OutboxLedger = Budget{Bytes: 8388608, Tokens: 65536, TextBytes: 4194304}
 	Dump         = Budget{Bytes: 16777216, Tokens: 2000000, TextBytes: 8388608}
-	Digest       = Budget{Bytes: 8388608, Tokens: 500000, TextBytes: 4194304}
-	Diff         = Budget{Bytes: 16777216, Tokens: 1000000, TextBytes: 8388608}
-	WalkResult   = Diff
+	Digest       = Budget{Bytes: 8388608, Tokens: 500000, TextBytes: 4194304, Depth: maxDepth - 2}
+	Diff         = Budget{Bytes: 16777216, Tokens: 1000000, TextBytes: 8388608, Depth: maxDepth - 1}
+	WalkResult   = Budget{Bytes: 16777216, Tokens: 1000000, TextBytes: 8388608}
 	TurnContext  = Budget{Bytes: 33554432, Tokens: 2000000, TextBytes: 16777216}
 	StateEvent   = TurnContext
 )
@@ -104,6 +108,7 @@ func parse(data []byte, budget Budget, build bool) (*Value, error) {
 	if !utf8.Valid(data) {
 		return nil, ErrInvalid
 	}
+	budget.Depth = cmp.Or(budget.Depth, maxDepth)
 	p := &parser{data: data, budget: budget, build: build}
 	p.skipSpace()
 	if p.pos >= len(p.data) {
@@ -193,7 +198,7 @@ func (p *parser) value(depth int) (*Value, error) {
 }
 
 func (p *parser) object(depth, start int) (*Value, error) {
-	if depth >= maxDepth {
+	if depth >= p.budget.Depth {
 		return nil, ErrInvalid
 	}
 	if err := p.token(); err != nil {
@@ -261,7 +266,7 @@ func (p *parser) object(depth, start int) (*Value, error) {
 }
 
 func (p *parser) array(depth, start int) (*Value, error) {
-	if depth >= maxDepth {
+	if depth >= p.budget.Depth {
 		return nil, ErrInvalid
 	}
 	if err := p.token(); err != nil {

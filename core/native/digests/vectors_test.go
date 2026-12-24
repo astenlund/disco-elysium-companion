@@ -78,6 +78,24 @@ func TestASessionChangeHasAChange(t *testing.T) {
 	}
 }
 
+func TestTheDiffOfTheDeepestDigestIsValid(t *testing.T) {
+	// Arrange
+	base := readVectors(t).Bases["digest"]
+	deep := paritytest.Set("/extra/deep", strings.Repeat("[", 60)+strings.Repeat("]", 60))
+	baseline, target := mustDigest(t, paritytest.Build(t, base, nil)), mustDigest(t, paritytest.Build(t, base, []paritytest.Change{deep}))
+
+	// Act
+	diff, _, err := Compare(baseline, target, nil)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDiff(diff.Raw); err != nil {
+		t.Errorf("the diff gives %v", err)
+	}
+}
+
 func TestASourceHasNoOtherMembers(t *testing.T) {
 	all := readVectors(t)
 	if _, err := ReadDiff(paritytest.Build(t, all.Bases["diff"], []paritytest.Change{paritytest.Set("/currentSource/unexpected", "1")})); !errors.Is(err, j.ErrInvalid) {

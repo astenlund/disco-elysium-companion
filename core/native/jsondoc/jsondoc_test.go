@@ -109,6 +109,32 @@ func TestAdmissionMatchesCSharpVerdicts(t *testing.T) {
 	}
 }
 
+func TestADigestAndADiffLeaveRoomForWhatHoldsThem(t *testing.T) {
+	for name, test := range map[string]struct {
+		budget Budget
+		depth  int
+	}{
+		"digest":      {Digest, 62},
+		"diff":        {Diff, 63},
+		"walk result": {WalkResult, 64},
+		"envelope":    {TurnContext, 64},
+		"no depth":    {Budget{Bytes: 1024, Tokens: 1024, TextBytes: 1024}, 64},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			nested := func(depth int) []byte { return []byte(strings.Repeat("[", depth) + strings.Repeat("]", depth)) }
+
+			// Act
+			fits, exceeds := Validate(nested(test.depth), test.budget), Validate(nested(test.depth+1), test.budget)
+
+			// Assert
+			if fits != nil || exceeds == nil {
+				t.Errorf("%d levels give %v, and one more gives %v", test.depth, fits, exceeds)
+			}
+		})
+	}
+}
+
 func TestBudgetsAreInclusive(t *testing.T) {
 	// Arrange
 	array := func(count int) []byte {
