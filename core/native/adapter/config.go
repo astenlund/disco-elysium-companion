@@ -338,7 +338,7 @@ func walkPolicyID(lists ...[]string) string {
 	var data []byte
 	number := func(value int) { data = binary.BigEndian.AppendUint32(data, uint32(value)) }
 	text := func(value string) { number(len(value)); data = append(data, value...) }
-	text("companion-walk-policy-v1")
+	text("companion-walk-policy-v2")
 	for _, list := range lists {
 		sorted := slices.Clone(list)
 		j.SortOrdinal(sorted)

@@ -272,17 +272,27 @@ func hasUnrepresentedChange(left, right *j.Value) bool {
 	return !sameSet(left.Get("inventory").Get("highlights"), right.Get("inventory").Get("highlights")) ||
 		!j.DeepEquals(left.Get("session").Get("playtimeNote"), right.Get("session").Get("playtimeNote")) ||
 		!j.DeepEquals(leftCharacter.Get("unspentPoints"), rightCharacter.Get("unspentPoints")) ||
-		differByName(leftCharacter.Get("vitals"), rightCharacter.Get("vitals"), "value") ||
-		differByName(leftCharacter.Get("skills"), rightCharacter.Get("skills"), "group") ||
+		vitalsDiffer(byName(leftCharacter.Get("vitals")), byName(rightCharacter.Get("vitals"))) ||
+		skillGroupsDiffer(byName(leftCharacter.Get("skills")), byName(rightCharacter.Get("skills"))) ||
 		objectiveDetailsDiffer(objectiveEntries(left.Get("objectives")), objectiveEntries(right.Get("objectives")))
 }
 
-// differByName reports named entries that only one side has, or whose given field differs.
-func differByName(left, right *j.Value, field string) bool {
-	before, after := byName(left), byName(right)
+// vitalsDiffer reports vitals that only one side has, or whose value differs.
+func vitalsDiffer(before, after map[string]*j.Value) bool {
 	return slices.ContainsFunc(sortedUnion(before, after), func(name string) bool {
-		return !j.DeepEquals(before[name].Get(field), after[name].Get(field))
+		return !j.DeepEquals(before[name].Get("value"), after[name].Get("value"))
 	})
+}
+
+// skillGroupsDiffer reports a skill of both sides that moved to another group. A diff already shows a skill that only one
+// side has.
+func skillGroupsDiffer(before, after map[string]*j.Value) bool {
+	for name, old := range before {
+		if current, exists := after[name]; exists && !j.DeepEquals(old.Get("group"), current.Get("group")) {
+			return true
+		}
+	}
+	return false
 }
 
 func objectiveDetailsDiffer(before, after map[string]objectiveEntry) bool {

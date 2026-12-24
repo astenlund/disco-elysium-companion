@@ -60,6 +60,7 @@ func compare(t *testing.T, expected, actual []step, differences []difference) {
 
 func compareStep(t *testing.T, index int, expected, actual step, differences []difference) {
 	t.Helper()
+	expected.Stdout = policyIDs.Replace(expected.Stdout)
 	for _, difference := range differences {
 		if slices.Contains(difference.steps, index) {
 			difference.change(&expected)

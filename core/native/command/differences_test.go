@@ -73,6 +73,13 @@ const (
 	clamped     = `find-span-warning: [{"code":"walk-max-saves-clamped","detail":null}]` + "\n"
 )
 
+// policyIDs maps the recorded identifiers of the walk policy to the present ones. The identifier has another tag since a skill
+// that only one digest has stopped counting as an unrepresented change.
+var policyIDs = strings.NewReplacer(
+	"fc0e67a782df5b37b282269c4e135a405346584533b7e7fde6f31353e10b0336", "6d9b28cfccc0da5266cf9b4d62e386111236d288a97c891cf5d16ad954eb1ee8",
+	"d78e4be73a9b5ecc2556f041bc5a4bd0b11f439ba05174d213ceaaf4aa1840a1", "d5e033a5c6f46ae01c3e436884e4091e027191df22a29be34d36625bce03d59b",
+)
+
 func stderr(text string) func(*step) { return func(s *step) { s.Stderr = text } }
 
 const remedy = "The design names the update as the remedy for every current digest that a diff cannot use. The PowerShell core named a script that is gone, or only a reason."
