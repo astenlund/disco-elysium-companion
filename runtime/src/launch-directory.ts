@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import { nativePrograms } from './compiled-image-release.ts';
 import { ConfigurationError } from './config.ts';
+import { nativeBuildDirectoryName, nativeBuildFolder, toolchainTemporaryFolder } from './native-build-folder.ts';
 
 /**
  * The longest working directory Windows starts a process in. Measured on the Go helper path, where the broker and the
@@ -15,6 +16,12 @@ export const maxLaunchDirectoryLength = 258;
  * which starts owned children, started 270-character paths on that host, so this does not bound what the broker starts.
  */
 export const maxLaunchExecutableLength = 259;
+
+/**
+ * The longest folder for temporary files that the Go toolchain builds with, measured on the same host with go1.26.0: 260
+ * characters built. With 261 characters or more, `go build` started no compiler and hung until the deadline of the build.
+ */
+export const maxToolchainTemporaryLength = 260;
 
 /**
  * Why a launch from `relative` beneath the companion root cannot start, or null when it can. The message gives the root's
@@ -50,33 +57,55 @@ export function admitLaunchExecutable(file: string): void {
 
 const launchDepth = (relative: string): number => path.win32.join('', relative).length + 1;
 
-/**
- * The part of the installation bound that needs no configuration: owned children in the root and the helper build in
- * its module directory as working directories, and the helper image as an executable. The core module and the core image
- * lie less deep than those of the helper, so they never decide the bound.
- */
-export function runtimeRootBound(): number {
-  return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - launchDepth(nativePrograms.helper.module), maxLaunchExecutableLength - launchDepth(nativePrograms.helper.file));
-}
+/** The longest companion root that one use of the paths below it allows, and why a longer root fails. */
+interface RootLimit { readonly bound: number; readonly reason: string }
+
+const workingDirectoryLimit = (relative: string): RootLimit => ({
+  bound: maxLaunchDirectoryLength - launchDepth(relative),
+  reason: `Windows cannot start a process in a working directory longer than ${maxLaunchDirectoryLength} characters`,
+});
 
 /**
- * The longest companion root that these launches below it can start from: the launches of `runtimeRootBound` and the
- * core's adapter commands in adapters/<adapter> as their working directory. Adapter tools inside the core-resolved
- * release folder sit deeper than this bound allows for; the core refuses a root too long for them, with the reason
- * companion-root-too-long, when it resolves the adapter configuration.
+ * The limits that need no configuration: the helper build in its module directory as a working directory, the helper
+ * image as an executable, and the toolchain's temporary folder in a build directory. The root itself, the core module and
+ * the core image lie less deep, so they never decide the bound.
  */
-export function installationRootBound(adapter: string): number {
-  return Math.min(runtimeRootBound(), maxLaunchDirectoryLength - launchDepth(path.win32.join('adapters', adapter)));
+const runtimeLimits: readonly RootLimit[] = [
+  {
+    bound: maxToolchainTemporaryLength - launchDepth(path.win32.join(nativeBuildFolder, nativeBuildDirectoryName('0'.repeat(32)), toolchainTemporaryFolder)),
+    reason: `the Go toolchain cannot build the native programs when the path of its temporary folder is longer than ${maxToolchainTemporaryLength} characters`,
+  },
+  workingDirectoryLimit(nativePrograms.helper.module),
+  {
+    bound: maxLaunchExecutableLength - launchDepth(nativePrograms.helper.file),
+    reason: `the runtime cannot start the helper image from a path longer than ${maxLaunchExecutableLength} characters`,
+  },
+];
+
+/** The limit that decides: the shortest one of `runtimeLimits` and, for a known adapter, the working directory of the core's adapter commands. */
+function decidingLimit(adapter?: string): RootLimit {
+  const limits = adapter === undefined ? runtimeLimits : [...runtimeLimits, workingDirectoryLimit(path.win32.join('adapters', adapter))];
+  return limits.reduce((shortest, limit) => limit.bound < shortest.bound ? limit : shortest);
 }
+
+/** The part of the installation bound that needs no configuration. */
+export function runtimeRootBound(): number { return decidingLimit().bound; }
+
+/**
+ * The longest companion root that the runtime can build its native programs below and start its processes from. Adapter
+ * tools inside the core-resolved release folder sit deeper than this bound allows for; the core refuses a root too long
+ * for them, with the reason companion-root-too-long, when it resolves the adapter configuration.
+ */
+export function installationRootBound(adapter: string): number { return decidingLimit(adapter).bound; }
 
 /**
  * Refuses, as an invalid configuration, a companion root longer than `installationRootBound(adapter)`, or than
- * `runtimeRootBound()` when no adapter is known, naming that one bound.
+ * `runtimeRootBound()` when no adapter is known. The message names that one bound and the limit behind it.
  */
 export function admitInstallationRoot(root: string, adapter?: string): void {
   const rootLength = path.win32.resolve(root).length;
-  const bound = adapter === undefined ? runtimeRootBound() : installationRootBound(adapter);
+  const { bound, reason } = decidingLimit(adapter);
   if (rootLength <= bound) { return; }
 
-  throw new ConfigurationError(`The companion root has ${rootLength} characters, but this installation needs one of at most ${bound}: Windows cannot start a process in a working directory longer than ${maxLaunchDirectoryLength} characters, and the runtime cannot start the helper image from a path longer than ${maxLaunchExecutableLength}. Move the companion root to a shorter path.`);
+  throw new ConfigurationError(`The companion root has ${rootLength} characters, but this installation needs one of at most ${bound}: ${reason}. Move the companion root to a shorter path.`);
 }

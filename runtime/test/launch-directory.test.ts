@@ -8,7 +8,7 @@ import { openBackend, readBackendStatus } from '../src/backend/index.ts';
 import { runCli } from '../src/cli.ts';
 import { nativePrograms } from '../src/compiled-image-release.ts';
 import { ConfigurationError, loadRuntimeConfig } from '../src/config.ts';
-import { admitLaunchRoot, installationRootBound, launchDirectoryRefusal, maxLaunchDirectoryLength, maxLaunchExecutableLength } from '../src/launch-directory.ts';
+import { admitInstallationRoot, admitLaunchRoot, installationRootBound, launchDirectoryRefusal, maxLaunchDirectoryLength, maxLaunchExecutableLength, maxToolchainTemporaryLength } from '../src/launch-directory.ts';
 import type { NativeImage } from '../src/native-image.ts';
 import { pathOfLength } from './support/launch-length.ts';
 import { testChildEnvironment } from './support/contained-environment.ts';
@@ -51,7 +51,7 @@ async function expectedInstallationBound(): Promise<number> {
   const depth = (relative: string): number => path.join('', relative).length + 1;
 
   return Math.min(maxLaunchDirectoryLength, maxLaunchDirectoryLength - depth(path.join('adapters', adapter)), maxLaunchDirectoryLength - depth(nativePrograms.helper.module),
-    maxLaunchExecutableLength - depth(nativePrograms.helper.file));
+    maxLaunchExecutableLength - depth(nativePrograms.helper.file), maxToolchainTemporaryLength - depth(path.join('.tmp', 'native-build', `build-${'0'.repeat(32)}`, 'temp')));
 }
 
 /** Runs one CLI command on a root of `rootLength` characters holding the checked-in configuration, in a folder of this run's own. */
@@ -191,6 +191,24 @@ describe('companion root launch admission', () => {
     assert.equal(refused.launches, 0);
     assert.deepEqual(refused.entries, ['runtime']);
     assert.equal(admitted.code, 'nativeHelperUnavailable', admitted.message);
+  });
+
+  it('names the limit that decides: the temporary folder of the toolchain, or the command directory of an adapter with a long name', () => {
+    // Arrange
+    const adapter = 'a'.repeat(80);
+    const root = pathOfLength(tmp, 'launch-root-', 199);
+    const refusal = (name?: string): string => {
+      try { admitInstallationRoot(root, name); }
+      catch (error) { return error instanceof ConfigurationError ? error.message : String(error); }
+      return 'admitted';
+    };
+
+    // Act and assert
+    assert.equal(installationRootBound('disco_elysium'), 198);
+    assert.match(refusal('disco_elysium'), /has 199 characters, but this installation needs one of at most 198: the Go toolchain cannot build/);
+    assert.match(refusal(), /at most 198: the Go toolchain cannot build/);
+    assert.match(refusal(adapter), /at most 168: Windows cannot start a process in a working directory/);
+    assert.doesNotThrow(() => admitInstallationRoot(pathOfLength(tmp, 'launch-root-', 198), 'disco_elysium'));
   });
 
   it('refuses a helper image path too long to start before starting the helper service, and admits one character less', { timeout: 60000 }, async () => {

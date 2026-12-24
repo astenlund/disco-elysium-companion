@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { prepareNativeImages } from '../src/cli.ts';
 import { companionCoreSha256, goToolchain, manifestFile, nativeHelperSha256, nativeProgramNames, nativePrograms, nativeSourceModules } from '../src/compiled-image-release.ts';
 import { ConfigurationError } from '../src/config.ts';
-import { maxLaunchDirectoryLength, runtimeRootBound } from '../src/launch-directory.ts';
+import { maxLaunchDirectoryLength, maxToolchainTemporaryLength, runtimeRootBound } from '../src/launch-directory.ts';
 import { nativeHelperReasons, NativeHelperUnavailableError, type NativeHelperReason } from '../src/native-helper-error.ts';
 import { compilePrograms, ensureNativeImages, observeImageFile, type NativeImageOptions, type NativeImages } from '../src/native-image.ts';
 import type { StartupProgress } from '../src/startup-progress.ts';
@@ -224,11 +224,11 @@ describe('first-launch build of the native programs', () => {
       error => error instanceof NativeHelperUnavailableError && error.reason === 'buildFailed' && error.message.length > nativeHelperReasons.buildFailed.length);
   });
 
-  it('starts the toolchain below the longest root that the runtime admits, where the build directory is too long to start a process in', { timeout: 120000 }, async () => {
+  it('builds below the longest root that the runtime admits, where the temporary folder of the toolchain has the longest path that works', { timeout: 120000 }, async () => {
     // Arrange
     const root = await installation(pathOfLength(scratch, 'bound-', runtimeRootBound()));
     const toolchain = await fakeToolchain({ build: 'copy', copyFrom: finished });
-    assert.ok(buildRoot(root).length + 'build-'.length + 32 > maxLaunchDirectoryLength);
+    assert.equal(path.join(buildRoot(root), `build-${'0'.repeat(32)}`, 'temp').length, maxToolchainTemporaryLength);
 
     // Act and assert
     assertPinned(await ensureNativeImages({ build: true, root, ...withToolchain(toolchain) }));

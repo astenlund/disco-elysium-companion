@@ -11,12 +11,12 @@ import { normalizedGoSourceHash } from './go-source.ts';
 import { guardScopeToken } from './guard.ts';
 import { hasExactKeys, parseStrictJson } from './json.ts';
 import { admitLaunchRoot } from './launch-directory.ts';
+import { nativeBuildDirectoryName, nativeBuildFolder, toolchainTemporaryFolder } from './native-build-folder.ts';
 import { NativeHelperUnavailableError, type NativeHelperReason } from './native-helper-error.ts';
 
 /** The checkout this runtime runs from; the build step canonicalizes it before any use. */
 export const defaultInstallationRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-const buildFolder = path.join('.tmp', 'native-build');
 const buildName = /^build-[0-9a-f]{32}$/;
 const claimName = /^(build-[0-9a-f]{32})\.claim$/;
 const maximumSourceBytes = 1_048_576;
@@ -296,7 +296,7 @@ export function ownerRecordFor(directory: string): string {
 
 /** Creates a claimed build directory and publishes its owner record create-only, so the record is absent or complete. */
 function createBuildDirectory(buildRoot: string): { readonly directory: string; readonly claim: string } {
-  const name = `build-${randomBytes(16).toString('hex')}`;
+  const name = nativeBuildDirectoryName(randomBytes(16).toString('hex'));
   const claim = path.join(buildRoot, `${name}.claim`);
   const directory = path.join(buildRoot, name);
   writeFileSync(claim, '', { flag: 'wx' });
@@ -332,7 +332,7 @@ export function goEnvironment(directory: string, go: string, source: NodeJS.Proc
   return { SystemRoot: systemRoot, PATH: path.dirname(go), GOOS: goos, GOARCH: goarch, GOAMD64: goToolchain.amd64,
     CGO_ENABLED: '0', GOENV: 'off', GOTOOLCHAIN: 'local', GOWORK: 'off', GOFLAGS: '',
     APPDATA: appData, LOCALAPPDATA: folder('localappdata'), USERPROFILE: folder('profile'), HOME: folder('profile'),
-    TEMP: folder('temp'), TMP: folder('temp'), GOCACHE: folder('cache'), GOMODCACHE: folder('modcache'), GOPATH: folder('gopath'),
+    TEMP: folder(toolchainTemporaryFolder), TMP: folder(toolchainTemporaryFolder), GOCACHE: folder('cache'), GOMODCACHE: folder('modcache'), GOPATH: folder('gopath'),
     GOTMPDIR: folder('gotmp') };
 }
 
@@ -429,7 +429,7 @@ export async function compilePrograms(root: string, directory: string, names: re
  * the images are already usable.
  */
 async function sweepLeftoverBuilds(root: string, report: (message: string) => void): Promise<void> {
-  const buildRoot = path.join(root, buildFolder);
+  const buildRoot = path.join(root, nativeBuildFolder);
   let names: readonly string[];
   const leftResidue = (error: unknown): void => { report(`Left build residue in .tmp/native-build: ${error instanceof Error ? error.message : String(error)}`); };
   try { names = lstatOrNull(buildRoot) === null ? [] : readdirSync(buildRoot); }
@@ -527,7 +527,7 @@ export async function ensureNativeImages(options: NativeImageOptions): Promise<N
     const { images, missing } = pinnedImages(root, release, true);
     if (images !== null) { return images; }
     admitOrCreateDirectory(path.join(root, '.tmp'));
-    const buildRoot = path.join(root, buildFolder);
+    const buildRoot = path.join(root, nativeBuildFolder);
     admitOrCreateDirectory(buildRoot);
     sweepBuildDirectories(buildRoot, options.onDiagnostic ?? (() => {}));
     for (const name of missing) {
