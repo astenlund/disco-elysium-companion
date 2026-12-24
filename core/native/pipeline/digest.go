@@ -110,6 +110,9 @@ func copySave(ctx context.Context, target *adapter.SaveCopy, save Save, maximum 
 	if err != nil {
 		return sourceFailure(err)
 	}
+	if after.Size > maximum {
+		return &Failure{PhaseSource, "source-size-limit-exceeded"}
+	}
 	if !before.SameAs(after) || read != copied || read != again {
 		return &Failure{PhaseSource, reasonChanged}
 	}

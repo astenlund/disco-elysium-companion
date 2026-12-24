@@ -370,6 +370,48 @@ func TestACancelledCopyStopsBetweenTwoChunks(t *testing.T) {
 	}
 }
 
+// onCall is a context that acts when its error is asked for the last of the calls that are left. It never acts if no calls
+// were left at the start, so that left then tells how many calls were made, as a negative number.
+type onCall struct {
+	context.Context
+	left   int
+	action func()
+}
+
+func (o *onCall) Err() error {
+	if o.left--; o.left == 0 {
+		o.action()
+	}
+	return o.Context.Err()
+}
+
+func TestASaveThatGrowsPastTheLimitAfterItsCopyIsTooLarge(t *testing.T) {
+	// Arrange
+	const size = 1000
+	count := &onCall{Context: t.Context()}
+	first := &adapter.SaveCopy{Path: filepath.Join(t.TempDir(), "copy.zip")}
+	if err := copySave(count, first, saveFile(t, make([]byte, size)), size); err != nil {
+		t.Fatal(err)
+	}
+	save := saveFile(t, make([]byte, size))
+	grow := func() {
+		if err := os.WriteFile(save.Path, make([]byte, size+1), 0o666); err != nil {
+			t.Error(err)
+		}
+	}
+	// The last question about the end comes between the last read of the save and the last look at its size.
+	ctx := &onCall{Context: t.Context(), left: -count.left, action: grow}
+
+	// Act
+	err := copySave(ctx, &adapter.SaveCopy{Path: filepath.Join(t.TempDir(), "copy.zip")}, save, size)
+
+	// Assert
+	var failure *Failure
+	if !errors.As(err, &failure) || failure.Phase != PhaseSource || failure.Reason != "source-size-limit-exceeded" {
+		t.Errorf("the copy gives %v", err)
+	}
+}
+
 func TestAnUnreadableBaselineOnlyGivesAWarning(t *testing.T) {
 	root := stubadapter.NewRoot(t)
 	config := root.Config()
