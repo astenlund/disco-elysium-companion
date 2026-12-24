@@ -31,8 +31,12 @@ func update(i *invocation) error {
 		return err
 	}
 	defer leave()
+	name, err := i.adapterName()
+	if err != nil {
+		return bracketed(&reply.Failure{Class: reply.Config, Reason: err.Error()})
+	}
 	sink := warnings.NewSink(warnings.Cycle)
-	err = refresh.Once(i.ctx, store, i.options.Value(adapterOption), sink)
+	err = refresh.Once(i.ctx, store, name, sink)
 	i.warn(cycleWarning, sink.List(), false)
 	return bracketed(err)
 }
@@ -50,12 +54,16 @@ func watch(i *invocation) error {
 		return err
 	}
 	defer leave()
+	name, err := i.adapterName()
+	if err != nil {
+		return bracketed(&reply.Failure{Class: reply.Config, Reason: err.Error()})
+	}
 	pause := time.Duration(interval) * time.Second
 	if pause < refresh.MinimumInterval {
 		pause = refresh.MinimumInterval
 		_, _ = fmt.Fprintf(i.stderr, "companion-core: -IntervalSeconds was raised to %d\n", pause/time.Second)
 	}
-	return bracketed(refresh.Watch(i.ctx, store, i.options.Value(adapterOption), pause, func(err error, list []warnings.Warning) {
+	return bracketed(refresh.Watch(i.ctx, store, name, pause, func(err error, list []warnings.Warning) {
 		i.warn(cycleWarning, list, false)
 		if err != nil {
 			_, _ = io.WriteString(i.stderr, bracketed(err).Error()+"\n")
@@ -165,6 +173,14 @@ func freshnessClass(reason string) string {
 	return "stale-current"
 }
 
+func (i *invocation) resolveForState(store state.Store) (*adapter.Config, error) {
+	name, err := i.adapterName()
+	if err != nil {
+		return nil, err
+	}
+	return adapter.ResolveForState(store.Root(), name)
+}
+
 func diff(i *invocation) error {
 	if !nativefs.IsFullyQualified(i.root) {
 		return diffFailure(reply.Config, "companion-root-not-fully-qualified")
@@ -177,7 +193,7 @@ func diff(i *invocation) error {
 		return diffFailure("maintenance", "state-extraction-maintenance-active")
 	}
 	defer leave()
-	config, err := adapter.ResolveForState(store.Root(), i.options.Value(adapterOption))
+	config, err := i.resolveForState(store)
 	if err != nil {
 		return diffFailure(reply.Config, "adapter-configuration-invalid")
 	}

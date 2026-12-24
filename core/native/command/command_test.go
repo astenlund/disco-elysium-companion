@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"companion-core/adapter"
 	j "companion-core/jsondoc"
 	"companion-core/linktest"
 	"companion-core/nativefs"
 	"companion-core/paritytest"
+	"companion-core/reply"
 	"companion-core/stubadapter"
 )
 
@@ -335,6 +337,43 @@ func TestEveryCommandRefusesARootThatIsNoFolder(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestAnEmptyAdapterNameDoesNotCountAsOmitted(t *testing.T) {
+	t.Parallel()
+	unresolved := func(refused string) string {
+		return strings.Replace(refused, reply.RootInvalid, string(adapter.ResolutionFailed), 1)
+	}
+	for _, test := range []struct {
+		arguments []string
+		stderr    string
+	}{
+		{[]string{"update"}, "[config] adapter-resolution-failed\n"},
+		{[]string{"watch"}, "[config] adapter-resolution-failed\n"},
+		{[]string{"last-eventful-span"}, "find-span: [config]\n"},
+		{[]string{"diff"}, "get-diff: [config] adapter-configuration-invalid\n"},
+		{[]string{"turn-context"}, unresolved(refusedTurnRoot)},
+		{[]string{"publish", "-Principal", "p"}, unresolved(refusedRoot)},
+	} {
+		t.Run(test.arguments[0], func(t *testing.T) {
+			t.Parallel()
+			// Arrange
+			f := newFixture(t)
+			f.save("s-a.zip", 0)
+			f.run("update")
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := Run(ctx, append(test.arguments, "-Adapter", ""), f.root, &stdout, &stderr)
+
+			// Assert
+			if exit != 1 || stdout.Len() != 0 || stderr.String() != test.stderr {
+				t.Errorf("the command gives %d, %q and %q", exit, &stdout, &stderr)
+			}
+		})
 	}
 }
 

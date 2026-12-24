@@ -119,10 +119,24 @@ func (i *invocation) enter() (state.Store, func(), error) {
 	return store, func() { _ = lease.Close() }, nil
 }
 
+// adapterName returns the name that the command line gave, or the empty name if it gave none. An empty name on the command
+// line is an error, because it must not select the only adapter by accident.
+func (i *invocation) adapterName() (string, error) {
+	name, given := i.options.Lookup(adapterOption)
+	if given && name == "" {
+		return "", adapter.ResolutionFailed
+	}
+	return name, nil
+}
+
 // resolve reads the complete configuration of the adapter. An interrupt does not end it, because its callers report every
 // failure as a wrong configuration. The operation that follows notices the interrupt.
 func (i *invocation) resolve(store state.Store) (*adapter.Config, error) {
-	return adapter.Resolve(context.WithoutCancel(i.ctx), store.Root(), i.options.Value(adapterOption))
+	name, err := i.adapterName()
+	if err != nil {
+		return nil, err
+	}
+	return adapter.Resolve(context.WithoutCancel(i.ctx), store.Root(), name)
 }
 
 // emit writes a finished document to stdout.
