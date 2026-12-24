@@ -130,6 +130,27 @@ func TestEquippedAndHighlightedItemsCompareAsSets(t *testing.T) {
 	}
 }
 
+func TestAnExclusionDoesNotReachIntoAnObjectThatOnlyOneDigestHas(t *testing.T) {
+	// Arrange
+	base := readVectors(t).Bases["digest"]
+	baseline := mustDigest(t, base)
+	target := mustDigest(t, paritytest.Build(t, base, []paritytest.Change{paritytest.Set("/extra/added", `{"noise":1,"empty":{}}`)}))
+
+	// Act
+	diff, unused, err := Compare(baseline, target, []string{"/extra/added/noise"})
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[{"path":"/extra/added","fromPresent":false,"toPresent":true,"from":null,"to":{"noise":1,"empty":{}}}]`; string(diff.Get("extraChanges").Raw) != want {
+		t.Errorf("the changes are %s", diff.Get("extraChanges").Raw)
+	}
+	if len(unused) != 0 || diff.Get("hasUnrepresentedChanges").Kind != j.False {
+		t.Errorf("unused = %v, diff = %s", unused, diff.Raw)
+	}
+}
+
 // TestSubobjectivesOfDifferentParentsStayApart uses ids that hold the character which separates a parent from its child in
 // the composite key.
 func TestSubobjectivesOfDifferentParentsStayApart(t *testing.T) {

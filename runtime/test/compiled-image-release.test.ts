@@ -10,9 +10,9 @@ import { NativeHelperUnavailableError } from '../src/native-helper-error.ts';
 import { canonicalInstallationRoot, compilePrograms, nativeSourcePaths, verifyNativeSources } from '../src/native-image.ts';
 
 // The reviewed pins, repeated here so a pin change is visible in review; the pin tool rewrites both copies.
-const compiledImageGeneration = '3cfba9b6b06847b21989e0bf1c28b47a67b2f042a444e85f99e581ceda77dcc4';
-const nativeHelperSha256 = '4c297e2fa009693e40c088821b675c5522a8a677e44db9c87a66fcda6b9f5ed2';
-const companionCoreSha256 = 'bb5a77a0e0b13549808123c4a0330e6c929d88b176ac8c12203738bad92821cf';
+const compiledImageGeneration = 'e40d5c39d4022c225b0fbf29e5894a2e0629d9598c09c34e6d01dcba1f9803b4';
+const nativeHelperSha256 = '951db6e2598067074152c519b2bab8ffc7467a66a57b9ceb258d7ec59176dfbe';
+const companionCoreSha256 = '794ed4e030a8a5d27150feef106c6fe983f4777fcefdb4bcdc632511bddb64b3';
 
 const root = canonicalInstallationRoot();
 
