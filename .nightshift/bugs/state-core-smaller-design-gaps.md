@@ -20,4 +20,7 @@ Confirm each of these before a fix.
 
 ## Status
 
-The user chose to track this entry on 2026-12-23. Gap 4 is fixed: since 2026-12-24, `diff` prints `run companion-core update`. The other seven gaps are open.
+Settled on 2026-12-24 and archived in [`BUGS_HISTORY.md`](../BUGS_HISTORY.md). The sections above describe the state before that. A look at the code confirmed the four gaps that were reported but not checked.
+
+- **The code changed** for the depth of a digest and a diff, the remedy that `diff` prints, a session change with equal ends, an empty adapter name, and a lease that the cleanup cannot open.
+- **The design text changed** for the rows of the vendored files, the message for a missing or repeated skill, the list of candidate adapters, a diagnostic that is too long, and the metadata that the cleanup reads. It now describes what the core does.

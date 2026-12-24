@@ -38,12 +38,6 @@ A 2026-12-03 pair review of the fswatch fix found, by static reading of the bund
 **Requires:** none.
 **External:** user decision on whether managed settings are in the provider contract's scope.
 
-### [Smaller gaps between the state core and its design](bugs/state-core-smaller-design-gaps.md)
-
-Seven minor gaps, which are rare or concern the wording of an error, such as a message that does not name the missing skill. Three are confirmed in the code, and four need a check first.
-
-**Requires:** none.
-
 ### First native build hangs below a long companion root
 
 Every command accepts a companion root of up to 223 characters, but the first build of the native programs works only below a shorter one. On 2026-12-23 the real `go build` succeeded with a root of 198 characters. With 200, 212 and 223 characters it started no compiler and hung, until the runtime stopped it after 10 minutes and reported `buildFailed`. The runtime before the Go state core behaved in the same way with its helper. The build puts its temporary folders 57 or more characters below the root, which probably causes the hang, but nobody has established the exact cause. The effect is small, because the core refuses to read a save below a root of more than 197 characters. The preferred fix is to lower the accepted length to the measured limit, so that the runtime refuses a longer root at once with the right reason. That fix also changes the bound that `runtime/README.md` and `runtime/STARTUP.md` state.
