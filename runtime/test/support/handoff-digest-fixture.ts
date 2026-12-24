@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { handoffFor } from '../../src/backend/recovery.ts';
 import type { HandoffIdentity } from '../../src/backend/handoffs.ts';
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { parseStrictJson, stringifyJson } from '../../src/json.ts';
 import { coreAttemptToken, parseOperation, type RepairOperation } from '../../src/operation-records.ts';
 import { bindRecoveryEvent, checkpointRecovery, completeRecovery, selectRecoveryRecord } from '../../src/recovery-progress.ts';
@@ -45,7 +46,7 @@ export async function handoffDigestOperations(scopeSha256: string): Promise<read
   });
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === scriptPath) {
+if (isEntryPoint(import.meta.url)) {
   const scopeSha256 = process.argv[2];
   if (scopeSha256 === undefined || process.argv.length !== 3) { throw new Error(scriptName + ': expected the private scope SHA-256'); }
   process.stdout.write(stringifyJson({ operations: await handoffDigestOperations(scopeSha256) }, 'state-event') + '\n');

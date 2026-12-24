@@ -7,6 +7,7 @@ import { query, type HookJSONOutput, type SDKMessage } from '@anthropic-ai/claud
 import { PathInspector } from '../../src/admission.ts';
 import { ClaudeProvider } from '../../src/claude-provider.ts';
 import { loadRuntimeConfig } from '../../src/config.ts';
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { FileToolAdapter, researchCacheComponents } from '../../src/file-tool-adapter.ts';
 import { assembleInstructions } from '../../src/instructions.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
@@ -450,4 +451,4 @@ async function main(): Promise<void> {
   if (observation.hardChecksPassed !== true) { process.exitCode = 1; }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

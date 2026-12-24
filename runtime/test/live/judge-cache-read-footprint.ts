@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { researchCacheComponents } from '../../src/file-tool-adapter.ts';
 import type { FootprintEntry, FootprintResult, TreeProcess } from './trace-footprint.ts';
 
@@ -289,4 +290,4 @@ async function main(): Promise<void> {
   if (!passed) { process.exitCode = 1; }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

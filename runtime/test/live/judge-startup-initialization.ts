@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { isFileSystemMetadata, mutationKinds, profileCategories } from './judge-cache-read-footprint.ts';
 import type { FootprintEntry, FootprintResult } from './trace-footprint.ts';
 import { initializationMarkers, type InitializationRecord } from './traced-chat.ts';
@@ -159,4 +160,4 @@ async function judgeTranscriptFile(location: string, launchedAt: string): Promis
   return judgeTranscript(text, launchedAt);
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

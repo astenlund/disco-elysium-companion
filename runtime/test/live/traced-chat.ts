@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { runCli, verboseFlag } from '../../src/cli.ts';
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { assertRealContainment, profileFootprintRules } from './probe-file-tool-footprint.ts';
 import type { AreaRule, CategoryRule } from './trace-footprint.ts';
 
@@ -140,4 +141,4 @@ async function main(): Promise<void> {
   process.exitCode = exitCode ?? 1;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

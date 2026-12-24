@@ -4,6 +4,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { isEntryPoint } from '../../src/entry-point.ts';
+
 // Attributes every file operation in an xperf kernel trace (PROC_THREAD, FILE_IO, FILE_IO_INIT, FILENAME) to one
 // process tree, split into intervals by marker files the tree's root creates. Reads, opens and enumerations count as
 // well as writes, so a trace shows what a tool touched, not only what it changed.
@@ -445,4 +447,4 @@ async function main(): Promise<void> {
   if (analysisFailed(result, xperfExit, statistics)) { process.exitCode = 1; }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

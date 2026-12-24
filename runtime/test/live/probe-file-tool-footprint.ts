@@ -10,6 +10,7 @@ import { query, type HookCallback, type HookJSONOutput, type SDKMessage } from '
 import { PathInspector } from '../../src/admission.ts';
 import { ClaudeProvider } from '../../src/claude-provider.ts';
 import { loadRuntimeConfig } from '../../src/config.ts';
+import { isEntryPoint } from '../../src/entry-point.ts';
 import { FileOperationGuard, type FileAdmission } from '../../src/file-operation.ts';
 import { assembleInstructions } from '../../src/instructions.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
@@ -794,4 +795,4 @@ async function main(): Promise<void> {
   if (observation.passed !== true) { process.exitCode = 1; }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { await main(); }
+if (isEntryPoint(import.meta.url)) { await main(); }

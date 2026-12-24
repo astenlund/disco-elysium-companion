@@ -1,12 +1,13 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { openBackend, readBackendStatus } from './backend/index.ts';
 import type { BackendCommand, BackendStartup, CapacityRewindResult } from './backend/api.ts';
 import { ReleaseRefusedError } from './backend/consumer.ts';
 import { capacitySlot, RuntimeCapacityError, unknownCapacityOwed, type CapacityOwed } from './capacity.ts';
 import { ConfigurationError, loadRuntimeConfig } from './config.ts';
+import { isEntryPoint } from './entry-point.ts';
 import { journalFailureReason } from './journal.ts';
 import { admitInstallationRoot } from './launch-directory.ts';
 import { classifyHelperFailure, finishAfterCleanup, NativeHelperUnavailableError } from './native-helper-error.ts';
@@ -204,7 +205,7 @@ export async function runCli(args: readonly string[], companionRoot = fileURLToP
   return runCliInternal(args, companionRoot, write, progressSink, diagnose);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isEntryPoint(import.meta.url)) {
   try { process.exitCode = await runCli(process.argv.slice(2), path.win32.resolve(fileURLToPath(new URL('../../', import.meta.url)))); }
   catch (error) {
     process.stderr.write(`${formatCliError(error)}\n`);
