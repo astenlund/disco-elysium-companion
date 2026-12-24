@@ -541,6 +541,50 @@ func TestACurrentDigestThatNobodyCanJudgeIsNotReplaced(t *testing.T) {
 	}
 }
 
+func TestOnlyACurrentDigestThatIsReplacedCountsAsHealed(t *testing.T) {
+	const current = "state/current.json"
+	for name, c := range map[string]struct {
+		damage func(root *stubadapter.Root, digest []byte) error
+		healed bool
+	}{
+		"no digest": {func(root *stubadapter.Root, _ []byte) error { return os.Remove(root.File(current)) }, false},
+		"a damaged digest": {func(root *stubadapter.Root, _ []byte) error {
+			root.Write(current, "{")
+			return nil
+		}, true},
+		"a stale digest": {func(root *stubadapter.Root, digest []byte) error {
+			root.Write(current, string(paritytest.Build(t, digest, []paritytest.Change{paritytest.Set("/adapterVersion", "1")})))
+			return nil
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			root := stubadapter.NewRoot(t)
+			config := root.Config()
+			root.Save("saves/s-a.zip", 0)
+			if _, _, err := cycle(t, t.Context(), root, config); err != nil {
+				t.Fatal(err)
+			}
+			digest, err := os.ReadFile(root.File(current))
+			if err := errors.Join(err, c.damage(root, digest)); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			outcome, list, err := cycle(t, t.Context(), root, config)
+
+			// Assert
+			if err != nil || !outcome.Committed || outcome.Failure != nil {
+				t.Fatalf("the outcome is %+v, %v", outcome, err)
+			}
+			healed := slices.ContainsFunc(list, func(w warnings.Warning) bool { return w.Code == warnings.CurrentSelfHealed })
+			if healed != c.healed {
+				t.Errorf("the warnings are %v", list)
+			}
+		})
+	}
+}
+
 func TestAWorkFileThatStaysGivesAWarning(t *testing.T) {
 	sink := warnings.NewSink(warnings.Cycle)
 	directory := t.TempDir()
