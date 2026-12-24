@@ -50,13 +50,7 @@ func Direct(store state.Store, config *adapter.Config, floor *digests.Identity, 
 	}
 	if emit != nil {
 		// The envelope of a turn reports a reset in a member of its own, so only a bare diff needs the warning.
-		switch {
-		case pair.baseline != nil:
-		case pair.baselineStatus == state.Absent:
-			sink.Add(warnings.BaselineAbsent, "")
-		default:
-			sink.Add(warnings.BaselineInvalid, "")
-		}
+		state.WarnOfReset(pair.baselineStatus, sink)
 	}
 	diff, err := config.Diff(pair.baseline, pair.target, sink)
 	if err != nil {

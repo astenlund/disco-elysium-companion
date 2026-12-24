@@ -8,7 +8,6 @@ import (
 
 	"companion-core/adapter"
 	"companion-core/consume"
-	"companion-core/digests"
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
 	"companion-core/refresh"
@@ -133,11 +132,26 @@ var diffReasons = map[string]string{
 	"diff-compute-failed": "payload-or-diff-failed",
 }
 
+// runUpdate is the remedy for every current digest that a diff cannot use.
+const runUpdate = "run companion-core update"
+
 func diffFailure(class, reason string) error {
+	if class == reply.Freshness {
+		class, reason = freshnessClass(reason), runUpdate
+	}
 	if name, ok := diffReasons[reason]; ok {
 		reason = name
 	}
 	return line("get-diff: [" + class + "] " + reason)
+}
+
+// freshnessClass tells a current digest that nobody can read from one of another schema, adapter, game or save folder.
+func freshnessClass(reason string) string {
+	switch reason {
+	case "target-missing", "target-unreadable", "target-invalid":
+		return "missing-current"
+	}
+	return "stale-current"
 }
 
 func diff(i *invocation) error {
@@ -157,24 +171,27 @@ func diff(i *invocation) error {
 	current := store.ReadCurrent(config)
 	switch current.Status {
 	case state.Valid:
-	case state.Absent:
-		return diffFailure("missing-current", "run-update-companion-state")
-	case state.Stale:
-		return diffFailure("stale-current", "run-update-companion-state")
 	case state.ValidatorFailed:
 		return diffFailure(reply.Compute, reply.ValidatorFailed)
 	default:
 		return diffFailure(reply.Freshness, current.Reason)
 	}
-	if i.options.Switch("Peek") {
-		return i.peek(store, config, current.Document)
-	}
 	sink := warnings.NewSink(warnings.Diff)
-	change, err := consume.Direct(store, config, nil, sink, i.emit)
+	if i.options.Switch("Peek") {
+		err = i.peek(store, config, current.Document, sink)
+	} else {
+		err = i.consume(store, config, sink)
+	}
 	i.warn("get-diff: warning: ", sink.List(), true)
 	if failure, ok := as[*consume.Failure](err); ok {
 		return diffFailure(failure.Class, failure.Reason)
 	}
+	return err
+}
+
+// consume prints the change and makes its target the baseline.
+func (i *invocation) consume(store state.Store, config *adapter.Config, sink *warnings.Sink) error {
+	change, err := consume.Direct(store, config, nil, sink, i.emit)
 	if err != nil {
 		return err
 	}
@@ -185,15 +202,13 @@ func diff(i *invocation) error {
 }
 
 // peek prints the change without consuming it.
-func (i *invocation) peek(store state.Store, config *adapter.Config, target *j.Value) error {
-	baseline := store.ReadBaseline()
-	if baseline.Status == state.Unreadable {
-		return diffFailure(reply.Compute, "baseline-read-failed")
+func (i *invocation) peek(store state.Store, config *adapter.Config, target *j.Value, sink *warnings.Sink) error {
+	baseline, err := consume.BaselineFor(store, config, target)
+	if err != nil {
+		return err
 	}
-	if baseline.Document != nil && digests.IdentityOf(target.Get("source")).Precedes(digests.IdentityOf(baseline.Document.Get("source"))) {
-		return diffFailure(reply.StaleTarget, "target-precedes-baseline")
-	}
-	change, err := config.Diff(baseline.Document, target, warnings.NewSink(warnings.Diff))
+	state.WarnOfReset(baseline.Status, sink)
+	change, err := config.Diff(baseline.Document, target, sink)
 	if err != nil {
 		return diffFailure(reply.Compute, "diff-computation-failed")
 	}

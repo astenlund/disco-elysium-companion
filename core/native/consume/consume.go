@@ -90,23 +90,28 @@ func freeze(store state.Store, config *adapter.Config, floor *digests.Identity) 
 			return frozen{}, fail(reply.Freshness, "target-below-floor", nil)
 		}
 	}
-	baseline := store.ReadBaseline()
-	if baseline.Status == state.Unreadable {
-		return frozen{}, fail(reply.Compute, "baseline-read-failed", target)
+	baseline, err := BaselineFor(store, config, target)
+	if err != nil {
+		return frozen{}, err
 	}
-	if baseline.Status != state.Valid {
-		return frozen{target: target, baselineStatus: baseline.Status}, nil
+	return frozen{target: target, baseline: baseline.Document, baselineStatus: baseline.Status}, nil
+}
+
+// BaselineFor reads the baseline with which a target is compared. Its document is nil if it is absent or invalid. The error
+// is a Failure.
+func BaselineFor(store state.Store, config *adapter.Config, target *j.Value) (state.Digest, error) {
+	baseline := store.AdmitBaseline(config)
+	switch baseline.Status {
+	case state.Unreadable:
+		return baseline, fail(reply.Compute, "baseline-read-failed", target)
+	case state.ValidatorFailed:
+		return baseline, fail(reply.Compute, reply.ValidatorFailed, target)
+	case state.Valid:
+		if digests.IdentityOf(target.Get("source")).Precedes(digests.IdentityOf(baseline.Document.Get("source"))) {
+			return baseline, fail(reply.StaleTarget, "target-precedes-baseline", target)
+		}
 	}
-	switch err := config.Admit(baseline.Document); {
-	case errors.Is(err, adapter.ErrRejected):
-		return frozen{target: target, baselineStatus: state.Invalid}, nil
-	case err != nil:
-		return frozen{}, fail(reply.Compute, reply.ValidatorFailed, target)
-	}
-	if identity.Precedes(digests.IdentityOf(baseline.Document.Get("source"))) {
-		return frozen{}, fail(reply.StaleTarget, "target-precedes-baseline", target)
-	}
-	return frozen{target: target, baseline: baseline.Document}, nil
+	return baseline, nil
 }
 
 // refreshCache replaces the cached diff with the one from the new baseline to the present current digest. It adds
@@ -119,7 +124,7 @@ func refreshCache(store state.Store, config *adapter.Config, baseline *j.Value, 
 	switch current.Status {
 	case state.Valid:
 		diff, err = config.Diff(baseline, current.Document, diffs)
-	case state.Absent, state.Invalid, state.Stale:
+	case state.Absent, state.Invalid, state.Stale, state.Unreadable:
 		fallback.Add(warnings.CacheFallback, "")
 		diff, err = config.Diff(nil, baseline, diffs)
 	default:

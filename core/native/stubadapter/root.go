@@ -58,7 +58,8 @@ func During(from, to string) paritytest.Change {
 // Vanish removes a file or a folder while the adapter dumps the save.
 func Vanish(name string) paritytest.Change { return During("", name) }
 
-// Verdict makes the validator reject the digest ("rejected"), fail without a decision ("undecided") or take its time ("slow").
+// Verdict makes the validator reject the digest ("rejected"), fail without a decision ("undecided"), take its time ("slow") or
+// write a file ("announced").
 func Verdict(name string) paritytest.Change {
 	return paritytest.Set("/extra/verdict", `"`+name+`"`)
 }

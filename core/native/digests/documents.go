@@ -3,6 +3,7 @@
 package digests
 
 import (
+	"fmt"
 	"strings"
 
 	j "companion-core/jsondoc"
@@ -22,11 +23,17 @@ var (
 	}{{"added", []string{"status"}}, {"removed", []string{"lastStatus"}}, {"statusChanged", []string{"from", "to"}}}
 )
 
-// ReadDigest admits a digest document.
+// ErrOtherSchema marks a digest whose schema version is not the one that this core supports.
+var ErrOtherSchema = fmt.Errorf("%w: another schema version", j.ErrInvalid)
+
+// ReadDigest admits a digest document. The error of a document with another schema version is ErrOtherSchema.
 func ReadDigest(data []byte) (*j.Value, error) {
 	root, err := j.Parse(data, j.Digest)
 	if err != nil {
 		return nil, err
+	}
+	if version, err := j.AnyInteger(root.Get("schemaVersion")); err == nil && version != SchemaVersion {
+		return nil, ErrOtherSchema
 	}
 	c := &checker{}
 	c.Fields(root, digestFields...)

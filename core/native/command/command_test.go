@@ -13,7 +13,9 @@ import (
 	"time"
 
 	j "companion-core/jsondoc"
+	"companion-core/nativefs"
 	"companion-core/paritytest"
+	"companion-core/stubadapter"
 )
 
 func TestAnEmptyInventoryIsAnOrdinaryChange(t *testing.T) {
@@ -238,6 +240,57 @@ func TestTheWatcherLeavesTheSameStateAsARefreshOnDemandAndThePowerShellWatcher(t
 	}
 	if expected := "[warning] pipeline-baseline-absent\n"; printed != expected {
 		t.Errorf("printed = %q, expected %q", printed, expected)
+	}
+}
+
+func TestADiffNamesTheUpdateWhenTheCurrentDigestChangesDuringTheWait(t *testing.T) {
+	t.Parallel()
+	const current = "state/current.json"
+	for name, test := range map[string]struct {
+		change func(f *fixture)
+		class  string
+	}{
+		"absent":        {func(f *fixture) { f.remove(current) }, "missing-current"},
+		"damaged":       {func(f *fixture) { f.write(current, "{") }, "missing-current"},
+		"other schema":  {func(f *fixture) { f.edit(current, paritytest.Set("/schemaVersion", "1")) }, "stale-current"},
+		"other adapter": {func(f *fixture) { f.edit(current, paritytest.Set("/adapterVersion", "1")) }, "stale-current"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Arrange
+			f := newFixture(t)
+			f.save("s-a.zip", 0, verdict("announced"))
+			f.run("update")
+			const read = "adapters/stub/" + stubadapter.Announcement
+			f.remove(read)
+			release := f.hold("state/consume.lock", private)
+			changed := make(chan bool, 1)
+			go func() {
+				defer release()
+				for range 1000 {
+					if nativefs.IsFile(f.path(read)) {
+						test.change(f)
+						changed <- true
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				changed <- false
+			}()
+			f.configure()
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := Run(t.Context(), []string{"diff"}, f.root, &stdout, &stderr)
+
+			// Assert
+			if !<-changed {
+				t.Fatal("the command did not read the current digest before it waited for the lock")
+			}
+			if want := "get-diff: [" + test.class + "] run companion-core update\n"; exit != 1 || stdout.Len() != 0 || stderr.String() != want {
+				t.Errorf("the command gives %d, %q and %q", exit, &stdout, &stderr)
+			}
+		})
 	}
 }
 

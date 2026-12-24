@@ -6,7 +6,6 @@ import (
 
 	"companion-core/adapter"
 	"companion-core/digests"
-	j "companion-core/jsondoc"
 	"companion-core/state"
 	"companion-core/warnings"
 )
@@ -60,7 +59,16 @@ func Process(ctx context.Context, store state.Store, config *adapter.Config, sav
 		if err := ctx.Err(); err != nil {
 			return Outcome{}, err
 		}
-		diff, err := config.Diff(readBaseline(store, sink), target, sink)
+		baseline := store.AdmitBaseline(config)
+		state.WarnOfReset(baseline.Status, sink)
+		switch baseline.Status {
+		case state.Unreadable:
+			sink.Add(warnings.BaselineUnreadable, "")
+		case state.ValidatorFailed:
+			outcome.Failure = &Failure{PhaseCache, baseline.Reason}
+			return outcome, nil
+		}
+		diff, err := config.Diff(baseline.Document, target, sink)
 		if err != nil {
 			outcome.Failure = &Failure{PhaseCache, adapter.DiffReason(err)}
 			return outcome, nil
@@ -77,17 +85,4 @@ func Process(ctx context.Context, store state.Store, config *adapter.Config, sav
 		outcome.Failure = &Failure{PhaseBookkeeping, state.FailureReason("bookkeeping", err)}
 	}
 	return outcome, nil
-}
-
-func readBaseline(store state.Store, sink *warnings.Sink) *j.Value {
-	baseline := store.ReadBaseline()
-	switch baseline.Status {
-	case state.Absent:
-		sink.Add(warnings.BaselineAbsent, "")
-	case state.Invalid:
-		sink.Add(warnings.BaselineInvalid, "")
-	case state.Unreadable:
-		sink.Add(warnings.BaselineUnreadable, "")
-	}
-	return baseline.Document
 }

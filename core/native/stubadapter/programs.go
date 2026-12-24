@@ -22,6 +22,10 @@ const (
 	Validate = "fake-validate"
 )
 
+// Announcement is the file that the validator writes into the folder of the adapter for a digest with the verdict "announced".
+// The core has read that digest by then.
+const Announcement = "validated"
+
 // ServeIfAsked runs a command of the adapter and ends the program, if the command line names one. A test binary calls it
 // before anything else.
 func ServeIfAsked() {
@@ -152,6 +156,8 @@ func validate([]string) error {
 			return false, errFault
 		case "slow":
 			time.Sleep(100 * time.Millisecond)
+		case "announced":
+			return true, os.WriteFile(Announcement, nil, 0o666)
 		}
 		return verdict.Str != "rejected", nil
 	})

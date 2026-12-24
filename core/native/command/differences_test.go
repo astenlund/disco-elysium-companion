@@ -1,6 +1,10 @@
 package command
 
-import "strings"
+import (
+	"strings"
+
+	"companion-core/warnings"
+)
 
 // difference is a deliberate difference between the two cores in some steps of a scenario.
 type difference struct {
@@ -21,6 +25,25 @@ var deliberate = map[string][]difference{
 				`"sourceIdentity":{"domainId":"<domain>","saveFile":"s-a.zip","savedAt":"2020-01-01T10:00:00.0012345Z"},"generationTimestamp":"2020-02-01T00:00:00.0000000Z"`, 1)
 		},
 	}},
+	"turn-ownership":       {missingCurrent(1)},
+	"turn-damaged-current": {missingCurrent(1, 11, 15, 18), staleCurrent(3, 5, 7, 9)},
+	"diff":                 {missingCurrent(0), staleCurrent(11), noteOfReset(warnings.BaselineAbsent, 2)},
+	"turn-damaged-baseline": {
+		noteOfReset(warnings.BaselineInvalid, 1, 3, 5),
+		noteOfReset(warnings.BaselineAbsent, 9),
+		{
+			reason: "The design lets a peek compare only with a baseline that a consuming read would accept. The PowerShell core compared with any.",
+			steps:  []int{3, 5},
+			change: func(s *step) { s.Stdout = reset(s.Stdout) },
+		},
+		{
+			reason: "Without an answer of the validator nobody knows whether the baseline is usable. The PowerShell core did not ask during a peek.",
+			steps:  []int{7},
+			change: func(s *step) {
+				s.Exit, s.Stdout, s.Stderr = 1, "", "get-diff: [compute] adapter-validator-infrastructure-failed\n"
+			},
+		},
+	},
 	"maintenance": {{
 		reason: "The PowerShell entry point ran a second process and could not read its maintenance line. One process prints the line itself.",
 		steps:  []int{0, 6, 7},
@@ -51,6 +74,32 @@ const (
 )
 
 func stderr(text string) func(*step) { return func(s *step) { s.Stderr = text } }
+
+const remedy = "The design names the update as the remedy for every current digest that a diff cannot use. The PowerShell core named a script that is gone, or only a reason."
+
+func missingCurrent(steps ...int) difference {
+	return difference{reason: remedy, steps: steps, change: stderr("get-diff: [missing-current] run companion-core update\n")}
+}
+
+func staleCurrent(steps ...int) difference {
+	return difference{reason: remedy, steps: steps, change: stderr("get-diff: [stale-current] run companion-core update\n")}
+}
+
+func noteOfReset(code string, steps ...int) difference {
+	return difference{
+		reason: "The design asks for a note when a peek has no usable baseline. The PowerShell core printed none.",
+		steps:  steps,
+		change: stderr("get-diff: warning: " + code + "\n"),
+	}
+}
+
+// reset returns the diff without a baseline for the target of another diff.
+func reset(diff string) string {
+	from, to := strings.Index(diff, `"currentGeneratedAt"`), strings.Index(diff, `"sessionChange"`)
+	return `{"schemaVersion":2,"adapterVersion":2,"game":"stubgame","hasChanges":false,"hasUnrepresentedChanges":false,"baselineGeneratedAt":null,` + diff[from:to] +
+		`"sessionChange":null,"objectives":{"added":[],"removed":[],"statusChanged":[]},"character":{"levelDelta":0,"xpDelta":0,"moneyDelta":0,"skillChanges":[]},` +
+		`"inventory":{"gained":[],"lost":[],"equippedChanged":false},"extraChanges":[]}`
+}
 
 func updateRefusal(index int, text string) difference {
 	return difference{

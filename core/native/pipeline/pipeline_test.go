@@ -13,6 +13,7 @@ import (
 
 	"companion-core/adapter"
 	"companion-core/nativefs"
+	"companion-core/paritytest"
 	"companion-core/state"
 	"companion-core/stubadapter"
 	"companion-core/warnings"
@@ -343,6 +344,76 @@ func TestAnUnreadableBaselineOnlyGivesAWarning(t *testing.T) {
 	if len(list) != 1 || list[0].Code != warnings.BaselineUnreadable {
 		t.Errorf("the warnings are %v", list)
 	}
+}
+
+func TestTheCachedDiffNeedsABaselineOfTheSameConfiguration(t *testing.T) {
+	for name, change := range map[string]paritytest.Change{
+		"another schema":    paritytest.Set("/schemaVersion", "1"),
+		"another adapter":   paritytest.Set("/adapterVersion", "1"),
+		"another game":      paritytest.Set("/game", `"other"`),
+		"another folder":    paritytest.Set("/source/domainId", `"`+strings.Repeat("a", 64)+`"`),
+		"a rejected digest": stubadapter.Verdict("rejected"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			root, config := withBaseline(t, change)
+
+			// Act
+			outcome, list, err := cycle(t, t.Context(), root, config)
+
+			// Assert
+			if err != nil || !outcome.Committed || outcome.Failure != nil {
+				t.Fatalf("the outcome is %+v, %v", outcome, err)
+			}
+			if len(list) != 1 || list[0].Code != warnings.BaselineInvalid {
+				t.Errorf("the warnings are %v", list)
+			}
+			cache, err := os.ReadFile(root.File("state/diff-since-last-read.json"))
+			if err != nil || !bytes.Contains(cache, []byte(`"hasChanges":false`)) || !bytes.Contains(cache, []byte(`"baselineGeneratedAt":null`)) {
+				t.Errorf("the cached diff is %s, %v", cache, err)
+			}
+		})
+	}
+}
+
+func TestABaselineThatNobodyCanJudgeLeavesTheCachedDiffAsItWas(t *testing.T) {
+	// Arrange
+	root, config := withBaseline(t, stubadapter.Verdict("undecided"))
+	const cache = "state/diff-since-last-read.json"
+	before, err := os.ReadFile(root.File(cache))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	outcome, _, err := cycle(t, t.Context(), root, config)
+
+	// Assert
+	if err != nil || !outcome.Committed {
+		t.Fatalf("the outcome is %+v, %v", outcome, err)
+	}
+	expectFailure(t, outcome.Failure, PhaseCache, "adapter-validator-infrastructure-failed", false)
+	if after, err := os.ReadFile(root.File(cache)); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the cached diff changed: %v", err)
+	}
+}
+
+// withBaseline returns a root whose baseline is a changed copy of the current digest, and which has a newer save.
+func withBaseline(t *testing.T, change paritytest.Change) (*stubadapter.Root, *adapter.Config) {
+	t.Helper()
+	root := stubadapter.NewRoot(t)
+	config := root.Config()
+	root.Save("saves/s-a.zip", 0)
+	if _, _, err := cycle(t, t.Context(), root, config); err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.ReadFile(root.File("state/current.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Write("state/baseline.json", string(paritytest.Build(t, current, []paritytest.Change{change})))
+	root.Save("saves/s-b.zip", 5, stubadapter.Clues(2))
+	return root, config
 }
 
 func TestACurrentDigestThatNobodyCanJudgeIsNotReplaced(t *testing.T) {

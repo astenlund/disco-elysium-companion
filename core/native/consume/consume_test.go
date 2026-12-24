@@ -3,6 +3,7 @@ package consume
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,12 +192,11 @@ func TestTheCacheFollowsTheCurrentDigestOfItsOwnMoment(t *testing.T) {
 		reason   string
 		fallback bool
 	}{
-		"same":       {change: func(*prepared) {}},
-		"absent":     {change: func(p *prepared) { p.remove(current) }, fallback: true},
-		"damaged":    {change: func(p *prepared) { p.root.Write(current, "{") }, fallback: true},
-		"stale":      {change: func(p *prepared) { p.root.Write(current, p.digest(paritytest.Set("/adapterVersion", "3"))) }, fallback: true},
-		"unreadable": {change: func(p *prepared) { p.folder(current) }, reason: "cache-target-invalid"},
-		"undecided":  {change: func(p *prepared) { p.root.Write(current, p.digest(stubadapter.Verdict("undecided"))) }, reason: "cache-target-invalid"},
+		"same":      {change: func(*prepared) {}},
+		"absent":    {change: func(p *prepared) { p.remove(current) }, fallback: true},
+		"damaged":   {change: func(p *prepared) { p.root.Write(current, "{") }, fallback: true},
+		"stale":     {change: func(p *prepared) { p.root.Write(current, p.digest(paritytest.Set("/adapterVersion", "3"))) }, fallback: true},
+		"undecided": {change: func(p *prepared) { p.root.Write(current, p.digest(stubadapter.Verdict("undecided"))) }, reason: "cache-target-invalid"},
 		"incomparable": {change: func(p *prepared) {
 			p.root.Write(current, p.digest(paritytest.Set("/character/money/currency", `"shell"`)))
 		}, reason: "cache-compare-failed"},
@@ -213,6 +213,33 @@ func TestTheCacheFollowsTheCurrentDigestOfItsOwnMoment(t *testing.T) {
 				t.Errorf("the reason is %q and the warnings are %v", reason, list)
 			}
 		})
+	}
+}
+
+func TestAConsumptionSucceedsWhenAnotherProcessHoldsTheCurrentDigestAfterwards(t *testing.T) {
+	// Arrange
+	p := prepare(t)
+	sink := warnings.NewSink(warnings.Diff)
+	var held *os.File
+	hold := func([]byte) (err error) {
+		held, err = nativefs.Hold(p.root.File(current))
+		return err
+	}
+
+	// Act
+	change, err := Direct(p.store, p.config, nil, sink, hold)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	codes := make([]string, 0, 2)
+	for _, warning := range sink.List() {
+		codes = append(codes, warning.Code)
+	}
+	if change.Class() != reply.Success || !slices.Equal(codes, []string{warnings.CacheFallback, warnings.BaselineAbsent}) {
+		t.Errorf("the class is %q, the reason is %q and the warnings are %v", change.Class(), change.Reason, codes)
 	}
 }
 

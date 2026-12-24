@@ -14,6 +14,7 @@ import (
 	"companion-core/digests"
 	j "companion-core/jsondoc"
 	"companion-core/nativefs"
+	"companion-core/warnings"
 )
 
 // The files under state/.
@@ -123,14 +124,40 @@ func (s Store) readDigest(name string) Digest {
 		return Digest{Status: Unreadable, Reason: "target-unreadable"}
 	}
 	document, err := digests.ReadDigest(data)
+	if errors.Is(err, digests.ErrOtherSchema) {
+		return Digest{Status: Stale, Reason: "target-schema-stale"}
+	}
 	if err != nil {
 		return Digest{Status: Invalid, Reason: "target-invalid"}
 	}
 	return Digest{Status: Valid, Document: document}
 }
 
-// ReadBaseline reads the baseline. It does not ask the adapter, so a caller that relies on the content does.
+// ReadBaseline reads the baseline without asking whether it belongs to a configuration.
 func (s Store) ReadBaseline() Digest { return s.readDigest(baselineFile) }
+
+// AdmitBaseline reads the baseline and admits it under a configuration. A baseline of another schema, adapter, game or save
+// folder is Invalid, because no change can be told from it.
+func (s Store) AdmitBaseline(config *adapter.Config) Digest {
+	read := s.ReadBaseline()
+	switch read.Status {
+	case Valid:
+		return admit(read, config)
+	case Stale:
+		read.Status = Invalid
+	}
+	return read
+}
+
+// WarnOfReset adds the warning about a baseline that is absent or invalid, so that the comparison starts from nothing.
+func WarnOfReset(baseline Status, sink *warnings.Sink) {
+	switch baseline {
+	case Absent:
+		sink.Add(warnings.BaselineAbsent, "")
+	case Invalid:
+		sink.Add(warnings.BaselineInvalid, "")
+	}
+}
 
 // ReadCurrent reads the current digest and admits it under a configuration.
 func (s Store) ReadCurrent(config *adapter.Config) Digest {
@@ -141,6 +168,11 @@ func (s Store) ReadCurrent(config *adapter.Config) Digest {
 	if reason := staleReason(read.Document, config); reason != "" {
 		return Digest{Status: Stale, Reason: reason}
 	}
+	return admit(read, config)
+}
+
+// admit asks the adapter about a digest that keeps the rules of the core.
+func admit(read Digest, config *adapter.Config) Digest {
 	switch err := config.Admit(read.Document); {
 	case errors.Is(err, adapter.ErrRejected):
 		return Digest{Status: Invalid, Reason: "target-invalid"}

@@ -37,7 +37,7 @@
     },
     {
       "path": "core/native/command/command_test.go",
-      "sha256": "8ddd71be774664d846e228544c9548d05a81bff52f84b8fdc572ab49dad65bc8"
+      "sha256": "8dc9cfd47763a68a537d8bf38712426d1a36913d020469d0c9ff51a56507f74a"
     },
     {
       "path": "core/native/command/comparison_test.go",
@@ -45,11 +45,11 @@
     },
     {
       "path": "core/native/command/differences_test.go",
-      "sha256": "bfe16ab24c6314b2d40fed0e32987796eb209aaed0e78dc1b796f662b15974ee"
+      "sha256": "a3c1b9f10f8628551ea105c7b45d8edf7bce7bdd86322d536cfc92595280594d"
     },
     {
       "path": "core/native/command/direct.go",
-      "sha256": "cd80477a4caca63f152624c72d12d92bddb4a1f41606081c235293d05f5ba214"
+      "sha256": "c8a46c8b7e1bcec6f2bef0bd97a2e3d16bb1025379a7bf961202399e8495fc9d"
     },
     {
       "path": "core/native/command/fake_test.go",
@@ -77,15 +77,15 @@
     },
     {
       "path": "core/native/consume/consume.go",
-      "sha256": "fb679eb0c7550374c4e69361abdf9034e042ccde7772d6d425f51624a44b44bd"
+      "sha256": "aa7356436a7d4bce91fd543eff3f4cae2c9fab2c2633757aa8611ffdbaebcb43"
     },
     {
       "path": "core/native/consume/consume_test.go",
-      "sha256": "67500fcd80d57628223b3819d3a00bf6e5519551becb82ab3bdc76f2d66506ff"
+      "sha256": "c970478113e56e7aed6576037df9f8c288fce735ac254cac00db5541a35f5566"
     },
     {
       "path": "core/native/consume/direct.go",
-      "sha256": "6562e42adebf611bbc573ff733b8c9e63182c889e838375f31b3c3107dd1fa2b"
+      "sha256": "a2ca89a3d2bc401a1c1ae54c837674f5c48247f56aa970954568aadb77bdafc2"
     },
     {
       "path": "core/native/consume/lock_test.go",
@@ -109,7 +109,7 @@
     },
     {
       "path": "core/native/digests/documents.go",
-      "sha256": "3deaadbdbc6d07481029546e528863ec8e13a6be7ca96894b7982a20fa8ab2f8"
+      "sha256": "0d66f7416bcdcf5b1c3fd8bd9c000191360db0aadbf32bc914e1c369e4f2b0da"
     },
     {
       "path": "core/native/digests/extra.go",
@@ -297,7 +297,7 @@
     },
     {
       "path": "core/native/pipeline/cycle.go",
-      "sha256": "261b1b3229647f0776d6ffde27aa75be1f4a3654506afd2bee3d936d967ea28d"
+      "sha256": "1085a673a1b9b01f87b2ee759555438d7697c1911d1b5dd149fe508c3f4ee172"
     },
     {
       "path": "core/native/pipeline/digest.go",
@@ -309,7 +309,7 @@
     },
     {
       "path": "core/native/pipeline/pipeline_test.go",
-      "sha256": "fbfa2a58de5727a0bbc68d3baaa3c165bfce0140fd9f42579af6bcf05f4d5d64"
+      "sha256": "d37e6e12346659e0ff9ebfdae189fc79278f8b0caa3df30f1d38fd026d197a86"
     },
     {
       "path": "core/native/pipeline/saves.go",
@@ -369,7 +369,7 @@
     },
     {
       "path": "core/native/state/store.go",
-      "sha256": "435437f02cc63c60f9e508f259f67a8a8323baded156774f96953f283f146ebb"
+      "sha256": "af8e4b9457acb48f89e68cca5e6282e638179160ab87492a70223f9d7dc27407"
     },
     {
       "path": "core/native/stubadapter/changing.go",
@@ -583,11 +583,11 @@
   "helper": {
     "file": "runtime/native/companion-helper.exe",
     "bytes": 5003776,
-    "sha256": "9bd74feab9251a19a65d058cac3dbdcd731871033a11e35174d800a282ee47e2"
+    "sha256": "0b55d60ecf3c99860300b5c34fa3f7b4d2e2389217ec0deab02c68658b800a8a"
   },
   "core": {
     "file": "core/companion-core.exe",
-    "bytes": 5067776,
-    "sha256": "e01829c80c5272ddee2b082d327fe0364a4241ed2fbb42f062fa048d8088a71e"
+    "bytes": 5069824,
+    "sha256": "78983d6556d3ad836e2d8e6e0882f95318126e42e970a7f8bf464f5441b14940"
   }
 }
