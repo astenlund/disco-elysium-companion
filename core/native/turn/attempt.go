@@ -128,7 +128,7 @@ func (a *attempt) admit(pass int) (*j.Value, error) {
 	}
 	if target.Status != state.Valid || a.isOld(target.Document) {
 		switch target.Status {
-		case state.Absent, state.Invalid, state.Stale:
+		case state.Absent, state.Invalid, state.Stale, state.Unreadable:
 			a.warnings.Add(warnings.CurrentSelfHealed, "")
 		}
 		if err := a.refresh(pass); err != nil {
@@ -138,20 +138,18 @@ func (a *attempt) admit(pass int) (*j.Value, error) {
 			return nil, err
 		}
 	}
-	// A processing that already failed after its commit would fail in the same way again.
-	again := a.degraded == ""
 	if target.Status != state.Valid {
-		return nil, a.fail(reply.Freshness, target.Reason).retryable(again)
+		return nil, a.fail(reply.Freshness, target.Reason).retryable(true)
 	}
 	if a.isOld(target.Document) {
-		return nil, a.fail(reply.Freshness, "target-below-floor").retryable(again)
+		return nil, a.fail(reply.Freshness, "target-below-floor").retryable(true)
 	}
 	// The game can have written another save in the meantime.
 	if _, err := a.observe(); err != nil && err.Class != reply.NoSaves {
 		return nil, err
 	}
 	if a.isOld(target.Document) {
-		failure := a.fail(reply.Freshness, "target-below-floor").retryable(again)
+		failure := a.fail(reply.Freshness, "target-below-floor").retryable(true)
 		failure.Generation = target.Document.Get("generatedAt").Str
 		return nil, failure
 	}

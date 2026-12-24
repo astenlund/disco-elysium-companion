@@ -389,7 +389,7 @@
     },
     {
       "path": "core/native/turn/attempt.go",
-      "sha256": "f8419bac3561f6504cd152852311b3b39161643fbdb96765dc2f835b46db45dd"
+      "sha256": "2db8e9ef00e1b64bd4b33f4f71ee55df0f3b14df14043ef21afb424be3645871"
     },
     {
       "path": "core/native/turn/envelope.go",
@@ -401,7 +401,7 @@
     },
     {
       "path": "core/native/turn/retry_test.go",
-      "sha256": "f386d4fd1ed74ee93b0d086e0100294a11383f78708e3e4890b0cfd44ec84a1c"
+      "sha256": "e6b7208c9adec0b95dcc2c74e591813c6e37f4117e31fe351ee1d2b825f47970"
     },
     {
       "path": "core/native/turn/turn.go",
@@ -409,7 +409,7 @@
     },
     {
       "path": "core/native/turn/turn_test.go",
-      "sha256": "2a843cf174cac5c65c68d30967e1367918ad84550bd6d70b177f94a0d184d229"
+      "sha256": "71311a504d29a40c88ff5d694f3b153e7ab5dd91319406acd25cecac2c2dcfb7"
     },
     {
       "path": "core/native/validation/validation.go",
@@ -587,7 +587,7 @@
   },
   "core": {
     "file": "core/companion-core.exe",
-    "bytes": 5069824,
-    "sha256": "78983d6556d3ad836e2d8e6e0882f95318126e42e970a7f8bf464f5441b14940"
+    "bytes": 5069312,
+    "sha256": "9e5333e9e1f3e2ae901f7dc69eb0d01d430b93a8bb6794cc4f34ddca871929b4"
   }
 }

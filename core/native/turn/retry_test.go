@@ -2,6 +2,7 @@ package turn
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -141,15 +142,19 @@ func reasonOf(class string) string {
 	return "baseline-replace-failed"
 }
 
-func TestAProcessingThatFailedAfterItsCommitIsNotRepeated(t *testing.T) {
-	for name, blocked := range map[string]string{"nothing": "", "the cache": "state/diff-since-last-read.json", "the bookkeeping": "state/last-processed.json"} {
+func TestANewerSaveIsProcessedAlsoAfterAProcessingThatFailedAfterItsCommit(t *testing.T) {
+	for name, test := range map[string]struct{ blocked, warning string }{
+		"nothing":         {},
+		"the cache":       {"state/diff-since-last-read.json", warnings.CacheDegraded},
+		"the bookkeeping": {"state/last-processed.json", warnings.BookkeepingDegraded},
+	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
 			root := stubadapter.NewRoot(t)
 			root.Save("prepared", 5)
 			root.Save("saves/s-a.zip", 0, stubadapter.During("prepared", "saves/s-b.zip"))
-			if blocked != "" {
-				if err := os.MkdirAll(root.File(blocked), 0o777); err != nil {
+			if test.blocked != "" {
+				if err := os.MkdirAll(root.File(test.blocked), 0o777); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -160,14 +165,11 @@ func TestAProcessingThatFailedAfterItsCommitIsNotRepeated(t *testing.T) {
 			err := a.run(func(consume.Acquisition) error { stages++; return nil })
 
 			// Assert
-			if blocked == "" {
-				if err != nil || stages != 1 || a.processed != 2 {
-					t.Errorf("the attempt gives %v after %d processed saves", err, a.processed)
-				}
-				return
+			if err != nil || stages != 1 || a.processed != 2 || a.floor.SaveFile != "s-b.zip" {
+				t.Errorf("the attempt gives %v after %d processed saves and %d stages", err, a.processed, stages)
 			}
-			if failure := expect(t, err, reply.Freshness, "target-below-floor", false); failure.Source.SaveFile != "s-b.zip" || stages != 0 || a.processed != 1 {
-				t.Errorf("the failure names %s after %d processed saves and %d stages", failure.Source.SaveFile, a.processed, stages)
+			if warned := slices.ContainsFunc(a.warnings.List(), func(w warnings.Warning) bool { return w.Code == test.warning }); warned != (test.warning != "") {
+				t.Errorf("the warnings are %v", a.warnings.List())
 			}
 		})
 	}

@@ -295,6 +295,34 @@ func TestAnAttemptReportsWhyItCouldNotProcessTheSave(t *testing.T) {
 	})
 }
 
+func TestATurnSaysThatItReplacedAnUnreadableDigest(t *testing.T) {
+	// Arrange
+	root := stubadapter.NewRoot(t)
+	root.Save("saves/s-a.zip", 0)
+	if _, err := attemptOn(t, t.Context(), root).admit(1); err != nil {
+		t.Fatal(err)
+	}
+	root.Save("saves/s-b.zip", 5)
+	held, err := nativefs.Hold(root.File("state/current.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
+	// The other program lets go of the file before the turn replaces it.
+	a := attemptOn(t, stubadapter.WhenWaiting(t, func() { _ = held.Close() }), root)
+
+	// Act
+	digest, err := a.admit(1)
+
+	// Assert
+	if err != nil || digests.IdentityOf(digest.Get("source")).SaveFile != "s-b.zip" {
+		t.Fatalf("the attempt gives %v", err)
+	}
+	if list := a.warnings.List(); len(list) != 1 || list[0].Code != warnings.CurrentSelfHealed {
+		t.Errorf("the warnings are %v", list)
+	}
+}
+
 func TestTheWarningsOfAProcessingGoWhereTheyBelong(t *testing.T) {
 	root := stubadapter.NewRoot(t)
 	a := attemptOn(t, t.Context(), root)
