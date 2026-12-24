@@ -11,7 +11,8 @@ type difference struct {
 	// reason says which rule the PowerShell core broke, or which mechanism is gone.
 	reason string
 	steps  []int
-	// change turns the step of the PowerShell core into the one that the Go core must make.
+	// change turns the step of the PowerShell core into the one that the Go core must make. It is nil if the recording says
+	// nothing about the present behavior, so that another test, which the reason names, has to cover it.
 	change func(*step)
 }
 
@@ -24,6 +25,10 @@ var deliberate = map[string][]difference{
 			s.Stderr = strings.Replace(s.Stderr, `"sourceIdentity":null,"generationTimestamp":null`,
 				`"sourceIdentity":{"domainId":"<domain>","saveFile":"s-a.zip","savedAt":"2020-01-01T10:00:00.0012345Z"},"generationTimestamp":"2020-02-01T00:00:00.0000000Z"`, 1)
 		},
+	}},
+	"save-globs": {{
+		reason: "The design ignores letter case in a save glob, so these globs match more saves. TestASaveGlobIgnoresLetterCase covers them.",
+		steps:  []int{2, 3, 4, 5, 6, 12, 13},
 	}},
 	"turn-ownership":       {missingCurrent(1)},
 	"turn-damaged-current": {missingCurrent(1, 11, 15, 18), staleCurrent(3, 5, 7, 9)},

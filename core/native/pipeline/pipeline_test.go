@@ -205,6 +205,48 @@ func TestTheNewestSaveComesFirst(t *testing.T) {
 	}
 }
 
+func TestASaveGlobIgnoresLetterCase(t *testing.T) {
+	// Arrange
+	small, capital := string(rune(0xe5)), string(rune(0xc5))
+	// One letter that has a title case besides its upper and lower case.
+	digraph, title := string(rune(0x1c4)), string(rune(0x1c5))
+	// A letter that needs two UTF-16 units.
+	smallLong, capitalLong := string(rune(0x10428)), string(rune(0x10400))
+	names := []string{"s-a1.zip", "s-[x].zip", "S-B1.ZIP", "s-c-.zip", "t.zip", "s-" + small + ".zip", "s-" + digraph + ".zip", "t-" + smallLong + ".zip"}
+	for pattern, want := range map[string][]string{
+		"S-*.ZIP":                   {"s-a1.zip", "s-[x].zip", "S-B1.ZIP", "s-c-.zip", "s-" + small + ".zip", "s-" + digraph + ".zip"},
+		"s-[a-b]1.zip":              {"s-a1.zip", "S-B1.ZIP"},
+		"s-[A-B]1.zip":              {"s-a1.zip", "S-B1.ZIP"},
+		"s-??.zip":                  {"s-a1.zip", "S-B1.ZIP", "s-c-.zip"},
+		"s-[ab]?.zip":               {"s-a1.zip", "S-B1.ZIP"},
+		"S-`[X`].zip":               {"s-[x].zip"},
+		"s-" + capital + ".zip":     {"s-" + small + ".zip"},
+		"s-[" + capital + "].zip":   {"s-" + small + ".zip"},
+		"s-[c-d]1.zip":              nil,
+		"s-" + title + ".zip":       {"s-" + digraph + ".zip"},
+		"t-" + capitalLong + ".zip": {"t-" + smallLong + ".zip"},
+	} {
+		t.Run(pattern, func(t *testing.T) {
+			// Act
+			parsed, err := parseGlob(pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var matched []string
+			for _, name := range names {
+				if parsed.matches(name) {
+					matched = append(matched, name)
+				}
+			}
+
+			// Assert
+			if !slices.Equal(matched, want) {
+				t.Errorf("the glob matches %q", matched)
+			}
+		})
+	}
+}
+
 func TestAnOvercrowdedSaveFolderIsRefusedAsAWhole(t *testing.T) {
 	root := stubadapter.NewRoot(t)
 	config := root.Config()

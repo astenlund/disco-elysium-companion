@@ -3,13 +3,14 @@ package pipeline
 import (
 	"errors"
 	"slices"
+	"unicode"
 	"unicode/utf16"
 )
 
 var errGlob = errors.New("the save glob is malformed")
 
 // glob matches file names against a PowerShell wildcard pattern: * matches any text, ? one UTF-16 unit, and [a-z] one unit
-// of a set. A backtick takes the special meaning from the character after it. Case matters.
+// of a set. A backtick takes the special meaning from the character after it. Letter case does not matter.
 type glob []globPart
 
 // globPart is a run of any text, or one unit that lies in one of the ranges.
@@ -20,13 +21,39 @@ type globPart struct {
 
 type unitRange struct{ low, high uint16 }
 
+// admits reports whether a range holds the unit or another case of the same letter. SimpleFold steps through all the cases
+// of a letter and then starts again.
 func (p globPart) admits(unit uint16) bool {
-	return slices.ContainsFunc(p.ranges, func(r unitRange) bool { return r.low <= unit && unit <= r.high })
+	if p.holds(rune(unit)) {
+		return true
+	}
+	for other := unicode.SimpleFold(rune(unit)); other != rune(unit); other = unicode.SimpleFold(other) {
+		if p.holds(other) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p globPart) holds(char rune) bool {
+	return slices.ContainsFunc(p.ranges, func(r unitRange) bool { return rune(r.low) <= char && char <= rune(r.high) })
+}
+
+// unitsOf splits a text into UTF-16 units. The two halves of a letter that needs two units have no case, so such a letter
+// becomes a small letter first.
+func unitsOf(text string) []uint16 {
+	letters := []rune(text)
+	for index, letter := range letters {
+		if letter > 0xffff {
+			letters[index] = unicode.ToLower(letter)
+		}
+	}
+	return utf16.Encode(letters)
 }
 
 func parseGlob(pattern string) (glob, error) {
 	var result glob
-	units := utf16.Encode([]rune(pattern))
+	units := unitsOf(pattern)
 	literal := func(unit uint16) { result = append(result, globPart{ranges: []unitRange{{unit, unit}}}) }
 	for at := 0; at < len(units); at++ {
 		switch unit := units[at]; unit {
@@ -85,7 +112,7 @@ func parseSet(units []uint16, at int) ([]unitRange, int, error) {
 }
 
 func (g glob) matches(name string) bool {
-	units := utf16.Encode([]rune(name))
+	units := unitsOf(name)
 	part, at := 0, 0
 	// After a mismatch the latest run of any text takes one unit more.
 	retryPart, retryAt := -1, 0

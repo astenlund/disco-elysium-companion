@@ -62,9 +62,13 @@ func compareStep(t *testing.T, index int, expected, actual step, differences []d
 	t.Helper()
 	expected.Stdout = policyIDs.Replace(expected.Stdout)
 	for _, difference := range differences {
-		if slices.Contains(difference.steps, index) {
-			difference.change(&expected)
+		if !slices.Contains(difference.steps, index) {
+			continue
 		}
+		if difference.change == nil {
+			return
+		}
+		difference.change(&expected)
 	}
 	if !reflect.DeepEqual(expected, actual) {
 		t.Errorf("step %d, %s:%s", index, expected.Run, describe(expected, actual))
