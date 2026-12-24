@@ -119,8 +119,10 @@ func (i *invocation) enter() (state.Store, func(), error) {
 	return store, func() { _ = lease.Close() }, nil
 }
 
+// resolve reads the complete configuration of the adapter. An interrupt does not end it, because its callers report every
+// failure as a wrong configuration. The operation that follows notices the interrupt.
 func (i *invocation) resolve(store state.Store) (*adapter.Config, error) {
-	return adapter.Resolve(store.Root(), i.options.Value(adapterOption))
+	return adapter.Resolve(context.WithoutCancel(i.ctx), store.Root(), i.options.Value(adapterOption))
 }
 
 // emit writes a finished document to stdout.

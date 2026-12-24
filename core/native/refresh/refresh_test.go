@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -274,7 +275,7 @@ func TestWhatWasReadBeforeTheLockIsReadAgainUnderIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := watch(t)
 			w.root.Save("saves/s-a.zip", 0)
-			w.must(w.resolve())
+			w.must(w.resolve(t.Context()))
 			save, err := w.newest()
 			w.must(err)
 			test.change(w)
@@ -363,20 +364,38 @@ func TestAStoppedWatcherDoesNotFinishItsPause(t *testing.T) {
 	}
 }
 
+// endsAfter is a context that ends when the core has asked it a number of times whether it has ended.
+type endsAfter struct {
+	context.Context
+	questions int
+}
+
+func (e *endsAfter) Err() error {
+	if e.questions == 0 {
+		return context.Canceled
+	}
+	e.questions--
+	return nil
+}
+
 func TestAnInterruptDuringTheStartOfTheWatcherIsNoFailure(t *testing.T) {
-	// Arrange
-	root := stubadapter.NewRoot(t)
-	root.Write("adapters/stub/adapter.json", "{")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	reports := 0
+	// The watcher asks before it reads the configuration, before it starts the validator, and before it prepares the state.
+	for questions := range 4 {
+		t.Run(strconv.Itoa(questions), func(t *testing.T) {
+			// Arrange
+			root := stubadapter.NewRoot(t)
+			// A file in place of the folder makes the preparation fail.
+			root.Write("state", "")
+			reports := 0
 
-	// Act
-	err := Watch(ctx, state.At(root.Path), "", time.Hour, func(error, []warnings.Warning) { reports++ })
+			// Act
+			err := Watch(&endsAfter{t.Context(), questions}, state.At(root.Path), "", 0, func(error, []warnings.Warning) { reports++ })
 
-	// Assert
-	if err != nil || reports != 0 {
-		t.Errorf("the watcher gives %v after %d reports", err, reports)
+			// Assert
+			if want := questions / 3; err != nil || reports != want {
+				t.Errorf("the watcher gives %v after %d reports instead of %d", err, reports, want)
+			}
+		})
 	}
 }
 
@@ -389,7 +408,7 @@ func TestACancelledRefreshChangesNothing(t *testing.T) {
 		t.Errorf("the refresh gives %v", err)
 	}
 	reports := 0
-	if err := Watch(ctx, w.store, "", 0, func(error, []warnings.Warning) { reports++ }); err != nil || reports != 1 {
+	if err := Watch(ctx, w.store, "", 0, func(error, []warnings.Warning) { reports++ }); err != nil || reports != 0 {
 		t.Errorf("the watcher gives %v after %d reports", err, reports)
 	}
 }

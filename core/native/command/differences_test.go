@@ -32,7 +32,14 @@ var deliberate = map[string][]difference{
 	}},
 	"turn-ownership":       {missingCurrent(1)},
 	"turn-damaged-current": {missingCurrent(1, 11, 15, 18), staleCurrent(3, 5, 7, 9)},
-	"diff":                 {missingCurrent(0), staleCurrent(11), noteOfReset(warnings.BaselineAbsent, 2)},
+	"diff":                 {missingCurrent(0), staleCurrent(11), noteOfReset(warnings.BaselineAbsent, 2), absentRoot(13, "get-diff: [config] companion-root-invalid\n")},
+	"consumer":             {absentRoot(5, refusedRoot)},
+	"publish-arguments":    {absentRoot(8, refusedRoot)},
+	"turn-root": {{
+		reason: "The design calls an unusable root a configuration error in every command. The PowerShell core reported a fault of the program.",
+		steps:  []int{0, 1},
+		change: stderr(refusedTurnRoot),
+	}},
 	"turn-damaged-baseline": {
 		noteOfReset(warnings.BaselineInvalid, 1, 3, 5),
 		noteOfReset(warnings.BaselineAbsent, 9),
@@ -74,8 +81,12 @@ var deliberate = map[string][]difference{
 }
 
 const (
-	maintenance = "[maintenance] state extraction maintenance is active\n"
-	clamped     = `find-span-warning: [{"code":"walk-max-saves-clamped","detail":null}]` + "\n"
+	maintenance     = "[maintenance] state extraction maintenance is active\n"
+	refusedRoot     = "[state-event:" + rootDiagnostic
+	refusedTurnRoot = "[turn-context:" + rootDiagnostic
+	rootDiagnostic  = `config] {"outcomeClass":"config","consumptionState":"none","lockStage":null,"sourceIdentity":null,"generationTimestamp":null,` +
+		`"detail":"companion-root-invalid","warnings":[]}` + "\n"
+	clamped = `find-span-warning: [{"code":"walk-max-saves-clamped","detail":null}]` + "\n"
 )
 
 // policyIDs maps the recorded identifiers of the walk policy to the present ones. The identifier has another tag since a skill
@@ -111,6 +122,14 @@ func reset(diff string) string {
 	return `{"schemaVersion":2,"adapterVersion":2,"game":"stubgame","hasChanges":false,"hasUnrepresentedChanges":false,"baselineGeneratedAt":null,` + diff[from:to] +
 		`"sessionChange":null,"objectives":{"added":[],"removed":[],"statusChanged":[]},"character":{"levelDelta":0,"xpDelta":0,"moneyDelta":0,"skillChanges":[]},` +
 		`"inventory":{"gained":[],"lost":[],"equippedChanged":false},"extraChanges":[]}`
+}
+
+func absentRoot(index int, text string) difference {
+	return difference{
+		reason: "The design calls a root that does not exist a configuration error. The PowerShell core took it for a root under maintenance.",
+		steps:  []int{index},
+		change: stderr(text),
+	}
 }
 
 func updateRefusal(index int, text string) difference {

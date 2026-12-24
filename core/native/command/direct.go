@@ -17,11 +17,14 @@ import (
 	"companion-core/warnings"
 )
 
-const cycleWarning = "[warning] "
+const (
+	cycleWarning = "[warning] "
+	errRoot      = line("[config] invalid-companion-root")
+)
 
 func update(i *invocation) error {
 	if !i.rootIsComplete() {
-		return line("[config] invalid-companion-root")
+		return errRoot
 	}
 	store, leave, err := i.enter()
 	if err != nil {
@@ -38,6 +41,9 @@ func watch(i *invocation) error {
 	interval, err := i.integer("IntervalSeconds", 30)
 	if err != nil {
 		return err
+	}
+	if !i.rootIsComplete() {
+		return errRoot
 	}
 	store, leave, err := i.enter()
 	if err != nil {
@@ -87,6 +93,9 @@ func lastEventfulSpan(i *invocation) error {
 	if limits.MaxAgeHours, err = i.integer("MaxAgeHours", 72); err != nil {
 		return err
 	}
+	if !i.rootIsComplete() {
+		return spanFailure(walk.Config)
+	}
 	store, leave, err := i.enter()
 	if err != nil {
 		return err
@@ -96,7 +105,7 @@ func lastEventfulSpan(i *invocation) error {
 	err = i.walk(store, limits.Clamped(sink), sink)
 	failure, failed := as[walk.Failure](err)
 	if failed {
-		_, _ = fmt.Fprintf(i.stderr, "find-span: [%s]\n", failure)
+		_, _ = fmt.Fprintln(i.stderr, spanFailure(failure))
 	} else if err != nil {
 		return err
 	}
@@ -108,6 +117,8 @@ func lastEventfulSpan(i *invocation) error {
 	}
 	return nil
 }
+
+func spanFailure(class walk.Failure) error { return line("find-span: [" + string(class) + "]") }
 
 func (i *invocation) walk(store state.Store, limits walk.Limits, sink *warnings.Sink) error {
 	config, err := i.resolve(store)
@@ -157,6 +168,9 @@ func freshnessClass(reason string) string {
 func diff(i *invocation) error {
 	if !nativefs.IsFullyQualified(i.root) {
 		return diffFailure(reply.Config, "companion-root-not-fully-qualified")
+	}
+	if !i.rootIsComplete() {
+		return diffFailure(reply.Config, reply.RootInvalid)
 	}
 	store, leave, err := i.enter()
 	if err != nil {

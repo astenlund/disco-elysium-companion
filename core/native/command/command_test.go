@@ -13,6 +13,7 @@ import (
 	"time"
 
 	j "companion-core/jsondoc"
+	"companion-core/linktest"
 	"companion-core/nativefs"
 	"companion-core/paritytest"
 	"companion-core/stubadapter"
@@ -267,6 +268,8 @@ func TestADiffNamesTheUpdateWhenTheCurrentDigestChangesDuringTheWait(t *testing.
 			changed := make(chan bool, 1)
 			go func() {
 				defer release()
+				// The receiver gets false if the wait or the change fails.
+				defer close(changed)
 				for range 1000 {
 					if nativefs.IsFile(f.path(read)) {
 						test.change(f)
@@ -275,7 +278,6 @@ func TestADiffNamesTheUpdateWhenTheCurrentDigestChangesDuringTheWait(t *testing.
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
-				changed <- false
 			}()
 			f.configure()
 			var stdout, stderr bytes.Buffer
@@ -285,12 +287,54 @@ func TestADiffNamesTheUpdateWhenTheCurrentDigestChangesDuringTheWait(t *testing.
 
 			// Assert
 			if !<-changed {
-				t.Fatal("the command did not read the current digest before it waited for the lock")
+				t.Fatal("the current digest did not change between the two reads of the command")
 			}
 			if want := "get-diff: [" + test.class + "] run companion-core update\n"; exit != 1 || stdout.Len() != 0 || stderr.String() != want {
 				t.Errorf("the command gives %d, %q and %q", exit, &stdout, &stderr)
 			}
 		})
+	}
+}
+
+func TestEveryCommandRefusesARootThatIsNoFolder(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	absent, link := filepath.Join(folder, "absent"), filepath.Join(folder, "link")
+	linktest.Junction(t, link, absent)
+	for _, test := range []struct {
+		arguments []string
+		stderr    string
+	}{
+		{[]string{"update"}, "[config] invalid-companion-root\n"},
+		{[]string{"watch"}, "[config] invalid-companion-root\n"},
+		{[]string{"last-eventful-span"}, "find-span: [config]\n"},
+		{[]string{"diff"}, "get-diff: [config] companion-root-invalid\n"},
+		{[]string{"diff", "-Peek"}, "get-diff: [config] companion-root-invalid\n"},
+		{[]string{"turn-context"}, refusedTurnRoot},
+		{[]string{"publish", "-Principal", "p"}, refusedRoot},
+		{[]string{"settle", "-LogicalOutboxId", "1", "-RecordSha256", "a", "-JournalId", "j", "-EventId", "e"}, refusedRoot},
+		{[]string{"consumer", "-Owner", "runtime"}, refusedRoot},
+	} {
+		for _, root := range []string{absent, link, "relative"} {
+			t.Run(strings.Join(test.arguments[:1], " ")+" in "+filepath.Base(root), func(t *testing.T) {
+				// Arrange
+				want := test.stderr
+				if test.arguments[0] == "diff" && root == "relative" {
+					want = "get-diff: [config] companion-root-not-fully-qualified\n"
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+				defer cancel()
+				var stdout, stderr bytes.Buffer
+
+				// Act
+				exit := Run(ctx, test.arguments, root, &stdout, &stderr)
+
+				// Assert
+				if exit != 1 || stdout.Len() != 0 || stderr.String() != want {
+					t.Errorf("the command gives %d, %q and %q", exit, &stdout, &stderr)
+				}
+			})
+		}
 	}
 }
 

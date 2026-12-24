@@ -17,6 +17,7 @@ import (
 	"companion-core/containment"
 	"companion-core/digests"
 	j "companion-core/jsondoc"
+	"companion-core/linktest"
 	"companion-core/nativefs"
 	"companion-core/validation"
 )
@@ -221,7 +222,7 @@ func TestAValidatorThatFailsNeverCountsAsARejection(t *testing.T) {
 	}
 	for _, digest := range []string{`{"die":1}`, `{"hang":1}`} {
 		t.Run(digest, func(t *testing.T) {
-			v, err := startValidator([]string{program, childMode, "validate"}, t.TempDir())
+			v, err := startValidator(t.Context(), []string{program, childMode, "validate"}, t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -244,10 +245,84 @@ func TestAValidatorThatFailsNeverCountsAsARejection(t *testing.T) {
 		})
 	}
 	for _, mode := range []string{"fail", "nothing"} {
-		if v, err := startValidator([]string{program, childMode, mode}, t.TempDir()); err == nil {
+		if v, err := startValidator(t.Context(), []string{program, childMode, mode}, t.TempDir()); err == nil {
 			v.close()
 			t.Errorf("%s: a program that does not greet became a validator", mode)
 		}
+	}
+}
+
+func TestNoValidatorStartsAfterTheEndOfTheContext(t *testing.T) {
+	// Arrange
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Act
+	_, err := startValidator(ctx, []string{"no such program"}, t.TempDir())
+
+	// Assert
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("the result is %v", err)
+	}
+}
+
+func TestTheEndOfTheContextEndsTheStartOfASilentValidator(t *testing.T) {
+	// Arrange
+	i := installed(t)
+	started := filepath.ToSlash(filepath.Join(t.TempDir(), "started"))
+	i.settings["validatorCommand"] = `["{artifactRoot}\\adapter.exe","` + childMode + `","sleep","` + started + `"]`
+	i.write()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		defer cancel()
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !nativefs.IsFile(started); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	begin := time.Now()
+
+	// Act
+	config, err := Resolve(ctx, i.root, "")
+
+	// Assert
+	if config != nil || !errors.Is(err, context.Canceled) || !nativefs.IsFile(started) {
+		t.Errorf("the result is %v and %v", config, err)
+	}
+	// The silent program ends by itself after a minute.
+	if passed := time.Since(begin); passed > 40*time.Second {
+		t.Errorf("the start took %v", passed)
+	}
+}
+
+func TestASaveFolderThatIsALinkCountsOnlyWhileItsTargetExists(t *testing.T) {
+	// Arrange
+	i := installed(t)
+	target, link := filepath.Join(t.TempDir(), "target"), filepath.Join(t.TempDir(), "link")
+	if err := os.Mkdir(target, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	linktest.Junction(t, link, target)
+	i.settings["saveDirectory"] = quote(link)
+	i.write()
+	resolve := func() error {
+		config, err := Resolve(t.Context(), i.root, "")
+		if config != nil {
+			config.Close()
+		}
+		return err
+	}
+
+	// Act
+	present := resolve()
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	absent := resolve()
+
+	// Assert
+	if present != nil || !errors.Is(absent, ConfigInvalid) {
+		t.Errorf("the results are %v and %v", present, absent)
 	}
 }
 
@@ -376,7 +451,7 @@ func TestResolveAdmitsOnlyACompleteConfiguration(t *testing.T) {
 			}
 			i.write()
 
-			config, err := Resolve(i.root, "")
+			config, err := Resolve(t.Context(), i.root, "")
 
 			if config != nil {
 				config.Close()
@@ -397,7 +472,7 @@ func TestThePackageOfTheSmallestVersionIsFound(t *testing.T) {
 	}
 	i.settings["adapterVersion"] = smallest
 	i.write()
-	config, err := Resolve(i.root, "")
+	config, err := Resolve(t.Context(), i.root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +484,7 @@ func TestAnInvalidConfigurationStartsNoValidator(t *testing.T) {
 	i.settings["maxSourceBytes"] = "0"
 	i.settings["validatorCommand"] = `["{artifactRoot}\\adapter.exe","` + childMode + `","fail"]`
 	i.write()
-	if _, err := Resolve(i.root, ""); !errors.Is(err, ConfigInvalid) {
+	if _, err := Resolve(t.Context(), i.root, ""); !errors.Is(err, ConfigInvalid) {
 		t.Errorf("the result is %v", err)
 	}
 }
@@ -425,7 +500,7 @@ func TestAScriptNeedsItsOwnIndexAndExtension(t *testing.T) {
 		i := installed(t)
 		i.settings["dumpCommand"], i.settings["dumpEntrypointIndex"] = test.command, test.index
 		i.write()
-		config, err := Resolve(i.root, "")
+		config, err := Resolve(t.Context(), i.root, "")
 		if config != nil {
 			config.Close()
 		}
@@ -454,7 +529,7 @@ func TestResolveFindsOnlyOneAdapter(t *testing.T) {
 	i.write()
 	resolves := func(name string, want error) {
 		t.Helper()
-		config, err := Resolve(i.root, name)
+		config, err := Resolve(t.Context(), i.root, name)
 		if config != nil {
 			if config.AdapterName != "stub" {
 				t.Errorf("%q: the name is %q", name, config.AdapterName)
@@ -484,7 +559,7 @@ func TestResolveFindsOnlyOneAdapter(t *testing.T) {
 	resolves("stub", ConfigInvalid)
 	i.writeRaw("{")
 	resolves("stub", ConfigInvalid)
-	if _, err := Resolve("relative", ""); !errors.Is(err, ResolutionFailed) {
+	if _, err := Resolve(t.Context(), "relative", ""); !errors.Is(err, ResolutionFailed) {
 		t.Errorf("a relative root gives %v", err)
 	}
 }
@@ -507,7 +582,7 @@ func TestRenewTakesTheRunningValidatorOver(t *testing.T) {
 	// Arrange
 	i := installed(t)
 	i.write()
-	first, err := Resolve(i.root, "")
+	first, err := Resolve(t.Context(), i.root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,12 +591,12 @@ func TestRenewTakesTheRunningValidatorOver(t *testing.T) {
 
 	// Act
 	i.writeRaw("{")
-	_, damaged := first.Renew()
+	_, damaged := first.Renew(t.Context())
 	kept := first.validator == running
 	unchanged, changeErr := first.Unchanged()
 	i.settings["game"] = `"another"`
 	i.write()
-	second, err := first.Renew()
+	second, err := first.Renew(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,7 +665,7 @@ func TestARootThatIsTooLongIsNamedAsTheCause(t *testing.T) {
 			}
 			i.write()
 
-			config, err := Resolve(root, "")
+			config, err := Resolve(t.Context(), root, "")
 
 			if config != nil {
 				config.Close()

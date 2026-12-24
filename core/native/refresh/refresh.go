@@ -25,7 +25,7 @@ var (
 func Once(ctx context.Context, store state.Store, adapterName string, sink *warnings.Sink) error {
 	r := &refresher{store: store, adapterName: adapterName}
 	defer r.close()
-	if err := r.resolve(); err != nil {
+	if err := r.resolve(ctx); err != nil {
 		return err
 	}
 	if err := r.prepare(sink); err != nil {
@@ -48,16 +48,23 @@ func (r *refresher) close() {
 	}
 }
 
-// resolve reads the configuration again. After a failure the refresher keeps the old one, but only for its validator.
-func (r *refresher) resolve() error {
+// resolve reads the configuration again. After a failure the refresher keeps the old one, but only for its validator. The
+// error is a reply.Failure, or the reason why the context ended.
+func (r *refresher) resolve(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var present *adapter.Config
 	var err error
 	if r.config == nil {
-		present, err = adapter.Resolve(r.store.Root(), r.adapterName)
+		present, err = adapter.Resolve(ctx, r.store.Root(), r.adapterName)
 	} else {
-		present, err = r.config.Renew()
+		present, err = r.config.Renew(ctx)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return &reply.Failure{Class: reply.Config, Reason: err.Error()}
 	}
 	r.close()
@@ -101,7 +108,7 @@ func (r *refresher) process(ctx context.Context, wait time.Duration, expected *p
 	defer lease.Close()
 	// The wait for the lock can be long, so everything that was read before it is read again.
 	receipt := r.config.Receipt
-	if err := r.resolve(); err != nil {
+	if err := r.resolve(ctx); err != nil {
 		return err
 	}
 	if r.config.Receipt != receipt {

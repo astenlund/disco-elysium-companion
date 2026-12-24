@@ -3,6 +3,7 @@
 package adapter
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -85,22 +86,23 @@ type Acquisition struct {
 
 // ResolveForState resolves the parts of a configuration that the reading of existing state needs.
 func ResolveForState(companionRoot, adapterName string) (*Config, error) {
-	return resolve(companionRoot, adapterName, false, nil)
+	return resolve(context.Background(), companionRoot, adapterName, false, nil)
 }
 
-// Resolve resolves a complete configuration.
-func Resolve(companionRoot, adapterName string) (*Config, error) {
-	return resolve(companionRoot, adapterName, true, nil)
+// Resolve resolves a complete configuration. If the context ends while the validator starts, it ends the validator and
+// returns the reason why the context ended.
+func Resolve(ctx context.Context, companionRoot, adapterName string) (*Config, error) {
+	return resolve(ctx, companionRoot, adapterName, true, nil)
 }
 
 // Renew resolves the complete configuration of the same adapter again. If the package still names the same validator, the
 // new configuration takes over the running one, and the old configuration can no longer admit digests. After a failure
-// the old configuration is as it was. The caller closes both.
-func (c *Config) Renew() (*Config, error) {
-	return resolve(c.companionRoot, c.AdapterName, true, c)
+// the old configuration is as it was. The caller closes both. The end of the context has the same effect as in Resolve.
+func (c *Config) Renew(ctx context.Context) (*Config, error) {
+	return resolve(ctx, c.companionRoot, c.AdapterName, true, c)
 }
 
-func resolve(companionRoot, adapterName string, forAcquisition bool, previous *Config) (*Config, error) {
+func resolve(ctx context.Context, companionRoot, adapterName string, forAcquisition bool, previous *Config) (*Config, error) {
 	directory, err := locate(companionRoot, adapterName)
 	if err != nil {
 		return nil, ResolutionFailed
@@ -146,7 +148,10 @@ func resolve(companionRoot, adapterName string, forAcquisition bool, previous *C
 		return config, nil
 	}
 	// The validator starts last, so an invalid configuration never leaves a process behind.
-	if config.validator, err = startValidator(validatorCommand, directory); err != nil {
+	if config.validator, err = startValidator(ctx, validatorCommand, directory); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, ReleaseCorrupt
 	}
 	return config, nil

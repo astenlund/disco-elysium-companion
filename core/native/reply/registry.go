@@ -27,7 +27,7 @@ var (
 
 // turnReasons lists the reasons of each class of the turn command.
 var turnReasons = map[string][]string{
-	Config: slices.Concat([]string{"adapter-resolution-failed", "adapter-config-invalid", "adapter-release-corrupt", "adapter-config-changed", "companion-root-invalid",
+	Config: slices.Concat([]string{"adapter-resolution-failed", "adapter-config-invalid", "adapter-release-corrupt", "adapter-config-changed", RootInvalid,
 		"companion-root-too-long"}, consumerReasons),
 	Busy:             {LockTimeout},
 	Lock:             {LockOpenFailed},
@@ -68,7 +68,7 @@ var reasonsOf = map[Operation]map[string][]string{
 		Delivery:          turnReasons[Delivery],
 	},
 	Settlement: {
-		Config:          slices.Concat(consumerReasons, []string{"companion-root-invalid", "settlement-argument-invalid"}),
+		Config:          slices.Concat(consumerReasons, []string{RootInvalid, "settlement-argument-invalid"}),
 		Busy:            {LockTimeout},
 		Lock:            {LockOpenFailed},
 		Compute:         {"baseline-read-failed"},
@@ -78,7 +78,7 @@ var reasonsOf = map[Operation]map[string][]string{
 		Delivery:        {StdoutFailed},
 	},
 	Consumer: {
-		Config:   {"consumer-owner-unreadable", "companion-root-invalid", "owner-argument-invalid", "release-switch-invalid", "release-decision-required", "release-pending-records"},
+		Config:   {"consumer-owner-unreadable", RootInvalid, "owner-argument-invalid", "release-switch-invalid", "release-decision-required", "release-pending-records"},
 		Busy:     {LockTimeout},
 		Lock:     {LockOpenFailed},
 		Compute:  {"baseline-read-failed"},

@@ -32,8 +32,9 @@ func Context(ctx context.Context, store state.Store, config *adapter.Config, ope
 		}
 		return failureOf(change, reply.ResetNotConsumed, change.Reason)
 	}
-	// The host relies on the state as it relies on the installed package, so the last check uses the package as it is now.
-	present, err := config.Renew()
+	// The host relies on the state as it relies on the installed package, so the last check uses the package as it is now. The
+	// change is consumed already, so an interrupt must not keep it from the host.
+	present, err := config.Renew(context.WithoutCancel(ctx))
 	if err != nil {
 		return failureOf(change, reply.Protocol, "envelope-invalid")
 	}

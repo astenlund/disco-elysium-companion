@@ -61,10 +61,11 @@ func IsFile(path string) bool {
 	return err == nil && entry.IsFile()
 }
 
-// IsDirectory reports whether a path names an existing directory. A link to a directory counts as a directory.
+// IsDirectory reports whether a path names an existing directory. A link to a directory counts only while that directory
+// exists.
 func IsDirectory(path string) bool {
-	entry, err := Lookup(path)
-	return err == nil && !entry.IsFile()
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // Entries lists a directory in the order of the file system, with the metadata that the directory holds. It returns

@@ -3,7 +3,6 @@ package command
 import (
 	"companion-core/consume"
 	j "companion-core/jsondoc"
-	"companion-core/nativefs"
 	"companion-core/outbox"
 	"companion-core/reply"
 	"companion-core/state"
@@ -51,8 +50,8 @@ func (s *session) failed(err error) error {
 // protocolCommand enters the state and runs an operation on it.
 func protocolCommand(i *invocation, operation reply.Operation, run func(*session) error) error {
 	s := &session{invocation: i, operation: operation, operational: warnings.NewSink(warnings.TurnOperational)}
-	if !nativefs.IsFullyQualified(i.root) {
-		return s.refuse(reply.Config, "companion-root-invalid")
+	if !i.rootIsComplete() {
+		return s.refuse(reply.Config, reply.RootInvalid)
 	}
 	store, leave, err := i.enter()
 	if err != nil {
@@ -64,9 +63,6 @@ func protocolCommand(i *invocation, operation reply.Operation, run func(*session
 }
 
 func turnContext(i *invocation) error {
-	if !i.rootIsComplete() {
-		return line(reply.TurnRootLine())
-	}
 	return protocolCommand(i, reply.Turn, func(s *session) error {
 		config, err := s.resolve(s.store)
 		if err != nil {

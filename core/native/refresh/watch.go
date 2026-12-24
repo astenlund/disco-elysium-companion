@@ -21,14 +21,15 @@ const MinimumInterval = 2 * time.Second
 func Watch(ctx context.Context, store state.Store, adapterName string, interval time.Duration, report func(error, []warnings.Warning)) error {
 	w := &watcher{refresher: refresher{store: store, adapterName: adapterName}}
 	defer w.close()
-	if err := w.resolve(); err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
+	err := w.resolve(ctx)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	sink := warnings.NewSink(warnings.Cycle)
-	if err := w.prepare(sink); err != nil {
+	if err := w.prepare(sink); err != nil && ctx.Err() == nil {
 		return err
 	}
 	report(nil, sink.List())
@@ -58,7 +59,7 @@ type watcher struct {
 func (w *watcher) poll(ctx context.Context, sink *warnings.Sink) error {
 	seen := w.seen
 	w.seen = nil
-	if err := w.resolve(); err != nil {
+	if err := w.resolve(ctx); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

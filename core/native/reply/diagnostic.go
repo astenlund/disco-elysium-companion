@@ -54,6 +54,7 @@ const (
 	LockOpenFailed  = "lock-open-failed"
 	StdoutFailed    = "stdout-write-failed"
 	ResultInvalid   = "attempt-result-invalid"
+	RootInvalid     = "companion-root-invalid"
 )
 
 // Failure is why an operation of the core failed, as a class and a reason of the registry.
@@ -106,12 +107,6 @@ func (o Operation) Line(d Diagnostic) string {
 		document = d.JSON()
 	}
 	return o.frame(d.Class, document)
-}
-
-// TurnRootLine returns the line that turn-context prints for a companion root that it cannot use. The command consumed
-// nothing, although this reason otherwise means that the outcome is unknown.
-func TurnRootLine() string {
-	return Turn.frame(Protocol, Diagnostic{Class: Protocol, Consumption: None, Reason: ResultInvalid}.JSON())
 }
 
 func (o Operation) frame(class string, document []byte) string {

@@ -2,20 +2,12 @@ package nativefs
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
-)
 
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	// The contained test environment's PATH holds only the toolchain, so cmd.exe is named through SystemRoot.
-	shell := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
-	if output, err := exec.Command(shell, "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Fatalf("mklink /J failed: %v %s", err, output)
-	}
-}
+	"companion-core/linktest"
+)
 
 func admittedTempDirectory(t *testing.T) Admission {
 	t.Helper()
@@ -64,7 +56,7 @@ func TestAdmitChildRefusesReparsePointsExtraLinksInvalidNamesAndAbsentEntries(t 
 	if err := os.Mkdir(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	junction(t, filepath.Join(directory.Path, "redirect"), target)
+	linktest.Junction(t, filepath.Join(directory.Path, "redirect"), target)
 	if err := os.WriteFile(filepath.Join(directory.Path, "linked.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +96,7 @@ func TestAdmitChildRefusesAnEntryWhoseAdmittedParentWasRedirected(t *testing.T) 
 	if err := os.Rename(parent, moved); err != nil {
 		t.Fatal(err)
 	}
-	junction(t, parent, moved)
+	linktest.Junction(t, parent, moved)
 
 	// Act
 	_, childErr := AdmitChild(admitted, "entry.json")

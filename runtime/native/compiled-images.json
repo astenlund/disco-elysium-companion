@@ -37,7 +37,7 @@
     },
     {
       "path": "core/native/command/command_test.go",
-      "sha256": "4c62a212909fbf63cc37f1c26ecc189dabc7e4081b5ef86a64c050403ca1d066"
+      "sha256": "e23b7d493e13c925d1c53f19c060d6410557b5732fddb340e95da0bc2b204579"
     },
     {
       "path": "core/native/command/comparison_test.go",
@@ -45,11 +45,11 @@
     },
     {
       "path": "core/native/command/differences_test.go",
-      "sha256": "35fec33aa50423a4119287f719acdfe04197bdc114013a29257c09664030f910"
+      "sha256": "fe80f32bf9aa1b284c4c5a8f3aaf27167a6f468c55b71277e70286a5bed07c09"
     },
     {
       "path": "core/native/command/direct.go",
-      "sha256": "c8a46c8b7e1bcec6f2bef0bd97a2e3d16bb1025379a7bf961202399e8495fc9d"
+      "sha256": "a9cff0bb667c62b5cd7ced58f7469bd5d834c7b7256abf2b9e0a20d666fc7ec3"
     },
     {
       "path": "core/native/command/fake_test.go",
@@ -61,7 +61,7 @@
     },
     {
       "path": "core/native/command/protocol.go",
-      "sha256": "a5c2c28cac9112c007ff331e4986052f1c3160b7c51efbf2dde13ad126b5daf6"
+      "sha256": "97de725bc51f8b4052b5ea2f8e319e810ca9e57796b7f8b62a9a417e81db132b"
     },
     {
       "path": "core/native/command/recovery_scenarios_test.go",
@@ -337,7 +337,7 @@
     },
     {
       "path": "core/native/reply/diagnostic.go",
-      "sha256": "d71ca4d7a2519275aa416ec69d86daa513f58f0f18c9afb45ad986957c0fe26e"
+      "sha256": "d7b9bb7c4a65182d2802d26882092a4888dc42b6bb5514541c7b77e4f5cc1772"
     },
     {
       "path": "core/native/reply/parity_test.go",
@@ -349,7 +349,7 @@
     },
     {
       "path": "core/native/reply/registry.go",
-      "sha256": "35bc5c06f1b3fdd4ecc1869c5c69328334878c339487db8ca11926dc00a20602"
+      "sha256": "573ac5897fc3659cb76b4d88dd81f08132e051919935345e6f94e0cde03fbb73"
     },
     {
       "path": "core/native/schema_test.go",
@@ -583,11 +583,11 @@
   "helper": {
     "file": "runtime/native/companion-helper.exe",
     "bytes": 5003776,
-    "sha256": "0b55d60ecf3c99860300b5c34fa3f7b4d2e2389217ec0deab02c68658b800a8a"
+    "sha256": "4c297e2fa009693e40c088821b675c5522a8a677e44db9c87a66fcda6b9f5ed2"
   },
   "core": {
     "file": "core/companion-core.exe",
-    "bytes": 5073408,
-    "sha256": "23b696a53d1efacf63da59801b5f37bd78e68c2a2886a8bc3a84fe1f1517fc15"
+    "bytes": 5074432,
+    "sha256": "26362c41fa6dd22bde1f01cf353fcc42cc0bb2d6112dbc7c7bcfd40a314c0d10"
   }
 }

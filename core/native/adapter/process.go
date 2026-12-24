@@ -190,7 +190,11 @@ func (v *validator) runs(arguments []string, directory string) bool {
 	return v != nil && v.err == nil && v.directory == directory && slices.Equal(v.arguments, arguments)
 }
 
-func startValidator(arguments []string, directory string) (*validator, error) {
+// startValidator starts a validator and waits for its greeting. The end of the context ends the wait and the validator.
+func startValidator(ctx context.Context, arguments []string, directory string) (*validator, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var toChild io.Writer
 	var fromChild io.Reader
 	program, err := start(arguments, directory, func(command *exec.Cmd) (err error) {
@@ -205,6 +209,7 @@ func startValidator(arguments []string, directory string) (*validator, error) {
 	}
 	v := &validator{arguments: arguments, directory: directory, child: program}
 	defer v.limit()()
+	defer context.AfterFunc(ctx, program.end)()
 	if v.client, err = validation.Connect(fromChild, toChild); err != nil {
 		program.close()
 		return nil, err

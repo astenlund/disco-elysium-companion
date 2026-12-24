@@ -1,6 +1,7 @@
 package stubadapter
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -168,7 +169,7 @@ func (r *Root) Save(name string, minute int, changes ...paritytest.Change) {
 // Config resolves the configuration. It is closed when the test ends.
 func (r *Root) Config() *adapter.Config {
 	r.t.Helper()
-	config, err := adapter.Resolve(r.Path, "")
+	config, err := adapter.Resolve(context.Background(), r.Path, "")
 	if err != nil {
 		r.t.Fatal(err)
 	}
