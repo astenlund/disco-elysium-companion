@@ -22,6 +22,8 @@ export interface SourceDescription {
   readonly adapterVersion: ControlInt64;
   readonly game: string;
   readonly schemaVersion: ControlInt64;
+  /** The state that the record's diff starts from, in the form of `targetIdentitySha256`; null after a baseline reset. */
+  readonly baselineIdentitySha256: string | null;
   readonly targetIdentitySha256: string;
   readonly stateGeneratedAt: string;
 }
@@ -32,7 +34,7 @@ export type OutboxRead = { readonly status: 'valid'; readonly name: string; read
 const directory = path.join('state', 'outbox');
 
 export function parseSourceDescription(value: JsonValue): SourceDescription {
-  const item = controlFields(value, ['stateEventVersion', 'logicalOutboxId', 'incarnationId', 'sequence', 'kind', 'createdAt', 'principal', 'repairOperationId', 'adapterVersion', 'game', 'schemaVersion', 'targetIdentitySha256', 'stateGeneratedAt']);
+  const item = controlFields(value, ['stateEventVersion', 'logicalOutboxId', 'incarnationId', 'sequence', 'kind', 'createdAt', 'principal', 'repairOperationId', 'adapterVersion', 'game', 'schemaVersion', 'baselineIdentitySha256', 'targetIdentitySha256', 'stateGeneratedAt']);
   requireControl(controlInteger(item['stateEventVersion']) === 1);
   const incarnationId = controlHash(item['incarnationId'], 32);
   const sequence = controlInteger(item['sequence'], 1);
@@ -42,6 +44,7 @@ export function parseSourceDescription(value: JsonValue): SourceDescription {
   requireControl(logicalOutboxId === `${incarnationId}-${sequence}` && (kind === 'resync' ? repairOperationId !== null : repairOperationId === null) && typeof item['game'] === 'string' && item['game'].length > 0);
   return Object.freeze({ stateEventVersion: 1, incarnationId, sequence, logicalOutboxId, kind, repairOperationId, createdAt: controlUtc(item['createdAt']),
     principal: controlToken(item['principal']), game: item['game'], adapterVersion: controlInt64(item['adapterVersion']), schemaVersion: controlInt64(item['schemaVersion']),
+    baselineIdentitySha256: controlNullable(item['baselineIdentitySha256'], value => controlHash(value)),
     targetIdentitySha256: controlHash(item['targetIdentitySha256']), stateGeneratedAt: controlUtc(item['stateGeneratedAt']) });
 }
 

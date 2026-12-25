@@ -13,9 +13,10 @@ import { takeInstanceGuard, type InstanceGuard } from '../src/guard.ts';
 import { Journal, JournalUnavailableError, SentMarkPublicationError, type JournalTransaction } from '../src/journal.ts';
 import { eventRewriteMetadata } from '../src/journal-records.ts';
 import { parseStrictJson, utcNow } from '../src/json.ts';
-import { companionFixture } from './support/companion.ts';
+import { companionFixture, stateEventPrincipal } from './support/companion.ts';
 import { createTestNative, testNativeImages, type TestNative } from './support/native-helper.ts';
 import { releaseAfter, releaseAll } from './support/release.ts';
+import { runCore, writeStubSave } from './support/stub-adapter.ts';
 
 describe('journal durable write ordering', () => {
   it('recovers event-before-high-water without settling early and acknowledges only the accepted copy', { timeout: 360000 }, async () => {
@@ -148,6 +149,22 @@ describe('journal durable write ordering', () => {
       assert.equal(acknowledged.cursor.value.lastSentSequence, 1);
       assert.notEqual(acknowledged.events.get(1)!.metadata.acknowledgedAt, null);
       await assert.rejects(journal.rewrite(accepted, current => eventRewriteMetadata(current)), JournalUnavailableError);
+      // Each record starts from the state of the record before it. Leaving one out makes the next one start from an unseen state.
+      const recordOf = async (sequence: number): Promise<Buffer> => {
+        await writeStubSave(fixture.root, `n${sequence}`, 6 - sequence, sequence);
+        await runCore(fixture.root, 'publish', '-Principal', stateEventPrincipal);
+
+        return fs.readFile(path.join(path.dirname(sourcePath), `event-${String(sequence).padStart(16, '0')}.json`));
+      };
+      assert.equal((await journal.append(await recordOf(2), 2)).metadata.unseenBaseline, undefined);
+      await recordOf(3);
+      const afterMissing = await recordOf(4);
+      const replayed = await journal.transact(work => work.append(afterMissing, 4, undefined, undefined, true));
+      assert.equal(replayed.metadata.unseenBaseline, undefined, 'A repair discloses the missing history itself.');
+      await recordOf(5);
+      const marked = await journal.append(await recordOf(6), 6);
+      assert.equal(marked.metadata.unseenBaseline, true);
+      assert.equal((await journal.read()).events.get(marked.metadata.sequence)!.metadata.unseenBaseline, true);
       assert.equal(publisher.blocked, false);
       assert.ok(mutations.includes('highWater') && mutations.includes('sent') && mutations.includes('acknowledge'));
       await assert.rejects(journal.transact(async work => {

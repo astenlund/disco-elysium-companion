@@ -473,11 +473,11 @@
     },
     {
       "path": "runtime/native/helper/internal/context/codec.go",
-      "sha256": "1df7139fe1a33cf86537a0d973d9603db13f5357f906e713f5b1570edf28ee05"
+      "sha256": "b4951be27ac27103465620295fa4c093a9cf22822dcbb8f8dc0ebfc1f70e9f49"
     },
     {
       "path": "runtime/native/helper/internal/context/codec_test.go",
-      "sha256": "75cf052b1095631bb6d2ebee9b041fe5eeec89db0787494309d8300e092cd34d"
+      "sha256": "121cf0a1d43d372ef4bbbfec9fc805dea9cb5c3a937d2450048aae869e274d8b"
     },
     {
       "path": "runtime/native/helper/internal/context/fingerprint.go",
@@ -501,15 +501,15 @@
     },
     {
       "path": "runtime/native/helper/internal/events/codec.go",
-      "sha256": "f5125729a3f8cf68cbe8bf687056f8d9c49e13f97e7daefda5a06072fa0276e8"
+      "sha256": "ca263c766919d5f80f7ab181e73d21f3c638d75c917afca3e2284c29c3ab7498"
     },
     {
       "path": "runtime/native/helper/internal/events/documents.go",
-      "sha256": "9094275a2620f39548225e08ee8df97747284864b5e6c76cb10e0a88cc718888"
+      "sha256": "8fde530f9cf47379acc3460f9045caa74d8c726f4e3e268617f026c309ddebf0"
     },
     {
       "path": "runtime/native/helper/internal/events/golden_test.go",
-      "sha256": "c62f9cedeb661de7e97131d85affad2929ea0c869e644e82c8057085272f02fa"
+      "sha256": "05f0f265353c3a928256cca62f34c474bf6787ca9c320206ed9f3f539aaa5955"
     },
     {
       "path": "runtime/native/helper/internal/events/inspection.go",
@@ -521,7 +521,7 @@
     },
     {
       "path": "runtime/native/helper/internal/events/runtime_codec.go",
-      "sha256": "1d97957a2c7a16fcc7c5e87569a825cba38b657f6a90783c528c5c919fdd3b29"
+      "sha256": "320f291a3e1530968860f456fc3dffadea416a97ab7dca388d999a8777b97224"
     },
     {
       "path": "runtime/native/helper/internal/inventory/bounds_test.go",
@@ -586,8 +586,8 @@
   ],
   "helper": {
     "file": "runtime/native/companion-helper.exe",
-    "bytes": 5004288,
-    "sha256": "6650ae72b793f5e726dc5c91d975e8cb8a306f08e62337bfe62ed8bed8cf1cd2"
+    "bytes": 5010432,
+    "sha256": "3d8a4a21a51a2fca1d7c8e989f2570422d834f53906785f47f65302adc1c4912"
   },
   "core": {
     "file": "core/companion-core.exe",

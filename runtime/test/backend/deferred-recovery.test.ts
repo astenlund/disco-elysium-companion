@@ -21,7 +21,7 @@ function originalOutbox(record: RepairOperation, name: string, sha256 = record.p
   return { status: 'valid', name, sha256, bytes: Buffer.from('modeled original outbox bytes'), receipt: { sourceInspection: true },
     metadata: { stateEventVersion: 1, logicalOutboxId: original.logicalOutboxId, incarnationId: 'd'.repeat(32), sequence: 1, kind: 'resync', createdAt: at,
       principal: preservation.metadata.principal, repairOperationId: preservation.metadata.coreRepairOperationId, adapterVersion: preservation.metadata.adapterVersion,
-      game: preservation.metadata.adapter, schemaVersion: preservation.metadata.schemaVersion, targetIdentitySha256: '1'.repeat(64), stateGeneratedAt: at } };
+      game: preservation.metadata.adapter, schemaVersion: preservation.metadata.schemaVersion, baselineIdentitySha256: null, targetIdentitySha256: '1'.repeat(64), stateGeneratedAt: at } };
 }
 
 function deferredModel(state: 'waitingReplacement' | 'pendingCleanup' = 'pendingCleanup') {

@@ -98,7 +98,7 @@ export function replayOutbox(logicalOutboxId: string, sequence: number, attemptO
   return { status: 'valid', name, sha256, bytes: Buffer.from('modeled core source'), receipt: { sourceInspection: true },
     metadata: { stateEventVersion: 1, logicalOutboxId, incarnationId: logicalOutboxId.slice(0, 32), sequence, kind: 'resync', createdAt: at,
       principal: 'principal', repairOperationId: coreAttemptToken(owner.operationId, attemptOrdinal), adapterVersion: 1, game: 'stubgame',
-      schemaVersion: 2, targetIdentitySha256: '1'.repeat(64), stateGeneratedAt: at } };
+      schemaVersion: 2, baselineIdentitySha256: null, targetIdentitySha256: '1'.repeat(64), stateGeneratedAt: at } };
 }
 
 // A repair whose next step is a recovery-owned resync Publish of an already selected deferred record.

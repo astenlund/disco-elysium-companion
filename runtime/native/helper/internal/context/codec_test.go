@@ -641,3 +641,45 @@ func TestExecuteRefusesAChangedStateSafetyDocument(t *testing.T) {
 		t.Fatalf("a changed state-safety document answered %v", err)
 	}
 }
+
+func TestUnseenBaselineReachesEveryShapeAndRedelivery(t *testing.T) {
+	// Arrange
+	sample := newPayloadSample(0, false)
+	recordHash := records.SHA256(sample.source)
+	mark := func(metadata []byte) []byte {
+		return bytes.Replace(metadata, []byte(`"compacted":`), []byte(`"unseenBaseline":true,"compacted":`), 1)
+	}
+	pending, err := events.CreateEvent(sample.source, mark(eventMetadata(1, strings.Repeat("d", 32), recordHash, false)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := events.RewriteEvent(pending, mark(eventMetadata(1, strings.Repeat("d", 32), recordHash, true)), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ordinary := sampleEvents(t, sample)
+	marked, plain := frozenRecord(t, accepted, true), frozenRecord(t, ordinary, true)
+	for _, shape := range []int{1, 3, 4} {
+		// Act
+		rendered := selectShape(t, shape, []Selection{{Record: marked}}, marked, nil)
+		unmarked := selectShape(t, shape, []Selection{{Record: plain}}, plain, nil)
+		redelivered, err := Redeliver(rendered, instructions, provider)
+
+		// Assert
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, block := range [][]byte{rendered.Bytes, redelivered.Bytes} {
+			value := body(t, block).Get("events").Items[0].Get("unseenBaseline")
+			if value == nil || value.Kind != j.True {
+				t.Fatalf("shape %d lost the mark", shape)
+			}
+		}
+		if body(t, unmarked.Bytes).Get("events").Items[0].Get("unseenBaseline") != nil {
+			t.Fatalf("shape %d marked an ordinary event", shape)
+		}
+		if rendered.Fingerprint == unmarked.Fingerprint {
+			t.Fatalf("shape %d has the same fingerprint with and without the mark", shape)
+		}
+	}
+}

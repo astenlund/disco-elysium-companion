@@ -181,7 +181,7 @@ func describe(data []byte, source bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := append(append([]string{}, MetadataFields...), "payloadBindingSha256")
+	fields := append(metadataFieldsOf(root), "payloadBindingSha256")
 	if source {
 		fields = []string{"stateEventVersion", "logicalOutboxId", "incarnationId", "sequence", "kind", "createdAt", "principal", "repairOperationId", "adapterVersion", "game"}
 	}
@@ -211,6 +211,19 @@ func describe(data []byte, source bool) ([]byte, error) {
 			return nil, err
 		}
 		out.Int("schemaVersion", schema)
+		baseline := root.Get("baseline")
+		if baseline == nil {
+			return nil, j.ErrInvalid
+		}
+		if baseline.Kind == j.Null {
+			out.Null("baselineIdentitySha256")
+		} else {
+			identity, err := records.TargetHash(baseline)
+			if err != nil {
+				return nil, err
+			}
+			out.String("baselineIdentitySha256", identity)
+		}
 	}
 	if hasState {
 		target, err := records.TargetHash(state)

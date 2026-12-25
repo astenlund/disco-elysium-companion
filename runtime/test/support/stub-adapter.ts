@@ -51,6 +51,14 @@ const saveContent = {
   inventory: { owned: ['coat', 'hat'], equipped: ['hat'], highlights: [] }, extra: { clock: { slept: false }, case: { clues: 1 } },
 };
 
+/** Writes one save of the stub adapter. Its age orders it among the saves, and its clue count is what a diff can show. */
+export async function writeStubSave(root: string, name: string, minutesAgo: number, clues: number): Promise<void> {
+  const save = path.join(root, 'saves', `s-${name}.zip`);
+  const written = new Date(Date.now() - minutesAgo * 60_000);
+  await fs.writeFile(save, JSON.stringify({ ...saveContent, extra: { ...saveContent.extra, case: { clues } } }));
+  await fs.utimes(save, written, written);
+}
+
 /** Installs the stub adapter in a companion root, with one save that the game wrote five minutes ago. */
 export async function installStubAdapter(root: string): Promise<void> {
   const adapter = path.join(root, 'adapters', 'stub');
@@ -68,10 +76,7 @@ export async function installStubAdapter(root: string): Promise<void> {
       '-SaveName', '{saveName}', '-SavedAt', '{savedAt}', '-SourceLength', '{sourceLength}', '-SourceSha256', '{sourceSha256}'], digestEntrypointIndex: 0,
     validatorCommand: [executable, 'fake-validate'], validatorEntrypointIndex: 0,
   }));
-  const save = path.join(saves, 's-a.zip');
-  const written = new Date(Date.now() - 300_000);
-  await fs.writeFile(save, JSON.stringify(saveContent));
-  await fs.utimes(save, written, written);
+  await writeStubSave(root, 'a', 5, saveContent.extra.case.clues);
 }
 
 /** Runs one command of the core on a companion root, for the arrangement of a test. */

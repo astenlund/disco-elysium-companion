@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { acquireWithPolicy, newestState, type AcquisitionPort } from '../../src/backend/acquisition-policy.ts';
+import { acquireWithPolicy, type AcquisitionPort } from '../../src/backend/acquisition-policy.ts';
 import type { CoreResult, PublishReceipt } from '../../src/core-client.ts';
 import type { Deadline } from '../../src/deadline.ts';
-import type { JournalEvent, JournalSnapshot } from '../../src/journal.ts';
+import { newestState, type JournalEvent, type JournalSnapshot } from '../../src/journal.ts';
 
 const now = '2026-10-08T00:00:00.0000000Z';
 const targetA = 'a'.repeat(64);

@@ -12,6 +12,19 @@ import (
 // MetadataFields is the exact member list of event metadata, in order.
 var MetadataFields = []string{"eventVersion", "journalId", "sequence", "eventId", "type", "occurredAt", "runtimeInstanceId", "adapter", "adapterBindingEpoch", "principal", "logicalOutboxId", "recordSha256", "coreRepairOperationId", "attemptRef", "schemaVersion", "adapterVersion", "settlement", "acceptance", "acknowledgedAt", "compacted"}
 
+// UnseenBaseline is an optional metadata member after the others. It is present, and then true, only on an event whose
+// baseline is a state that the journal did not hold as its newest when the event was appended.
+const UnseenBaseline = "unseenBaseline"
+
+// metadataFieldsOf lists the metadata members that one document must have, with the optional member if it is present.
+func metadataFieldsOf(root *j.Value) []string {
+	fields := append([]string{}, MetadataFields...)
+	if root.Get(UnseenBaseline) != nil {
+		fields = append(fields, UnseenBaseline)
+	}
+	return fields
+}
+
 // ValidateMetadata validates event metadata, and with fullEvent the binding and any retained payload.
 func ValidateMetadata(root *j.Value, fullEvent bool) error {
 	c := &j.Checker{}
@@ -19,19 +32,23 @@ func ValidateMetadata(root *j.Value, fullEvent bool) error {
 	if c.Failed() {
 		return c.Err()
 	}
-	switch {
-	case !fullEvent:
-		c.Fields(root, MetadataFields...)
-	case compacted:
-		c.Fields(root, append(append([]string{}, MetadataFields...), "payloadBindingSha256")...)
-	default:
-		c.Fields(root, append(append([]string{}, MetadataFields...), "payloadBindingSha256", "payload")...)
+	fields := metadataFieldsOf(root)
+	if fullEvent {
+		fields = append(fields, "payloadBindingSha256")
+		if !compacted {
+			fields = append(fields, "payload")
+		}
 	}
+	c.Fields(root, fields...)
 	c.Require(c.AnyInteger(c.Property(root, "eventVersion")) == 1)
 	c.Token(c.Property(root, "journalId"))
 	c.Integer(c.Property(root, "sequence"), 1, j.MaximumSequence)
 	c.Hex(c.Property(root, "eventId"), 32)
 	eventType := c.Choice(c.Property(root, "type"), "state.consumed", "state.snapshot", "state.resync")
+	if mark := root.Get(UnseenBaseline); mark != nil {
+		// A resync has no baseline, and its reset already discloses the missing history.
+		c.Require(mark.Kind == j.True && eventType != "state.resync")
+	}
 	c.Utc(c.Property(root, "occurredAt"))
 	c.Hex(c.Property(root, "runtimeInstanceId"), 32)
 	c.Hex(c.Property(root, "adapterBindingEpoch"), 32)
@@ -104,6 +121,7 @@ func CorrelateRewrite(original, metadata *j.Value) error {
 	for _, field := range []string{"type", "principal", "adapter", "logicalOutboxId", "recordSha256", "coreRepairOperationId", "schemaVersion", "adapterVersion"} {
 		c.Require(j.DeepEquals(c.Property(original, field), c.Property(metadata, field)))
 	}
+	c.Require((original.Get(UnseenBaseline) == nil) == (metadata.Get(UnseenBaseline) == nil))
 	reference := c.Property(original, "attemptRef")
 	c.Require(reference.Kind == j.Null || j.DeepEquals(reference, c.Property(metadata, "attemptRef")))
 	acceptance := c.Property(original, "acceptance")

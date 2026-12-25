@@ -4,8 +4,9 @@ import test from 'node:test';
 import { DataRootUnavailableError } from '../../src/admission.ts';
 import { acquireWithPolicy } from '../../src/backend/acquisition-policy.ts';
 import { Deadline } from '../../src/deadline.ts';
+import type { JournalTransaction } from '../../src/journal.ts';
 import { SafetyUnavailableError } from '../../src/safety-records.ts';
-import { authorityModel, generation, repair, release, stubJournalTransaction } from './authority-fixtures.ts';
+import { authorityModel, generation, journal, repair, replayOutbox, release, stubJournalTransaction } from './authority-fixtures.ts';
 
 test('each no-handoff drain reads one current operation inventory and safety generation', async () => {
   const model = authorityModel();
@@ -27,6 +28,35 @@ test('each no-handoff drain reads one current operation inventory and safety gen
   assert.equal(inventoryReads, 2);
   assert.equal(safetyReads, 2);
   assert.deepEqual(model.memory.writes, []);
+});
+
+test('only an ordinary drain lets the journal mark an unseen baseline', async () => {
+  for (const { owningRepair, retained, replayed } of [
+    { owningRepair: null, retained: false, replayed: false },
+    { owningRepair: 'owning-repair', retained: false, replayed: true },
+    { owningRepair: null, retained: true, replayed: true },
+  ]) {
+    // Arrange
+    const model = authorityModel();
+    const source = replayOutbox(`${'d'.repeat(32)}-1`, 1, 0, 'e'.repeat(64));
+    model.kernel.outbox.list = async () => [source.name];
+    model.kernel.outbox.read = async () => source;
+    const handoff = { logicalOutboxId: source.metadata.logicalOutboxId, recordSha256: source.sha256, presentation: 'replayable' };
+    Object.assign(model.kernel, { handoffs: async () => retained ? [handoff] : [] });
+    const snapshot = journal();
+    const appends: (boolean | undefined)[] = [];
+    const reached = new Error('The drain reached its append.');
+    const unexpected = async (): Promise<never> => { throw new Error('The drain passed its append.'); };
+    const transaction: JournalTransaction = { snapshot: () => snapshot, recoverHighWater: async () => snapshot, rewrite: unexpected, acknowledge: unexpected, markSent: unexpected,
+      append: async (_source, _sequence, _mint, _receipt, value) => { appends.push(value); throw reached; } };
+    model.kernel.journal.transact = (async action => action(transaction)) as typeof model.kernel.journal.transact;
+
+    // Act
+    await assert.rejects(model.kernel.drain(Deadline.after(10000), owningRepair), error => error === reached);
+
+    // Assert
+    assert.deepEqual(appends, [replayed]);
+  }
 });
 
 test('no-handoff drain refuses absent, invalid and unreadable safety', async () => {

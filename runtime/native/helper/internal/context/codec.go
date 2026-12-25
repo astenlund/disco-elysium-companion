@@ -32,7 +32,7 @@ var (
 type Record struct {
 	Generation, JournalID, Game, Principal, EventID, Type string
 	Sequence                                              int64
-	BaselineReset                                         bool
+	BaselineReset, UnseenBaseline                         bool
 	Warnings, Diff, State                                 []byte
 }
 
@@ -64,7 +64,7 @@ func RecordFromFrozen(data []byte, expectedSha256, generation string, includeSta
 	record := &Record{
 		Generation: generation, JournalID: root.Get("journalId").Str, Game: root.Get("adapter").Str, Principal: root.Get("principal").Str,
 		EventID: root.Get("eventId").Str, Sequence: sequence, Type: root.Get("type").Str, BaselineReset: payload.Get("baselineReset").Kind == j.True,
-		Warnings: payload.Get("warnings").Raw, Diff: payload.Get("diff").Raw,
+		UnseenBaseline: root.Get(events.UnseenBaseline) != nil, Warnings: payload.Get("warnings").Raw, Diff: payload.Get("diff").Raw,
 	}
 	if includeState {
 		record.State = payload.Get("state").Raw
@@ -161,6 +161,10 @@ func writeEvent(selection Selection, omitDiff, omitWarnings bool) []byte {
 	record := selection.Record
 	out := j.NewObject().String("eventId", record.EventID).Int("sequence", record.Sequence).String("type", record.Type).
 		Bool("redelivery", selection.Redelivery).Bool("baselineReset", record.BaselineReset)
+	// The member is present only when it is true, so every other block keeps its bytes.
+	if record.UnseenBaseline {
+		out.Bool(events.UnseenBaseline, true)
+	}
 	if omitWarnings {
 		out.Raw("warnings", []byte("[]"))
 	} else {

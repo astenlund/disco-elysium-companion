@@ -1,15 +1,7 @@
 import type { CoreResult, PublishReceipt } from '../core-client.ts';
-import type { JournalEvent, JournalSnapshot } from '../journal.ts';
 import { Deadline } from '../deadline.ts';
+import { newestState, type JournalEvent, type JournalSnapshot } from '../journal.ts';
 import { SafetyUnavailableError } from '../safety-records.ts';
-
-export function newestState(snapshot: JournalSnapshot): JournalEvent | null {
-  let newest: JournalEvent | null = null;
-  for (const event of snapshot.events.values()) {
-    if (!event.metadata.compacted && (newest === null || event.metadata.sequence > newest.metadata.sequence)) { newest = event; }
-  }
-  return newest;
-}
 
 export function needsRequiredSnapshot(result: CoreResult<PublishReceipt>, game: string, latest: JournalEvent | null): boolean {
   return result.success && result.value.game === game && result.value.outcome === 'unchanged'

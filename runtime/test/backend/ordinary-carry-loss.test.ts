@@ -110,7 +110,7 @@ function fixture(options: FixtureOptions = {}) {
     receipt: { sourceInspection: true }, metadata: { stateEventVersion: 1, logicalOutboxId: event.logicalOutboxId, incarnationId: event.logicalOutboxId.slice(0, 32),
       sequence: 1, kind: 'resync', createdAt: event.occurredAt, principal: event.principal, repairOperationId: event.coreRepairOperationId,
       adapterVersion: event.adapterVersion, game: event.adapter, schemaVersion: event.schemaVersion,
-      targetIdentitySha256: event.targetIdentitySha256!, stateGeneratedAt: event.stateGeneratedAt! } } : { status: 'absent', name };
+      baselineIdentitySha256: null, targetIdentitySha256: event.targetIdentitySha256!, stateGeneratedAt: event.stateGeneratedAt! } } : { status: 'absent', name };
   model.kernel.codec.previewEvent = async target => ({ sha256: target === carryPath ? bytesHash(carry) : bytesHash(restored), metadata: {}, cleanupComplete: true });
   model.kernel.codec.rewriteEvent = async () => {
     model.memory.files.set(eventPath, restored);

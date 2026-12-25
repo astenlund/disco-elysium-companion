@@ -148,7 +148,7 @@ func ReconstructEvent(frozenSource, metadata []byte, expectedBinding string) ([]
 		return nil, j.ErrInvalid
 	}
 	initial := j.NewObject()
-	for _, field := range MetadataFields {
+	for _, field := range metadataFieldsOf(control) {
 		switch field {
 		case "acceptance", "acknowledgedAt":
 			initial.Null(field)
@@ -205,7 +205,7 @@ func writeEvent(metadata []byte, sourceHash, binding string, payload []byte, com
 		return nil, j.ErrInvalid
 	}
 	out := j.NewObject()
-	for _, field := range MetadataFields {
+	for _, field := range metadataFieldsOf(root) {
 		out.Raw(field, root.Get(field).Raw)
 	}
 	out.String("payloadBindingSha256", binding)

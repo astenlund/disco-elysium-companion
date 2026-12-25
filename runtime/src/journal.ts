@@ -27,6 +27,14 @@ export interface JournalSnapshot {
   readonly unrecordedEvent: JournalEvent | null;
 }
 
+export function newestState(snapshot: JournalSnapshot): JournalEvent | null {
+  let newest: JournalEvent | null = null;
+  for (const event of snapshot.events.values()) {
+    if (!event.metadata.compacted && (newest === null || event.metadata.sequence > newest.metadata.sequence)) { newest = event; }
+  }
+  return newest;
+}
+
 export interface JournalOptions {
   readonly root: string;
   readonly game: string;
@@ -44,7 +52,8 @@ export interface JournalOptions {
 export interface JournalTransaction {
   snapshot(): JournalSnapshot;
   recoverHighWater(): Promise<JournalSnapshot>;
-  append(source: Uint8Array, coreSequence: number, mint?: () => string, receipt?: SourceInspectionReceipt): Promise<JournalEvent>;
+  /** `replayed` marks a record that a repair or a retained handoff brings back; the repair itself discloses the missing history. */
+  append(source: Uint8Array, coreSequence: number, mint?: () => string, receipt?: SourceInspectionReceipt, replayed?: boolean): Promise<JournalEvent>;
   rewrite(expected: JournalEvent, update: (current: EventDescription) => EventMetadata): Promise<JournalEvent>;
   acknowledge(sent: readonly EventDescription[], generation: string): Promise<readonly EventDescription[]>;
   markSent(sent: readonly EventDescription[], generation: string): Promise<void>;
@@ -125,9 +134,9 @@ export class Journal {
           return structuredClone(snapshot);
         },
         recoverHighWater: () => run(async () => { snapshot = await this.recoverFrom(snapshot, deadline); return structuredClone(snapshot); }),
-        append: (source: Uint8Array, sequence: number, mint = newIdentity, receipt?: SourceInspectionReceipt) => {
+        append: (source: Uint8Array, sequence: number, mint = newIdentity, receipt?: SourceInspectionReceipt, replayed = false) => {
           const frozen = Buffer.from(source);
-          return run(async () => { const result = await this.appendFrom(snapshot, frozen, sequence, mint, deadline, receipt); snapshot = result.snapshot; return structuredClone(result.event); });
+          return run(async () => { const result = await this.appendFrom(snapshot, frozen, sequence, mint, replayed, deadline, receipt); snapshot = result.snapshot; return structuredClone(result.event); });
         },
         rewrite: (expected: JournalEvent, update: (current: EventDescription) => EventMetadata) => run(async () => {
           const event = await this.rewriteFrom(snapshot, expected, update, deadline);
@@ -281,7 +290,7 @@ export class Journal {
     return this.transact(journal => journal.append(frozen, expectedCoreSequence, mint), deadline);
   }
 
-  private async appendFrom(snapshot: JournalSnapshot, frozen: Buffer, expectedCoreSequence: number, mint: () => string, deadline?: Deadline, receipt?: SourceInspectionReceipt): Promise<{ snapshot: JournalSnapshot; event: JournalEvent }> {
+  private async appendFrom(snapshot: JournalSnapshot, frozen: Buffer, expectedCoreSequence: number, mint: () => string, replayed: boolean, deadline?: Deadline, receipt?: SourceInspectionReceipt): Promise<{ snapshot: JournalSnapshot; event: JournalEvent }> {
     const { header } = this.requireHealthy(snapshot);
     if (snapshot.unrecordedEvent !== null || header.highWaterSequence === Number.MAX_SAFE_INTEGER) { throw new JournalUnavailableError('Journal position is not available for append.'); }
     const source = receipt === undefined
@@ -312,12 +321,17 @@ export class Journal {
     const kind = control['kind'];
     if (schemaVersion === undefined || adapterVersion === undefined || kind !== 'consumed' && kind !== 'snapshot' && kind !== 'resync') { throw new JournalDocumentError('Source control metadata is invalid.'); }
     const sequence = header.highWaterSequence + 1;
+    // Compaction can remove the preceding state later, so the comparison is made here and stored with the event.
+    const baseline = control['baselineIdentitySha256'];
+    if (baseline !== null && !isLowerHex(baseline, 64)) { throw new JournalDocumentError('Source control metadata is invalid.'); }
+    const unseenBaseline = !replayed && baseline !== null && baseline !== newestState(snapshot)?.metadata.targetIdentitySha256;
     const metadata: EventMetadata = {
       eventVersion: 1, journalId: header.journalId, sequence, eventId, type: `state.${kind}`, occurredAt: utcNow(),
       runtimeInstanceId: this.options.identities.runtimeInstanceId, adapter: this.options.game, adapterBindingEpoch: this.options.identities.adapterBindingEpoch,
       principal: this.options.principal, logicalOutboxId: control['logicalOutboxId'], recordSha256: source.sha256,
       coreRepairOperationId: kind === 'resync' ? control['repairOperationId'] as string : null, attemptRef: null,
       schemaVersion, adapterVersion, settlement: 'pending', acceptance: null, acknowledgedAt: null, compacted: false,
+      ...(unseenBaseline ? { unseenBaseline: true as const } : {}),
     };
     const appended = await this.options.codec.createEvent(eventPath(sequence), frozen, metadata, expectedCoreSequence, deadline);
     // A failure here leaves a complete bound event that recoverHighWater must verify.

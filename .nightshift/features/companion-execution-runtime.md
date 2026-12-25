@@ -232,7 +232,7 @@ Every queued child's stdout and stderr are each capped at 65,536 bytes. Capture 
 
 **Acquisition.** Normal acquisition is scheduled once during `chat` startup and once per admitted chat interaction when journal and safety admission permit it, before that turn goes to the provider; a journal fault skips that acquisition rather than running a child. A save event alone triggers nothing in the MVP. The first normal attempt uses `-RequireRecord` when no uncompacted state-bearing event exists; an `unchanged` target mismatch permits exactly one further `-RequireRecord` transaction for that startup or interaction. Planned repair/resync publication and replay are additional checked core calls under their own recovery operation, not extra normal acquisition moments. Every completed call, including the conditional follow-up and repair/resync, still updates operational warnings and follows the same checked-intent/result rules below. A chat interaction waits for its acquisition to terminate, then passes the bounded acceptance gate under State acceptance and context safety before any state reaches the provider. All publish and settlement observations use that section's durable check intent. An acquisition failure permits a disclosure-only turn only when no checked intent remains unresolved and all other safety and provider authority validates. A complete validated exit-1 diagnostic can clear its uninterrupted check and carry its classified failure in the block, provided it did not establish a rejection or another safety obligation; a failure before any check is armed can likewise carry a `supervisor` classification after safe readback. A child deadline, capture overflow, abnormal exit, unparseable or shape-invalid reply, or failed dependent publication after a check is armed leaves that intent unresolved, so no provider input, including disclosure-only input, is admitted until reconciliation. Resolve an uncertain arm publication from durable bytes before selecting either branch. The same distinction applies to the extra `-RequireRecord` transaction and startup acquisition. Four rules govern it:
 
-- The runtime must always hold the state the core last consumed. It passes `-RequireRecord` on the first attempt when its journal holds no uncompacted state-bearing event. When a receipt says `unchanged` but its `target` identity differs from the state of the newest state-bearing event, the runtime's copy is stale (the bridge may have consumed in between), so it runs one more transaction with `-RequireRecord` before the turn proceeds.
+- The runtime must always hold the state the core last consumed. It passes `-RequireRecord` on the first attempt when its journal holds no uncompacted state-bearing event. When a receipt says `unchanged` but its `target` identity differs from the state of the newest state-bearing event, the runtime's copy is stale (the bridge may have consumed in between), so it runs one more transaction with `-RequireRecord` before the turn proceeds. The snapshot that results carries the mark that Unseen baseline under [Journal](#journal) describes.
 - A receipt whose `game` differs from the configured one sets the journal fault `adapterMismatch`.
 - A version change is a reset point. When a receipt's `schemaVersion` or `adapterVersion` differs from that of any unacknowledged event, the runtime runs the stream repair with cause `versionChange`. When a publish or a settlement ends `outbox` / `outbox-record-invalid`, or any settlement ends `settlement` / `settlement-quarantined` outside a running repair, it runs the stream repair with cause `coreRejected`.
 - While a journal fault is set the runtime runs no acquisition at all: nothing further is consumed, so nothing can be lost behind the fault.
@@ -241,7 +241,7 @@ This failure distinction applies to runtime-hosted startup and interaction publi
 
 ### Journal
 
-One journal event is one file with exactly these fields:
+One journal event is one file with exactly these fields, of which only `unseenBaseline` is optional:
 
 ```jsonc
 {
@@ -266,11 +266,14 @@ One journal event is one file with exactly these fields:
   "acceptance": null,                // null | { journalId, eventId, generation }; positive exact-byte evidence
   "acknowledgedAt": null,            // set when the event is acknowledged
   "compacted": false,
+  "unseenBaseline": true,            // optional, present only when true; see Unseen baseline
   "payload": { /* the record's baseline, sourceFloor, refresh, warnings, baselineReset, diff, and state */ }
 }
 ```
 
 The field names it shares with the Session focus event envelope are the same names, so the Domain host slice extends this envelope with `projectionRevision` and `projection` instead of replacing it. The event file is also the delivery-ledger entry for its outbox record: appending the event and recording the outbox identity are one atomic write, so the pattern's "appended but not yet marked" crash state cannot occur for this family.
+
+**Unseen baseline.** Every record names the state that its diff starts from, in `baseline`. When the drain appends a record whose `baseline` is not null and is not the state of the journal's newest uncompacted event, the runtime sets `unseenBaseline: true` on the event. That happens when a bridge session consumed changes while the bridge owned consumption. If no newer save exists after the hand-over, the event is a `state.snapshot` with an empty diff. If a newer save exists, it is a `state.consumed` event whose diff starts from the bridge's last state. The first event of an empty journal gets the mark in the same way when the bridge handed over consumption after it had consumed state. The runtime cannot know what the bridge consumed, so the mark says only that changes before the event may be missing. The runtime adds no changes, starts no repair and applies the ordinary acceptance rules. A `state.resync` never gets the mark, and neither does a record that a repair or a retained handoff brings back, because the repair's `resync` already discloses missing history. The runtime makes the comparison once, when it appends the event, because compaction can later remove the payload of the preceding event. Every rewrite must keep the mark, and the event carries it in each context block until a turn acknowledges the event. The mark is absent from events that earlier releases wrote, and the runtime reads those events as unmarked.
 
 #### Payload integrity and lossless transport
 
@@ -599,7 +602,7 @@ This contract governs the coordinator's core-state records. The claim sweep cove
   "operational": { "state": "current", "warnings": [] }, // unknown | current; independent of events
   "correction": null,                // null | { correctionId, reason }; pending context correction
   "degraded": null,                  // null | "eventTooLarge" | "stateTooLarge"
-  "events": [ { "eventId": "...", "sequence": 7, "type": "state.consumed", "redelivery": false, "baselineReset": false, "warnings": [], "diff": { /* 7.2 diff, or null */ } } ],
+  "events": [ { "eventId": "...", "sequence": 7, "type": "state.consumed", "redelivery": false, "baselineReset": false, "warnings": [], "diff": { /* 7.2 diff, or null */ } } ], // a marked event also has "unseenBaseline": true
   "state": { /* 6.1 digest */ }      // or null
 }
 ```
@@ -645,6 +648,7 @@ The recovery claim sweep covers window/capacity, `contextExhausted`, `prompt_too
 - The session performs no state acquisition and runs no command; the runtime has already acquired for this turn.
 - `events` are the consumed changes since the last acknowledged turn, oldest first, and the standing notice, baseline-reset, research-cache, and guidance rules apply to them in order. An event marked `redelivery` may already have been shown and is not announced as new twice.
 - A `state.snapshot` event reports no change by construction and only supplies the current state. A `state.resync` event, like `baselineReset: true`, means changes since the previous read may be missing, and the session says so.
+- An event with `unseenBaseline: true` starts from a state that the runtime never recorded, so another session may have consumed changes before it. The session says that changes before the event may be missing, even when the event's diff is empty, and does not guess what they were.
 - `state` is the current admitted digest when present. When absent, the last state applies only if this block's freshness, operational and context-safety rules permit guidance; a pending validation or correction never authorizes an older-state fallback.
 - A non-null `correction` requires disclosure that earlier state-based guidance may be unreliable. Reconcile state-derived research-cache claims against positively accepted current state before relying on them; missing state permits only disclosure and non-state chat.
 - `sessionOpening: true` marks the first guidance answer of a session, which opens with the situation brief.

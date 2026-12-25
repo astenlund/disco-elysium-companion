@@ -11,7 +11,7 @@ import { FilePublisher } from '../files.ts';
 import { readFileHashes } from '../file-hashes.ts';
 import type { InstanceGuard } from '../guard.ts';
 import type { ProcessIdentities } from '../identity.ts';
-import { Journal, type JournalEvent, type JournalSnapshot, type JournalTransaction } from '../journal.ts';
+import { Journal, newestState, type JournalEvent, type JournalSnapshot, type JournalTransaction } from '../journal.ts';
 import { eventRewriteMetadata, hasCurrentAcceptance, logicalOutboxSequence, type EventDescription } from '../journal-records.ts';
 import { stringifyJson } from '../json.ts';
 import { OperationStore, requireRepair, type StoredOperation, type OperationInventory } from '../operations.ts';
@@ -31,7 +31,6 @@ import { ResourceAuthority } from './resources.ts';
 import { deferredCarryAuthority, hasCarryAuthority, hasProviderAuthority, hasSafetyRecordAuthority } from './provider-authority.ts';
 import { mergeHandoff } from './handoffs.ts';
 import { allocateUniqueToken } from './tokens.ts';
-import { newestState } from './acquisition-policy.ts';
 
 interface SafetyObservation {
   readonly safety: StoredDocument<StateSafety> | null;
@@ -446,7 +445,7 @@ export class Kernel {
               neededRepair = { cause: 'lostJournal', journal: before };
               break;
             }
-            let appended = await transaction.append(record.bytes, record.metadata.sequence, undefined, record.receipt);
+            let appended = await transaction.append(record.bytes, record.metadata.sequence, undefined, record.receipt, owningRepair !== null || handoff !== undefined);
             if (handoff !== undefined) {
               requireControl(handoff.payloadBindingSha256 !== null && handoff.payloadBindingSha256 === appended.metadata.payloadBindingSha256);
               appended = await transaction.rewrite(appended, current => ({ ...eventRewriteMetadata(current), acceptance: handoff.acceptance, attemptRef: handoff.attemptRef }));

@@ -91,6 +91,18 @@ describe('journal control and acknowledgement boundaries', () => {
     assert.throws(() => event(1, { type: 'state.resync', coreRepairOperationId: null }), JournalDocumentError);
   });
 
+  it('keeps the unseen baseline mark through every rewrite and accepts an event without it', () => {
+    const marked = event(1, { unseenBaseline: true });
+    assert.equal(marked.unseenBaseline, true);
+    assert.equal(eventRewriteMetadata(marked).unseenBaseline, true);
+    const settled = decideSettlement(marked, eventSettlementBinding(marked), { success: true, value: 'already-settled' }, 'b'.repeat(32));
+    assert.ok(settled.kind === 'accept');
+    assert.equal(settled.metadata.unseenBaseline, true);
+    assert.equal('unseenBaseline' in event(1), false);
+    assert.throws(() => event(1, { unseenBaseline: false }), JournalDocumentError);
+    assert.throws(() => event(1, { unseenBaseline: true, type: 'state.resync', coreRepairOperationId: 'core-repair' }), JournalDocumentError);
+  });
+
   it('acknowledges only a contiguous matching prefix in the current generation', () => {
     const sent = [event(1), event(2), event(3)];
     const current = new Map(sent.map(item => [item.sequence, item]));

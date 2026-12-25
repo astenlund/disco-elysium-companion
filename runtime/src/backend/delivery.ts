@@ -3,7 +3,7 @@ import { capacityTransitions, firstCapacityRefusal, RuntimeCapacityError, type C
 import { Deadline, DeadlineExceededError } from '../deadline.ts';
 import type { CoreResult, PublishReceipt } from '../core-client.ts';
 import { hasCurrentAcceptance } from '../journal-records.ts';
-import { journalFailureReason, SentMarkPublicationError, type JournalEvent, type JournalSnapshot } from '../journal.ts';
+import { journalFailureReason, newestState, SentMarkPublicationError, type JournalEvent, type JournalSnapshot } from '../journal.ts';
 import { isObject, stringifyJson, utcNow } from '../json.ts';
 import { effectivelyUnfinished } from '../operation-records.ts';
 import { operationallyCurrent } from '../operational.ts';
@@ -17,7 +17,7 @@ import { recoveryFingerprint } from '../window-recovery.ts';
 import { PendingStateCheckError, type AcknowledgementOptions, type BackendInteraction, type DeliveryHandle, type DeliveryPreview, type DeliverySnapshot, type Freshness, type ProviderIdentity, type SendContext } from './api.ts';
 import { Kernel } from './kernel.ts';
 import { reconcileAcknowledgedRecovery } from './recovery-disclosure.ts';
-import { acquireWithPolicy, newestState } from './acquisition-policy.ts';
+import { acquireWithPolicy } from './acquisition-policy.ts';
 
 interface SnapshotState { readonly public: DeliverySnapshot; readonly events: readonly JournalEvent[]; readonly state: JournalEvent | null; readonly journalId: string | null; readonly cursor: number; readonly sent: number; readonly safetySha256: string; readonly correction: { readonly correctionId: string; readonly reason: string } | null; readonly awaitingDisclosure: boolean }
 interface PreviewState { readonly snapshot: SnapshotState; readonly binding: AgentSessionBinding; readonly request: Record<string, unknown>; readonly relevanceFingerprint: string }

@@ -1,5 +1,5 @@
 import { isOpaqueToken } from './identity.ts';
-import { asInt64, asInteger, hasExactKeys, isCanonicalUtc, isLowerHex, type ControlInt64, type JsonValue } from './json.ts';
+import { asInt64, asInteger, hasExactKeys, isCanonicalUtc, isLowerHex, isObject, type ControlInt64, type JsonValue } from './json.ts';
 
 export const journalConsumerId = 'agent-session';
 export type StateEventType = 'state.consumed' | 'state.snapshot' | 'state.resync';
@@ -52,6 +52,8 @@ export interface EventMetadata {
   readonly acceptance: Acceptance | null;
   readonly acknowledgedAt: string | null;
   readonly compacted: boolean;
+  /** Present only when the event starts from a state that the journal did not hold as its newest when it was appended. */
+  readonly unseenBaseline?: true;
 }
 
 export interface EventDescription extends EventMetadata {
@@ -118,8 +120,15 @@ export function parseAttemptReference(value: JsonValue | undefined): AttemptRefe
 
 const eventMetadataFields = ['eventVersion', 'journalId', 'sequence', 'eventId', 'type', 'occurredAt', 'runtimeInstanceId', 'adapter', 'adapterBindingEpoch', 'principal', 'logicalOutboxId', 'recordSha256', 'coreRepairOperationId', 'attemptRef', 'schemaVersion', 'adapterVersion', 'settlement', 'acceptance', 'acknowledgedAt', 'compacted'] as const;
 
+function metadataFieldsOf(value: JsonValue): readonly string[] {
+  return isObject(value) && Object.hasOwn(value, 'unseenBaseline') ? [...eventMetadataFields, 'unseenBaseline'] : eventMetadataFields;
+}
+
 export function parseEventMetadata(value: JsonValue): EventMetadata {
-  requireValue(hasExactKeys(value, eventMetadataFields));
+  const fields = metadataFieldsOf(value);
+  requireValue(hasExactKeys(value, fields));
+  const unseenBaseline = fields.length > eventMetadataFields.length;
+  requireValue(!unseenBaseline || value['unseenBaseline'] === true && value['type'] !== 'state.resync');
   const sequence = asInteger(value['sequence']);
   const schemaVersion = asInt64(value['schemaVersion']);
   const adapterVersion = asInt64(value['adapterVersion']);
@@ -140,13 +149,15 @@ export function parseEventMetadata(value: JsonValue): EventMetadata {
     runtimeInstanceId: value['runtimeInstanceId'], adapter: value['adapter'], adapterBindingEpoch: value['adapterBindingEpoch'], principal: value['principal'],
     logicalOutboxId: value['logicalOutboxId'], recordSha256: value['recordSha256'], coreRepairOperationId: repair as string | null, attemptRef,
     schemaVersion, adapterVersion, settlement: value['settlement'], acceptance, acknowledgedAt: value['acknowledgedAt'], compacted: value['compacted'],
+    ...(unseenBaseline ? { unseenBaseline: true as const } : {}),
   });
 }
 
 // This consumes the codec's bounded control projection, never an event payload.
 export function parseEventDescription(value: JsonValue): EventDescription {
-  requireValue(hasExactKeys(value, [...eventMetadataFields, 'payloadBindingSha256', 'targetIdentitySha256', 'stateGeneratedAt']));
-  const metadata = parseEventMetadata(Object.fromEntries(eventMetadataFields.map(field => [field, value[field]!])));
+  const fields = metadataFieldsOf(value);
+  requireValue(hasExactKeys(value, [...fields, 'payloadBindingSha256', 'targetIdentitySha256', 'stateGeneratedAt']));
+  const metadata = parseEventMetadata(Object.fromEntries(fields.map(field => [field, value[field]!])));
   const target = value['targetIdentitySha256'];
   const generated = value['stateGeneratedAt'];
   requireValue(isLowerHex(value['payloadBindingSha256'], 64) && (metadata.compacted ? target === null && generated === null : isLowerHex(target, 64) && isCanonicalUtc(generated)));
