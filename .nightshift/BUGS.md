@@ -37,6 +37,12 @@ This bug has low priority, because it was seen only once. On 2026-12-24, during 
 
 **Requires:** none.
 
+### A session reopened with /resume is not told about changes that another session received
+
+The runtime keeps one acknowledged position for the whole journal, not one for each provider session. When the player works in session A, then opens session B, and B's turn acknowledges new events, a later `/resume` of A receives the current state but not those events. The block that A receives has an empty `events` list, `sessionOpening: false` and no correction, so nothing tells A that the game changed since its own last turn. A can then answer that nothing changed, or rely on older statements in its own history, although the state in the block is correct. The controller of Nightshift run 9e826481 found this on 2026-12-25 by reading `runtime/src/backend/delivery.ts` and `runtime/src/provider-lifecycle.ts`; nobody has reproduced it. A fix must let the resumed session say that another session received changes in between. The `unseenBaseline` mark on an event does not cover this case, because no event reaches the resumed session.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
