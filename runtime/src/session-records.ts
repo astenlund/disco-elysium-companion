@@ -1,5 +1,5 @@
 import { controlFields, controlHash, controlInteger, controlList, controlToken, controlUtc, requireControl } from './control-values.ts';
-import type { JsonValue } from './json.ts';
+import { isObject, type JsonValue } from './json.ts';
 
 export const sessionIndexLimit = 32;
 export interface AgentSessionBinding {
@@ -11,6 +11,8 @@ export interface AgentSessionBinding {
   readonly needsState: boolean;
   readonly instructionsSha256: string;
   readonly stateGeneration: string;
+  /** The journal's acknowledged sequence after the session's last acknowledged turn; absent until the session has one. */
+  readonly acknowledgedSequence?: number;
 }
 export interface SessionIndexEntry extends AgentSessionBinding { readonly lastBoundAt: string }
 export interface AgentSessionIndex { readonly agentSessionIndexVersion: 1; readonly sessions: readonly SessionIndexEntry[] }
@@ -18,12 +20,17 @@ export type NamedSessionAdmission = { readonly result: 'admitted'; readonly bind
 
 const bindingFields = ['agentSessionVersion', 'providerId', 'providerSessionId', 'createdAt', 'turnsCompleted', 'needsState', 'instructionsSha256', 'stateGeneration'] as const;
 
+function bindingFieldsOf(value: JsonValue): readonly string[] {
+  return isObject(value) && Object.hasOwn(value, 'acknowledgedSequence') ? [...bindingFields, 'acknowledgedSequence'] : bindingFields;
+}
+
 export function parseSessionBinding(value: JsonValue): AgentSessionBinding {
-  const item = controlFields(value, bindingFields);
+  const item = controlFields(value, bindingFieldsOf(value));
   requireControl(controlInteger(item['agentSessionVersion']) === 1 && typeof item['needsState'] === 'boolean');
   return Object.freeze({ agentSessionVersion: 1, providerId: controlToken(item['providerId']), providerSessionId: controlToken(item['providerSessionId']),
     createdAt: controlUtc(item['createdAt']), turnsCompleted: controlInteger(item['turnsCompleted']), needsState: item['needsState'],
-    instructionsSha256: controlHash(item['instructionsSha256']), stateGeneration: controlHash(item['stateGeneration'], 32) });
+    instructionsSha256: controlHash(item['instructionsSha256']), stateGeneration: controlHash(item['stateGeneration'], 32),
+    ...(item['acknowledgedSequence'] === undefined ? {} : { acknowledgedSequence: controlInteger(item['acknowledgedSequence']) }) });
 }
 
 export function parseSessionIndex(value: JsonValue): AgentSessionIndex {
@@ -31,7 +38,7 @@ export function parseSessionIndex(value: JsonValue): AgentSessionIndex {
   requireControl(controlInteger(item['agentSessionIndexVersion']) === 1);
   const identities = new Set<string>();
   const sessions = controlList(item['sessions'], value => {
-    const entry = controlFields(value, [...bindingFields, 'lastBoundAt']);
+    const entry = controlFields(value, [...bindingFieldsOf(value), 'lastBoundAt']);
     const { lastBoundAt, ...rest } = entry;
     const binding = parseSessionBinding(rest);
     const identity = JSON.stringify([binding.providerId, binding.providerSessionId]);

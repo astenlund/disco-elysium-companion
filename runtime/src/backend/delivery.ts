@@ -19,10 +19,18 @@ import { Kernel } from './kernel.ts';
 import { reconcileAcknowledgedRecovery } from './recovery-disclosure.ts';
 import { acquireWithPolicy } from './acquisition-policy.ts';
 
-interface SnapshotState { readonly public: DeliverySnapshot; readonly events: readonly JournalEvent[]; readonly state: JournalEvent | null; readonly journalId: string | null; readonly cursor: number; readonly sent: number; readonly safetySha256: string; readonly correction: { readonly correctionId: string; readonly reason: string } | null; readonly awaitingDisclosure: boolean }
+interface SnapshotState { readonly public: DeliverySnapshot; readonly events: readonly JournalEvent[]; readonly state: JournalEvent | null; readonly journalId: string | null; readonly cursor: number | null; readonly sent: number; readonly safetySha256: string; readonly correction: { readonly correctionId: string; readonly reason: string } | null; readonly awaitingDisclosure: boolean }
 interface PreviewState { readonly snapshot: SnapshotState; readonly binding: AgentSessionBinding; readonly request: Record<string, unknown>; readonly relevanceFingerprint: string }
 interface OpaqueFallback { readonly text: string; readonly candidate: ContextCandidate }
 interface HandleState extends PreviewState { optionalMarkCapacity?: CapacityStatus; markAttempted?: boolean; relevanceFingerprint: string; prepared: PreparedContext; candidate: ContextCandidate; fallback: OpaqueFallback | null; forceRedelivery: boolean; disclosure: boolean; sent: boolean; discarded: boolean }
+
+/**
+ * Whether the journal's acknowledged position differs from the one that the session's last acknowledged turn left. Another
+ * session may then have received events that this one never gets.
+ */
+function mayHaveMissedChanges(binding: AgentSessionBinding, cursor: number | null): boolean {
+  return binding.acknowledgedSequence !== undefined && cursor !== null && binding.acknowledgedSequence !== cursor;
+}
 
 function contextRelevance(preview: ContextPreview, fallback: string): string {
   const candidate = preview.candidates.find(item => item.stateIncluded) ?? preview.candidates[0];
@@ -182,7 +190,7 @@ export class DeliveryCoordinator {
     const publicValue: DeliverySnapshot = Object.freeze({ interaction: Object.freeze({ ...interaction }), generation: safety.value.generation, disclosureOnly, freshness: Object.freeze(freshness),
       relevanceFingerprint: recoveryFingerprint(safety.value.generation, state?.metadata.payloadBindingSha256 ?? '', ...unacknowledged.map(event => event.metadata.payloadBindingSha256)) });
     const internal: SnapshotState = { public: publicValue, events: disclosureOnly ? [] : unacknowledged, state: disclosureOnly ? null : state,
-      journalId: journal?.header.status === 'valid' ? journal.header.value.journalId : null, cursor: journal?.cursor.status === 'valid' ? journal.cursor.value.lastAckedSequence : 0,
+      journalId: journal?.header.status === 'valid' ? journal.header.value.journalId : null, cursor: journal?.cursor.status === 'valid' ? journal.cursor.value.lastAckedSequence : null,
       sent: journal?.cursor.status === 'valid' ? Math.max(journal.cursor.value.lastSentSequence, k.sentMark) : k.sentMark, safetySha256: safety.sha256,
       correction: safety.value.correction === null ? null : { correctionId: safety.value.correction.correctionId, reason: safety.value.correction.reason },
       awaitingDisclosure: safety.value.recoveryWitness?.phase === 'awaitingDisclosure' };
@@ -202,7 +210,7 @@ export class DeliveryCoordinator {
       journalId: source.journalId, game: k.scope.game, principal: k.scope.principal,
       template: { companionTurnContextVersion: 1, interactionId: snapshot.interaction.interactionId, requestReceivedAt: snapshot.interaction.requestReceivedAt, sessionOpening: binding.turnsCompleted === 0,
         freshness: { state: snapshot.freshness.state === 'fresh' ? 'fresh' : 'failed', class: snapshot.freshness.class, reason: snapshot.freshness.reason, lastGoodGeneratedAt: snapshot.freshness.lastGoodGeneratedAt },
-        operational: k.operational.current, correction: source.correction },
+        operational: k.operational.current, correction: source.correction, ...(mayHaveMissedChanges(binding, source.cursor) ? { possibleMissedChanges: true } : {}) },
       events: source.events.map(event => ({ sequence: event.metadata.sequence, sha256: event.sha256, redelivery: event.metadata.sequence <= source.sent })),
       state: wanted && source.state !== null ? { sequence: source.state.metadata.sequence, sha256: source.state.sha256 } : null, stateWanted: wanted, shape: null,
       failedBlockBytes: halfPrefixBytes === null ? null : Math.min(4194304, halfPrefixBytes * 2), instructionsSha256: binding.instructionsSha256,
@@ -345,9 +353,11 @@ export class DeliveryCoordinator {
     const sent = state.snapshot.events.slice(0, candidate.eventCount).map(event => event.metadata);
     const acknowledged = await k.journal.acknowledge(sent, handle.snapshot.generation);
     if (acknowledged.length !== sent.length) { return null; }
+    const acknowledgedSequence = sent.at(-1)?.sequence ?? state.snapshot.cursor;
+    requireControl(acknowledgedSequence !== null);
     const openingPermitted = handle.snapshot.freshness.state === 'fresh' && candidate.stateIncluded && candidate.degraded === null && operationallyCurrent(k.operational.current);
     const completed = currentBinding.turnsCompleted === 0 && !openingPermitted ? 0 : currentBinding.turnsCompleted + 1;
-    const updated = await k.sessions.bind({ ...currentBinding, turnsCompleted: completed,
+    const updated = await k.sessions.bind({ ...currentBinding, turnsCompleted: completed, acknowledgedSequence,
       needsState: !options.compactionCapability || options.compactedDuringTurn || !candidate.stateIncluded && currentBinding.needsState || candidate.degraded === 'stateTooLarge' }, k.sessionProof(provider));
     if (state.snapshot.awaitingDisclosure) { await reconcileAcknowledgedRecovery(k, () => this.maintainStorage()); }
     if (openingPermitted) { await this.discharge(state, updated, provider); }

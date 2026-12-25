@@ -359,6 +359,40 @@ describe('codec-owned relevance lifecycle', () => {
     }
   });
 
+  it('marks possibly missed changes only when a readable cursor differs from the position of the session', async () => {
+    const original = ContextPreparer.prototype.preview;
+    let template: Record<string, unknown> = {};
+    ContextPreparer.prototype.preview = async request => { template = (request as { template: Record<string, unknown> }).template; return { candidates: [] }; };
+    try {
+      for (const item of [
+        { name: 'no position', position: {}, journalReadable: true, disclosureOnly: false, mark: undefined },
+        { name: 'the same position', position: { acknowledgedSequence: 1 }, journalReadable: true, disclosureOnly: false, mark: undefined },
+        { name: 'an earlier position', position: { acknowledgedSequence: 0 }, journalReadable: true, disclosureOnly: false, mark: true },
+        { name: 'a position beyond a replaced journal', position: { acknowledgedSequence: 5 }, journalReadable: true, disclosureOnly: false, mark: true },
+        { name: 'a journal that settled too late to be read', position: { acknowledgedSequence: 1 }, journalReadable: false, disclosureOnly: true, mark: undefined },
+      ]) {
+        // Arrange
+        const model = deliveryFixture();
+        const read = model.kernel.journal.read.bind(model.kernel.journal);
+        if (!item.journalReadable) {
+          model.kernel.drain = async () => {
+            // The interaction's one read after the failed drain shares its expired deadline. Later reads have their own.
+            model.kernel.journal.read = async () => { model.kernel.journal.read = read; throw new DeadlineExceededError(); };
+            throw new DeadlineExceededError();
+          };
+        }
+        const snapshot = await model.delivery.acquire({ interactionId: 'missed-changes', requestReceivedAt: now });
+
+        // Act
+        await model.delivery.preview(snapshot, { ...model.binding, ...item.position }, null);
+
+        // Assert
+        assert.equal(snapshot.disclosureOnly, item.disclosureOnly, item.name);
+        assert.equal(template['possibleMissedChanges'], item.mark, item.name);
+      }
+    } finally { ContextPreparer.prototype.preview = original; }
+  });
+
   it('preserves the empty candidate boundary for initial, post-failure and disclosure selection', async () => {
     const model = deliveryFixture();
     const original = ContextPreparer.prototype.preview;

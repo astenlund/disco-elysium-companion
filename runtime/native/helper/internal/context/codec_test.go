@@ -683,3 +683,54 @@ func TestUnseenBaselineReachesEveryShapeAndRedelivery(t *testing.T) {
 		}
 	}
 }
+
+func TestPossibleMissedChangesReachesEveryShapeAndRedelivery(t *testing.T) {
+	// Arrange
+	_, accepted := sampleEvents(t, newPayloadSample(0, false))
+	record := frozenRecord(t, accepted, true)
+	template := func(value string) []byte {
+		return []byte(strings.TrimSuffix(codecTemplate, "}") + `,"possibleMissedChanges":` + value + "}")
+	}
+	degraded := "stateTooLarge"
+	cases := []struct {
+		name     string
+		selected []Selection
+		state    *Record
+		degraded *string
+		omitDiff bool
+	}{
+		{"event and state", []Selection{{Record: record}}, record, nil, false},
+		{"state alone", nil, record, nil, false},
+		{"no state", []Selection{{Record: record}}, nil, &degraded, true},
+	}
+	for _, item := range cases {
+		// Act
+		marked, markedErr := Render(template("true"), item.selected, item.state, generation, item.degraded, item.omitDiff, false, instructions, provider, MaximumBlockBytes)
+		plain, plainErr := Render([]byte(codecTemplate), item.selected, item.state, generation, item.degraded, item.omitDiff, false, instructions, provider, MaximumBlockBytes)
+		if markedErr != nil || plainErr != nil {
+			t.Fatalf("%s: %v, %v", item.name, markedErr, plainErr)
+		}
+		redelivered, err := Redeliver(marked, instructions, provider)
+		if err != nil {
+			t.Fatalf("%s: %v", item.name, err)
+		}
+
+		// Assert
+		for _, block := range [][]byte{marked.Bytes, redelivered.Bytes} {
+			if value := body(t, block).Get("possibleMissedChanges"); value == nil || value.Kind != j.True {
+				t.Fatalf("%s lost the mark", item.name)
+			}
+		}
+		if body(t, plain.Bytes).Get("possibleMissedChanges") != nil {
+			t.Fatalf("%s has a mark that its template lacks", item.name)
+		}
+		if marked.Fingerprint == plain.Fingerprint {
+			t.Fatalf("%s has the same fingerprint with and without the mark", item.name)
+		}
+	}
+	for _, value := range []string{"false", "null", "1"} {
+		if _, err := Render(template(value), nil, record, generation, nil, false, false, instructions, provider, MaximumBlockBytes); !errors.Is(err, j.ErrInvalid) {
+			t.Fatalf("the mark %s answered %v", value, err)
+		}
+	}
+}

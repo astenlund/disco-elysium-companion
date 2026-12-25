@@ -473,11 +473,11 @@
     },
     {
       "path": "runtime/native/helper/internal/context/codec.go",
-      "sha256": "b4951be27ac27103465620295fa4c093a9cf22822dcbb8f8dc0ebfc1f70e9f49"
+      "sha256": "9a7c6d962be9500bdd57132d3de6ccaed5cbb137a9d534a0a6591d332335d25a"
     },
     {
       "path": "runtime/native/helper/internal/context/codec_test.go",
-      "sha256": "121cf0a1d43d372ef4bbbfec9fc805dea9cb5c3a937d2450048aae869e274d8b"
+      "sha256": "65e1e7a014657c95e5ce272a795711d9b076da0b828aa1f185be421cdf308f37"
     },
     {
       "path": "runtime/native/helper/internal/context/fingerprint.go",
@@ -586,8 +586,8 @@
   ],
   "helper": {
     "file": "runtime/native/companion-helper.exe",
-    "bytes": 5010432,
-    "sha256": "3d8a4a21a51a2fca1d7c8e989f2570422d834f53906785f47f65302adc1c4912"
+    "bytes": 5012480,
+    "sha256": "d1d42d7c8d38be59629315fcdfb4a9706c10dd158cbaa41cca79d2e530480b4c"
   },
   "core": {
     "file": "core/companion-core.exe",

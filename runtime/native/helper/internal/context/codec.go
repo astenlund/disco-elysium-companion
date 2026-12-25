@@ -122,7 +122,7 @@ func Render(template []byte, selected []Selection, state *Record, generation str
 		return nil, j.ErrInvalid
 	}
 	out := j.NewObject()
-	for _, field := range templateFields {
+	for _, field := range templateFieldsOf(root) {
 		out.Raw(field, root.Get(field).Raw)
 	}
 	out.NullableString("degraded", degraded)
@@ -181,11 +181,27 @@ func writeEvent(selection Selection, omitDiff, omitWarnings bool) []byte {
 // EventBytes is the encoded length of one carried event.
 func EventBytes(selection Selection) int64 { return int64(len(writeEvent(selection, false, false))) }
 
+// possibleMissedChanges is an optional template member after the others. It is present, and then true, only when the
+// session's last acknowledged turn left another journal position than the present one.
+const possibleMissedChanges = "possibleMissedChanges"
+
+// templateFieldsOf lists the members that one template must have, with the optional member if it is present.
+func templateFieldsOf(root *j.Value) []string {
+	fields := append([]string{}, templateFields...)
+	if root.Get(possibleMissedChanges) != nil {
+		fields = append(fields, possibleMissedChanges)
+	}
+	return fields
+}
+
 func validateTemplate(root *j.Value) error {
 	c := j.Checker{}
-	c.Accept(j.Fields(root, templateFields...))
+	c.Accept(j.Fields(root, templateFieldsOf(root)...))
 	if c.Failed() {
 		return c.Err()
+	}
+	if mark := root.Get(possibleMissedChanges); mark != nil {
+		c.Require(mark.Kind == j.True)
 	}
 	version, err := j.AnyInteger(root.Get("companionTurnContextVersion"))
 	c.Accept(err)

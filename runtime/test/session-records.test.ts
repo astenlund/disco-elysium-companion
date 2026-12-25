@@ -19,6 +19,16 @@ describe('generation-bound session records', () => {
     assert.throws(() => parseSessionIndex(read({ ...index, sessions: Array.from({ length: 33 }, (_, index) => ({ ...binding, providerSessionId: String(index), lastBoundAt: binding.createdAt })) })));
   });
 
+  it('reads records with and without an acknowledged position, and refuses a malformed one', () => {
+    const positioned: AgentSessionBinding = { ...binding, acknowledgedSequence: 7 };
+    assert.deepEqual(parseSessionBinding(read(positioned)), positioned);
+    assert.equal(Object.hasOwn(parseSessionBinding(read(binding)), 'acknowledgedSequence'), false);
+    const index = parseSessionIndex(read(indexCurrentBinding(indexCurrentBinding(null, { ...binding, providerSessionId: 'earlier' }, binding.createdAt), positioned, binding.createdAt)));
+    assert.deepEqual(index.sessions.map(entry => entry.acknowledgedSequence), [undefined, 7]);
+    assert.deepEqual(admitNamedSession(index, 'provider', 'session', binding.stateGeneration, binding.instructionsSha256), { result: 'admitted', binding: positioned });
+    for (const acknowledgedSequence of [-1, 1.5, '7', null]) { assert.throws(() => parseSessionBinding(read({ ...binding, acknowledgedSequence }))); }
+  });
+
   it('keeps obsolete generations ineligible even when another rejection also applies', () => {
     const index = parseSessionIndex(read(indexCurrentBinding(null, binding, binding.createdAt)));
     assert.deepEqual(admitNamedSession(index, 'provider', 'session', 'c'.repeat(32), 'd'.repeat(64)), { result: 'stateInvalidated' });
