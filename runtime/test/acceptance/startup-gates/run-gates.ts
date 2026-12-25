@@ -10,20 +10,16 @@
 //   depends on an earlier fault run, such as a recovery run, records a miss when the filter leaves that fault run out.
 // Each run records a verdict: `met`, or `missed: <reason>` against that run's gate check. Prints one JSON line per run
 // start, end and timeout, and finally the report path; watch-log.mjs follows that output and summarize.mjs reads the report.
-import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { openBackend } from '../../../src/backend/index.ts';
-import { testNativeImages } from '../../support/native-helper.ts';
-import { runCore } from '../../support/stub-adapter.ts';
-import { healthy } from './healthy.ts';
 import { testChildEnvironment } from '../../support/contained-environment.ts';
+import { killTree, prepareCopiedRoot } from './copied-root.ts';
+import { healthy } from './healthy.ts';
 
 type Event = Record<string, unknown>;
 /** A gate check over a finished run's record: null when the run met its gate, otherwise the reason it did not. */
@@ -41,7 +37,6 @@ interface RunOptions {
 const execute = promisify(execFile);
 const newline = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const repository = path.resolve(here, '../../../..');
 const main = path.join(here, 'gate-main.ts');
 const targetScript = path.join(here, 'target-process.ps1');
 const holdScript = path.join(here, 'hold-file.ps1');
@@ -58,67 +53,19 @@ const unsettled = new Set<string>();
 const ran = new Set<string>();
 const only = (process.env['GATES_ONLY'] ?? '').split(',').map(part => part.trim()).filter(part => part !== '');
 const selected = (label: string): boolean => only.length === 0 || label === 'new-save' || only.some(part => label.includes(part));
-const hash = async (location: string): Promise<string> => createHash('sha256').update(await fs.readFile(location)).digest('hex');
 const product = (): NodeJS.ProcessEnv => testChildEnvironment();
-const within = (parent: string, child: string): boolean => { const relative = path.relative(parent, child); return relative === '' || !relative.startsWith('..') && !path.isAbsolute(relative); };
-
-// Admit the save folder.
-const suppliedSaves = process.argv[2];
-if (suppliedSaves === undefined || !path.isAbsolute(suppliedSaves)) { throw new Error('Usage: node run-gates.ts <absolute folder of save copies>'); }
-const saveSource = await fs.realpath(suppliedSaves);
-const liveSaves = (JSON.parse(await fs.readFile(path.join(repository, 'adapters', 'disco_elysium', 'adapter.json'), 'utf8')) as { saveDirectory: string }).saveDirectory;
-const liveSavesReal = await fs.realpath(liveSaves).catch(() => path.resolve(liveSaves));
-if (within(liveSavesReal.toLowerCase(), saveSource.toLowerCase())) { throw new Error('The live save folder is refused; supply a folder of copies.'); }
-// Only files the adapter would read as saves are candidates, so a stray newer file in the folder is never staged.
-const candidates = (await Promise.all((await fs.readdir(saveSource, { withFileTypes: true })).filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.ntwtf.zip'))
-  .map(async entry => ({ name: entry.name, info: await fs.stat(path.join(saveSource, entry.name)) }))))
-  .sort((left, right) => right.info.mtimeMs - left.info.mtimeMs);
-if (candidates.length < 3) { throw new Error('The save folder needs at least three .ntwtf.zip save copies.'); }
-const sourceHashes = await Promise.all(candidates.slice(0, 3).map(async item => hash(path.join(saveSource, item.name))));
 
 // Prepare the copied root.
-const output = path.join(repository, '.tmp', `startup-gates-${randomBytes(4).toString('hex')}`);
-const root = path.join(output, 'root');
+const suppliedSaves = process.argv[2];
+if (suppliedSaves === undefined || !path.isAbsolute(suppliedSaves)) { throw new Error('Usage: node run-gates.ts <absolute folder of save copies>'); }
+const startedAt = new Date().toISOString();
+const copied = await prepareCopiedRoot({ prefix: 'startup-gates', saves: suppliedSaves, saveCount: 3,
+  projectFiles: { 'CLAUDE.md': 'Private copied-root acceptance fixture. Use only supplied state.' + newline } });
+const { output, root, configPath, config, safetyRecord, stagedSaves, stage } = copied;
 const emptyProviderConfig = path.join(output, 'empty-provider-config');
-const reportPath = path.join(output, 'report.json');
-const report: Record<string, unknown> = { root, saveSource, startedAt: new Date().toISOString() };
-await fs.mkdir(root, { recursive: true });
 await fs.mkdir(emptyProviderConfig);
-await fs.mkdir(path.join(root, 'adapters', 'disco_elysium'), { recursive: true });
-await fs.copyFile(path.join(repository, 'adapters', 'disco_elysium', 'adapter.json'), path.join(root, 'adapters', 'disco_elysium', 'adapter.json'));
-await execute('go', ['run', '-C', path.join(repository, 'adapters', 'disco_elysium', 'native'), './install', '-CompanionRoot', root], { windowsHide: true });
-const saveDirectory = path.join(root, 'copied-saves');
-await fs.mkdir(saveDirectory);
-const adapterPath = path.join(root, 'adapters', 'disco_elysium', 'adapter.json');
-const adapter = JSON.parse(await fs.readFile(adapterPath, 'utf8')) as Record<string, unknown>;
-adapter['saveDirectory'] = saveDirectory;
-await fs.writeFile(adapterPath, JSON.stringify(adapter) + newline);
-await fs.mkdir(path.join(root, 'runtime', 'instructions'), { recursive: true });
-const configPath = path.join(root, 'runtime', 'companion.config.json');
-const config = JSON.parse(await fs.readFile(path.join(repository, 'runtime', 'companion.config.json'), 'utf8')) as { watcher: { enabled: boolean } };
-assert.equal(config.watcher.enabled, true);
-await fs.writeFile(configPath, JSON.stringify(config) + newline, { flag: 'wx' });
-await fs.copyFile(path.join(repository, 'runtime', 'instructions', 'runtime-mode.md'), path.join(root, 'runtime', 'instructions', 'runtime-mode.md'));
-await fs.writeFile(path.join(root, 'CLAUDE.md'), 'Private copied-root acceptance fixture. Use only supplied state.' + newline, { flag: 'wx' });
-await runCore(root, 'consumer', '-Owner', 'runtime');
-await runCore(root, 'consumer', '-Owner', 'bridge', '-DeliveryConfirmed');
-const backend = await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImages: await testNativeImages() });
-const handover = await backend.startup({ kind: 'consumer', owner: 'runtime', abandonUndelivered: false });
-assert.equal(handover.consumerResult?.success, true);
-const safetyRecord = path.join(backend.scope.dataRoot, 'state-safety.json');
-await backend.shutdown(true);
-
-const stagedSaves: { name: string; sha256: string; mtimeMs: number }[] = [];
-/** Copies the supplied save at `index` (newest first) into the root, keeping its time or stamping it now so it is newest. */
-async function stage(index: number, now: boolean): Promise<void> {
-  const source = candidates[index]!;
-  const target = path.join(saveDirectory, source.name);
-  await fs.copyFile(path.join(saveSource, source.name), target, fs.constants.COPYFILE_EXCL);
-  const when = now ? new Date() : source.info.mtime;
-  await fs.utimes(target, when, when);
-  stagedSaves.push({ name: source.name, sha256: await hash(target), mtimeMs: (await fs.stat(target)).mtimeMs });
-}
-await stage(0, false);
+const reportPath = path.join(output, 'report.json');
+const report: Record<string, unknown> = { root, saveSource: copied.saveSource, startedAt };
 
 // Run helpers.
 const runs: Event[] = [];
@@ -130,8 +77,6 @@ async function act(subcommand: 'publish' | 'settle', action: 'kill' | 'suspend',
   if (text === '') { return { found: null, helper: 'silent' }; }
   try { return JSON.parse(text) as Event; } catch { return { found: null, helper: 'unreadable', output: text.slice(0, 400) }; }
 }
-
-const killTree = (pid: number | undefined): Promise<unknown> => pid === undefined ? Promise.resolve() : execute('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => undefined);
 
 async function run(label: string, args: string[], options: RunOptions = {}): Promise<Event> {
   if (!selected(label)) { console.log(JSON.stringify({ label, event: 'skipped' })); return { label, skipped: true }; }
@@ -383,11 +328,7 @@ if (selected('status-only-safety-held')) {
 }
 await run('restart-after-status-only-safety-held', ['chat', '0'], { env: awaitHealthy, expect: recoveryHealthy, after: 'status-only-safety-held' });
 
-report['stagedUnchanged'] = await Promise.all(stagedSaves.map(async save => {
-  const location = path.join(saveDirectory, save.name);
-  return (await hash(location)) === save.sha256 && (await fs.stat(location)).mtimeMs === save.mtimeMs;
-}));
-report['sourcesUnchanged'] = (await Promise.all(candidates.slice(0, 3).map(async (item, index) => (await hash(path.join(saveSource, item.name))) === sourceHashes[index]))).every(Boolean);
+Object.assign(report, await copied.unchanged());
 report['finishedAt'] = new Date().toISOString();
 await fs.writeFile(reportPath, JSON.stringify({ ...report, runs, stagedSaves }, null, 2) + newline);
 console.log(JSON.stringify({ report: reportPath, sourcesUnchanged: report['sourcesUnchanged'], stagedUnchanged: report['stagedUnchanged'] }));
