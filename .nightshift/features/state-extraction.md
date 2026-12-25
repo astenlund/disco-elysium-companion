@@ -629,7 +629,7 @@ The execution runtime owns one outer walk supervisor; the future TUI never parse
 
 A refused option is reported before the walk starts, and never with the `find-span:` frame. The line begins with `companion-core last-eventful-span:` for an unknown, repeated or incomplete option, and with `companion-core: -` and the option's name for a bound that is not a whole number in the Int32 range. Machine hosts omit the bounds or pass whole numbers in the Int32 range. Any exit 1 without a valid `find-span: [class]` frame and optional validated warning line is a local `[protocol]` enrichment failure, never a dry walk result.
 
-Downstream: the exploring TUI companion-app feature (FEATURES.md, features/ tui-companion-app.md) plans an automated idle-aware recap that would invoke this command and consume this JSON contract; contract changes should keep that consumer in mind.
+Downstream: the TUI companion-app feature (FEATURES.md, features/ tui-companion-app.md) plans an automated idle-aware recap that would invoke this command and consume this JSON contract; contract changes should keep that consumer in mind.
 
 ### 7.5 Game-turn acquisition: validated host entry and consuming transaction
 

@@ -1,10 +1,8 @@
----
-status: exploring
----
-
 # Coordinator whole-turn latency
 
 This is a deferred design question from Nightshift run cffcf94d-49be-4cab-afcb-3fad1dabfd95. The user chose to track it after the dark coordinator MVP.
+
+On 2026-12-25 the user graduated this draft as the quick win "Whole-turn latency measurement" in [QUICK_WINS.md](../QUICK_WINS.md). That entry covers only the measurement. The user chooses a target or retires the topic after it, and any optimization is separate work.
 
 The evidence below is the original finding. Time-dependent wording refers to its review snapshot and must be checked against current files before design work.
 
@@ -20,4 +18,4 @@ The private selected-image fixture recorded in [selected-image fixture evidence]
 
 Track a separate whole-turn latency investigation after MVP acceptance. Measure clean and recovery interactions with actual phase boundaries and representative retained history, distinguish mandatory safety work from repeated native helper starts, agree a player-facing latency target, then design and validate a safe reduction without weakening the fixed settlement gate or current ownership and publication checks.
 
-This draft does not authorize implementation, publication, a real consumer switch, or changes under SaveGames.
+This record does not authorize implementation, publication, a real consumer switch, or changes under SaveGames.

@@ -1,10 +1,8 @@
----
-status: exploring
----
-
 # Coordinator retention checkpoints
 
 This is a deferred design question from Nightshift run cffcf94d-49be-4cab-afcb-3fad1dabfd95. The user chose to track it after the dark coordinator MVP.
+
+On 2026-12-25 the user graduated this draft as the quick win "Retention trigger documentation" in [QUICK_WINS.md](../QUICK_WINS.md). The user chose the second option under "Direction to investigate": the current triggers are an approved exception to the shared rule, and the code does not change.
 
 The evidence below is the original finding. Time-dependent wording refers to its review snapshot and must be checked against current files before design work.
 
@@ -16,4 +14,4 @@ Fresh Fable whole-spec review 840fb9e8 and independent Astra skeptic 9f5083f8 co
 
 Triage a bounded coordinator retention checkpoint rule: either implement coalesced safe post-transition retention with a deciding post-ack fixture and measured cost, or explicitly approve and document a coordinator specialization with its maximum lag/retry path. Preserve 180-day/8,192 constants and all protected-evidence rules; no timer or implicit abandon.
 
-This draft does not authorize implementation, publication, a real consumer switch, or changes under SaveGames.
+This record does not authorize implementation, publication, a real consumer switch, or changes under SaveGames.

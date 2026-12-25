@@ -1,7 +1,3 @@
----
-status: exploring
----
-
 # TUI companion app
 
 A terminal app that presents the companion through the runtime's streaming conversation, state, status, and dialog interfaces, while the runtime manages the agent session and core processes.
@@ -14,13 +10,13 @@ The runtime owns agent and process lifecycle. Adaptive guidance owns research re
 
 ## Candidate slices
 
-These are provisional design seams while the feature remains Exploring. They are not the formal `**Slices:**` block consumed by `/nightshift:ready`.
+The terminal shell is the MVP in the `**Slices:**` block of `FEATURES.md`. The other slices are provisional and deferred, and `/nightshift:ready` does not report them until that block lists them.
 
 ### Terminal shell
 
 Provide streaming chat, live freshness and classified error status, a current state header, a landing brief, and basic native single-select dialogs. Begin with one adapter and a neutral theme. Consume runtime-projected state and interaction events rather than invoking state-core writers directly. Render pending acceptance as unavailable state, retain the runtime's pending context correction in hydration/attach, stop invalidated streams and dialogs, and disclose that already shown state-based guidance may be unreliable. Resume respects the runtime's safety generation: an invalidated provider history requires a clean session, including after restart or compaction.
 
-This is the likely TUI MVP once the runtime coordinator contract is firm.
+The user graduated this slice as the MVP on 2026-12-25, after the runtime coordinator had shipped. The runtime runs inside the TUI's process, as [Known costs and open questions](#known-costs-and-open-questions) records. `SessionHostV1` reports the runtime's status but no game state, so this slice also extends the runtime to supply the day, time, location, vitals and money that the header shows. The TUI does not read these values from the state core itself. Before implementation of the landing brief, the user decides whether the MVP includes the walk-back to the last eventful save that the idle-aware recap below describes. Before implementing the brief, specify which component produces it and how that component receives the admitted information it needs. This design question applies with or without the walk-back.
 
 ### Advanced dialogs and session-plan pane
 
@@ -56,11 +52,11 @@ Promotion rendering and end-to-end promotion behavior remain inert until the Ses
 
 ### Deferred seeded focus management continuation
 
-Add capability-gated rename and removal controls for seeded canonical focus entries while preserving picker order and the provider's Balanced reset behavior when the active entry is removed. This is a downstream presentation continuation: it consumes the headless seeded management contract and never becomes a dependency of the headless focus domain. Without the advertised provider capability, the TUI hides or disables these controls and does not emulate management locally. It remains deferred and non-parser-visible while this parent is Exploring.
+Add capability-gated rename and removal controls for seeded canonical focus entries while preserving picker order and the provider's Balanced reset behavior when the active entry is removed. This is a downstream presentation continuation: it consumes the headless seeded management contract and never becomes a dependency of the headless focus domain. Without the advertised provider capability, the TUI hides or disables these controls and does not emulate management locally. It remains deferred and non-parser-visible until the `**Slices:**` block lists it.
 
 ### Deferred promoted focus management continuation
 
-Add the corresponding capability-gated rename and removal controls for promoted canonical entries after the Promotion domain and active-selection conversion and seeded management continuations graduate. Without the advertised provider capability, the TUI hides or disables these controls and does not emulate management locally. It remains deferred and non-parser-visible while this parent is Exploring.
+Add the corresponding capability-gated rename and removal controls for promoted canonical entries after the Promotion domain and active-selection conversion and seeded management continuations graduate. Without the advertised provider capability, the TUI hides or disables these controls and does not emulate management locally. It remains deferred and non-parser-visible until the `**Slices:**` block lists it.
 
 Maintenance invariant: any change to the shared focus command, projection, capability, or event contract must inspect and update the linked slice in the other feature in the same change.
 
@@ -111,5 +107,5 @@ The decisive interaction pattern: a TUI is summonable as a fullscreen drop-down 
 - The current setup gets the full interactive Claude Code environment free (skills, memory, conversation continuity). An SDK host recreates only what it configures: system prompt, allowed tools, and the companion CLAUDE.md need explicit wiring. Straightforward, but that is where the effort goes.
 - The user intends to split dev and exec workflows (developing the companion vs. using it during play) either when building the TUI or before it; the app is naturally the exec side of that split. The app defaults to Sonnet at medium effort (the machinery does the heavy lifting; latency is the felt experience; spoiler discipline rules out the smallest tier) and offers a "think harder" mode, a keybinding that bumps to Opus at high effort for open judgment calls like build walkthroughs. Decided 2026-08-08: the bump is per-question and auto-reverts; a sticky bump would silently tax every subsequent quick question. Dev sessions stay on the strong tier.
 - Auth is settled: the primary Agent SDK provider reuses the existing `claude /login` OAuth, with no second auth surface; alternate providers bring their own endpoint and key resolution. The route was confirmed on 2026-10-05 with two qualifications recorded in the runtime feature's [Claude Agent SDK provider](companion-execution-runtime.md#claude-agent-sdk-provider) section: a real-request probe is the implementation plan's first step, with a long-lived token as the fallback, and the SDK documentation's statement about claude.ai login in third-party products was weighed by the owner for this personal tool.
-- Open, and owned by this draft: whether the TUI needs a runtime process that outlives it. The coordinator MVP runs the runtime in its client's process, so closing the client ends the runtime, and the pattern's process-recovery rule allows that until some slice adds a background process and a client transport (decided 2026-10-05). If the TUI wants state kept fresh, sessions watched, or notices queued while it is closed, that slice has to be named and added to the runtime feature before the terminal shell graduates.
+- Decided by the user on 2026-12-25: the TUI does not need a runtime process that outlives it. The runtime runs in the TUI's process, so closing the TUI ends the runtime, which the pattern's process-recovery rule allows. The cost is that the runtime keeps no state fresh, watches no session and queues no notices while the TUI is closed. If the TUI needs any of these later, add a slice with a background process and a client transport to the runtime feature.
 - Still open: whether the watcher-derived save-event stream should proactively surface notable changes in the UI between questions (that is a runtime notice-delivery decision, not a TUI one).

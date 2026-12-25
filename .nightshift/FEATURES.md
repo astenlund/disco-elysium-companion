@@ -125,9 +125,23 @@ Declare what kind of progress the player wants now through a runtime-scoped focu
 
 - **Preset focus domain (MVP).** Own the durable finite-capacity canonical catalog and finite serialized wire and comparator representations with typed fail-closed overflow outcomes, plus runtime-transient active selection; support balanced and canonical-ID selection through explicit conversation and runtime commands when a current play-session ID is available; apply startup, session-end, and eight-hour inactivity resets; and expose the provider-neutral focus projection, including typed chat keepalive events.
 
-All non-MVP Session focus slices remain deferred while their exploratory upstream contracts are not graduated, including guidance integration, ad hoc activation, semantic comparison, promotion domain, Promotion delivery and restart rebind, TUI integration, Seeded focus management, and Promoted focus management. Their directional designs and dependency order remain in [Session focus](features/session-focus.md); deferred continuations, including management controls, are not parser-visible work units until graduation.
+While Adaptive Guidance remains Exploring and the TUI's focus slices remain deferred, all non-MVP Session focus slices remain deferred, including guidance integration, ad hoc activation, semantic comparison, promotion domain, Promotion delivery and restart rebind, TUI integration, Seeded focus management, and Promoted focus management. Their directional designs and dependency order remain in [Session focus](features/session-focus.md); deferred continuations, including management controls, are not parser-visible work units until graduation.
 
 **Requires:** [Companion execution runtime: Domain command and projection host](features/companion-execution-runtime.md).
+
+## Presentation
+
+### [TUI companion app](features/tui-companion-app.md)
+
+Wrap the companion runtime in a terminal interface that replaces the plain text chat. The runtime runs inside the TUI's process, so closing the TUI also ends the runtime (decided by the user on 2026-12-25). The runtime therefore keeps no state fresh and queues no notices while the TUI is closed.
+
+**Slices:**
+
+- **Terminal shell (MVP).** Provide streaming chat, live freshness and classified error status, a header with the current state, a landing brief and basic native single-select dialogs, for one adapter with a neutral theme. `SessionHostV1` does not yet carry the game state that the header shows, so this slice also extends the runtime to supply it. Spikes choose between Ink and OpenTUI when the work starts. Before anyone implements the landing brief, the user decides whether the MVP includes the walk-back to the last eventful save.
+
+The other TUI slices remain deferred: advanced dialogs and the session-plan pane, the deferred research inbox, theming for each adapter, the model-effort control for one question, and the Session focus controls. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
+
+**Requires:** none.
 
 ## Exploring
 
@@ -141,10 +155,6 @@ Decide whether a save selector or path change should reset runtime history, bala
 
 Investigate the provider blocking_limit trigger and decide its classification without inferring a size threshold or capping player text.
 
-### [Coordinator retention checkpoints](features/runtime-retention-checkpoint-cadence.md)
-
-Choose a bounded post-transition retention cadence after measuring the cost of immediate cleanup against delayed compaction.
-
 ### [Long-lived runtime history](features/runtime-long-lived-history-preservation.md)
 
 Design safe continuation beyond the fixed handoff reserve while preserving compact evidence and recovery authority.
@@ -152,14 +162,6 @@ Design safe continuation beyond the fixed handoff reserve while preserving compa
 ### [Cleanup warning guidance policy](features/runtime-cleanup-warning-guidance-policy.md)
 
 Investigate whether confirmed deletion-only cleanup failures can be distinguished from incomplete checks before changing conservative withholding.
-
-### [Coordinator whole-turn latency](features/runtime-interaction-latency.md)
-
-Measure whole-turn phases separately from the settlement gate and choose a player-facing latency target.
-
-### [TUI companion app](features/tui-companion-app.md)
-
-Wrap the companion runtime in a terminal interface with streaming chat, freshness and error status, native dialogs, a deferred-results inbox, and per-adapter presentation. Candidate slices separate the terminal shell from advanced dialogs, inbox presentation, theming, and model-effort controls.
 
 ### [Streaming speech playback](features/streaming-speech-playback.md)
 
