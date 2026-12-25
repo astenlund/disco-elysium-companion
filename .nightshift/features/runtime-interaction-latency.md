@@ -2,7 +2,13 @@
 
 This is a deferred design question from Nightshift run cffcf94d-49be-4cab-afcb-3fad1dabfd95. The user chose to track it after the dark coordinator MVP.
 
-On 2026-12-25 the user graduated this draft as the quick win "Whole-turn latency measurement" in [QUICK_WINS.md](../QUICK_WINS.md). That entry covers only the measurement. The user chooses a target or retires the topic after it, and any optimization is separate work.
+On 2026-12-25 the user graduated this draft as the quick win "Whole-turn latency measurement". That work covered only the measurement and shipped on the same day, as [QUICK_WINS_HISTORY.md](../QUICK_WINS_HISTORY.md) records. The user has yet to choose a target or retire the topic, and any optimization is separate work.
+
+## Measurement, 2026-12-25
+
+The [turn latency measurement](../reports/runtime-turn-latency-20261225.md) timed each phase of a turn on the current code. On a nearly idle machine with a synthetic provider, the median wait for the complete answer was 0.75 seconds without a new save and 3.5 seconds with one. Two of the 3.5 seconds are the pause in which the state core checks that the game has finished writing the save. In six turns with a short status question, the real model added 1.0 to 3.2 seconds. The measurement did not cover long guidance answers, a long history, recovery after a crash or a turn after the watcher has already processed the save.
+
+The multi-minute turns in the evidence below did not occur in this measurement.
 
 The evidence below is the original finding. Time-dependent wording refers to its review snapshot and must be checked against current files before design work.
 
