@@ -1,8 +1,10 @@
 # Coordinator retention checkpoints
 
-This is a deferred design question from Nightshift run cffcf94d-49be-4cab-afcb-3fad1dabfd95. The user chose to track it after the dark coordinator MVP.
+Status: delivered on 2026-12-25 as the quick win "Retention trigger documentation", which is archived in [QUICK_WINS_HISTORY.md](../QUICK_WINS_HISTORY.md). The paragraph "When retention runs" of the [runtime design](companion-execution-runtime.md#journal-retention-and-operational-status) holds the result. The rest of this record is history.
 
-On 2026-12-25 the user graduated this draft as the quick win "Retention trigger documentation" in [QUICK_WINS.md](../QUICK_WINS.md). The user chose the second option under "Direction to investigate": the current triggers are an approved exception to the shared rule, and the code does not change.
+This was a deferred design question from Nightshift run cffcf94d-49be-4cab-afcb-3fad1dabfd95. The user chose to track it after the dark coordinator MVP.
+
+On 2026-12-25 the user graduated this draft as that quick win. The user chose the second option under "Direction to investigate": the current triggers are an approved exception to the shared rule, and the code does not change.
 
 The evidence below is the original finding. Time-dependent wording refers to its review snapshot and must be checked against current files before design work.
 
