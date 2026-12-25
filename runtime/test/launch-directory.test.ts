@@ -20,17 +20,34 @@ const configFile = path.join(repository, 'runtime', 'companion.config.json');
 interface Opened { readonly code: unknown; readonly message: string; readonly launches: number; readonly entries: readonly string[] }
 
 /**
+ * Runs an action on a root of `rootLength` characters whose configuration file holds `configuration`, inside a folder of
+ * this run's own, and removes only that folder afterwards.
+ */
+async function withStagedRoot<T>(prefix: string, rootLength: number, configuration: string | Buffer, action: (root: string, scratch: string) => Promise<T>): Promise<T> {
+  const scratch = await fs.mkdtemp(path.join(tmp, prefix));
+  try {
+    const root = pathOfLength(scratch, 'launch-root-', rootLength);
+    await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
+    await fs.writeFile(path.join(root, 'runtime', 'companion.config.json'), configuration);
+
+    return await action(root, scratch);
+  }
+  finally { await fs.rm(scratch, { recursive: true, force: true }); }
+}
+
+/** A helper image whose path has `length` characters and names no file. */
+function absentImage(scratch: string, length: number): NativeImage {
+  return { path: pathOfLength(scratch, 'image-', length - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
+}
+
+/**
  * Opens the backend on a root of `rootLength` characters holding the checked-in configuration, with a helper image path
  * of `imageLength` characters that does not exist, inside a folder of this run's own. An admitted root gets past the
  * configuration and fails at helper start, which refuses the absent image before its launcher runs.
  */
 async function openWith(rootLength: number, imageLength = 120): Promise<Opened> {
-  const scratch = await fs.mkdtemp(path.join(tmp, 'launch-admission-'));
-  try {
-    const root = pathOfLength(scratch, 'launch-root-', rootLength);
-    await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
-    await fs.copyFile(configFile, path.join(root, 'runtime', 'companion.config.json'));
-    const image: NativeImage = { path: pathOfLength(scratch, 'image-', imageLength - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
+  return withStagedRoot('launch-admission-', rootLength, await fs.readFile(configFile), async (root, scratch) => {
+    const image = absentImage(scratch, imageLength);
     let launches = 0;
     try {
       await openBackend({ childEnvironment: testChildEnvironment(), companionRoot: root, nativeImages: { helper: image, core: image }, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
@@ -41,8 +58,7 @@ async function openWith(rootLength: number, imageLength = 120): Promise<Opened> 
 
       return { code, message: error instanceof Error ? error.message : String(error), launches, entries: await fs.readdir(root) };
     }
-  }
-  finally { await fs.rm(scratch, { recursive: true, force: true }); }
+  });
 }
 
 /** The installation bound, derived here from the measured limits and the launch paths installationRootBound covers. */
@@ -54,13 +70,9 @@ async function expectedInstallationBound(): Promise<number> {
     maxLaunchExecutableLength - depth(nativePrograms.helper.file), maxToolchainTemporaryLength - depth(path.join('.tmp', 'native-build', `build-${'0'.repeat(32)}`, 'temp')));
 }
 
-/** Runs one CLI command on a root of `rootLength` characters holding the checked-in configuration, in a folder of this run's own. */
-async function cliWith(args: readonly string[], rootLength: number): Promise<{ readonly failure: unknown; readonly progress: readonly unknown[]; readonly written: readonly string[] }> {
-  const scratch = await fs.mkdtemp(path.join(tmp, 'launch-cli-'));
-  try {
-    const root = pathOfLength(scratch, 'launch-root-', rootLength);
-    await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
-    await fs.copyFile(configFile, path.join(root, 'runtime', 'companion.config.json'));
+/** Runs one CLI command on a root of `rootLength` characters holding the given configuration, or else the checked-in one. */
+async function cliWith(args: readonly string[], rootLength: number, configuration?: string): Promise<{ readonly failure: unknown; readonly progress: readonly unknown[]; readonly written: readonly string[] }> {
+  return withStagedRoot('launch-cli-', rootLength, configuration ?? await fs.readFile(configFile), async root => {
     const progress: unknown[] = [];
     const written: string[] = [];
     let failure: unknown = null;
@@ -68,8 +80,7 @@ async function cliWith(args: readonly string[], rootLength: number): Promise<{ r
     catch (error) { failure = error; }
 
     return { failure, progress, written };
-  }
-  finally { await fs.rm(scratch, { recursive: true, force: true }); }
+  });
 }
 
 describe('installation launch admission at the command line', () => {
@@ -92,44 +103,14 @@ describe('installation launch admission at the command line', () => {
   it('refuses chat for a root over the bound even when its configuration cannot be read, before any build or progress', { timeout: 60000 }, async () => {
     // Arrange: a configuration that does not parse, so only the adapter-free part of the bound can be checked.
     const bound = await expectedInstallationBound();
-    const scratch = await fs.mkdtemp(path.join(tmp, 'launch-cli-'));
-    try {
-      const root = pathOfLength(scratch, 'launch-root-', bound + 1);
-      await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
-      await fs.writeFile(path.join(root, 'runtime', 'companion.config.json'), 'not json');
-      const progress: unknown[] = [];
-      let failure: unknown = null;
 
-      // Act
-      try { await runCli(['chat'], root, () => undefined, event => { progress.push(event); }, () => undefined); }
-      catch (error) { failure = error; }
+    // Act
+    const { failure, progress } = await cliWith(['chat'], bound + 1, 'not json');
 
-      // Assert
-      assert.ok(failure instanceof ConfigurationError, `expected ConfigurationError, got ${String(failure)}`);
-      assert.match(failure.message, new RegExp(`has ${bound + 1} characters, but this installation needs one of at most ${bound}`));
-      assert.deepEqual(progress, []);
-    }
-    finally { await fs.rm(scratch, { recursive: true, force: true }); }
-  });
-
-  it('refuses standalone status for a helper image path too long to start, before its launcher runs', { timeout: 60000 }, async () => {
-    // Arrange
-    const scratch = await fs.mkdtemp(path.join(tmp, 'launch-status-'));
-    try {
-      const root = pathOfLength(scratch, 'launch-root-', 120);
-      await fs.mkdir(path.join(root, 'runtime'), { recursive: true });
-      await fs.copyFile(configFile, path.join(root, 'runtime', 'companion.config.json'));
-      const image: NativeImage = { path: pathOfLength(scratch, 'image-', maxLaunchExecutableLength + 1 - 4) + '.exe', sha256: '0'.repeat(64), volume: '0', fileId: '0' };
-      let launches = 0;
-
-      // Act
-      const reading = readBackendStatus(root, { nativeImages: { helper: image, core: image }, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
-
-      // Assert
-      await assert.rejects(reading, error => error instanceof ConfigurationError && error.message.includes(`has ${maxLaunchExecutableLength + 1} characters`));
-      assert.equal(launches, 0);
-    }
-    finally { await fs.rm(scratch, { recursive: true, force: true }); }
+    // Assert
+    assert.ok(failure instanceof ConfigurationError, `expected ConfigurationError, got ${String(failure)}`);
+    assert.match(failure.message, new RegExp(`has ${bound + 1} characters, but this installation needs one of at most ${bound}`));
+    assert.deepEqual(progress, []);
   });
 });
 
@@ -221,5 +202,20 @@ describe('companion root launch admission', () => {
     assert.match(refused.message, new RegExp(`helper image path has ${maxLaunchExecutableLength + 1} characters, but the runtime cannot start the helper image from a path longer than ${maxLaunchExecutableLength}`));
     assert.equal(refused.launches, 0);
     assert.equal(admitted.code, 'nativeHelperUnavailable', admitted.message);
+  });
+
+  it('refuses standalone status for a helper image path too long to start, before its launcher runs', { timeout: 60000 }, async () => {
+    await withStagedRoot('launch-status-', 120, await fs.readFile(configFile), async (root, scratch) => {
+      // Arrange
+      const image = absentImage(scratch, maxLaunchExecutableLength + 1);
+      let launches = 0;
+
+      // Act
+      const reading = readBackendStatus(root, { nativeImages: { helper: image, core: image }, nativeLauncher: () => { launches++; throw new Error('The helper service must not start.'); } });
+
+      // Assert
+      await assert.rejects(reading, error => error instanceof ConfigurationError && error.message.includes(`has ${maxLaunchExecutableLength + 1} characters`));
+      assert.equal(launches, 0);
+    });
   });
 });
