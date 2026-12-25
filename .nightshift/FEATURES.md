@@ -137,9 +137,9 @@ Wrap the companion runtime in a terminal interface that replaces the plain text 
 
 **Slices:**
 
-- **Terminal shell (MVP).** Provide streaming chat, live freshness and classified error status, a header with the current state, a landing brief and basic native single-select dialogs, for one adapter with a neutral theme. `SessionHostV1` does not yet carry the game state that the header shows, so this slice also extends the runtime to supply it. Spikes choose between Ink and OpenTUI when the work starts. Before anyone implements the landing brief, the user decides whether the MVP includes the walk-back to the last eventful save.
+- **Terminal shell (MVP).** Provide streaming chat, live freshness and classified error status, a header with the current state, a landing brief and basic native single-select dialogs, for one adapter with a neutral theme. `SessionHostV1` does not yet carry the game state that the header shows, so this slice also extends the runtime to supply it. Spikes choose between Ink and OpenTUI when the work starts. The landing brief does not include the walk-back to the last eventful save (decided by the user on 2026-12-25).
 
-The other TUI slices remain deferred: advanced dialogs and the session-plan pane, the deferred research inbox, theming for each adapter, the model-effort control for one question, and the Session focus controls. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
+The other TUI slices remain deferred: the idle-aware recap (which adds that walk-back), advanced dialogs and the session-plan pane, the deferred research inbox, theming for each adapter, the model-effort control for one question, and the Session focus controls. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
 
 **Requires:** none.
 
