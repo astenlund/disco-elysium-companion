@@ -25,12 +25,6 @@ These user-tracked cleanups came from Nightshift run cffcf94d-49be-4cab-afcb-3fa
 - **Private verification provenance.** State attempt selection criteria, cite supporting artifacts, and preserve attempt-specific results before reruns.
 - **Generated client fixture evidence.** Modernize or retire the ignored full-session fixture before using it as acceptance evidence.
 
-## Fixture and launch-length follow-ups
-
-These user-tracked cleanups came from Nightshift run a69edaac-e54c-47ec-ba9c-3e2c5bb3418d. None was fixed by this tracking edit.
-
-- **Launch admission test structure.** In `runtime/test/launch-directory.test.ts`, the test that refuses standalone status for a too-long helper image path sits in the suite named "installation launch admission at the command line", although it calls `readBackendStatus` directly and exercises the helper-image check in `NativeHelper.start`, not the CLI. The same file also repeats the scratch-folder and exact-length root staging four times (`openWith`, `cliWith`, that test, and the unreadable-configuration test, which writes a non-JSON configuration instead of the checked-in one). Move the status test next to its `openBackend` counterpart and extract one in-file `withStagedRoot(prefix, rootLength, configuration, action)` helper that creates the run's own folder, stages the root with the given configuration content, runs the action and removes only that folder, so all four sites use it; no production change.
-
 ## Exhaustion batch follow-ups
 
 These user-tracked cleanups came from Nightshift run 3765cdf2-b11c-4178-8e84-4c235911bd07. None was fixed by this tracking edit.
