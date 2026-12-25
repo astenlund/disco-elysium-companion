@@ -81,6 +81,9 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     assert.ok(repairAfter.recovery.episodes[0]?.acceptedRecovery);
     const checkpoint = repairAfter.recovery.episodes[0].acceptedRecovery;
     assert.equal(safetyAfterRepair.recoveryWitness?.phase, 'awaitingDisclosure');
+    // The precautionary repair of a new install records a correction, although no earlier state exists.
+    const correction = safetyAfterRepair.correction;
+    assert.equal(correction?.reason, 'contextUncertain');
     assert.deepEqual(safetyAfterRepair.recoveryWitness?.owner, safetyBefore.recoveryWitness?.owner);
     assert.equal((await fs.readdir(path.join(dataRoot, 'operations'))).filter(name => name.startsWith('jr-')).length, 1);
     await backend.shutdown(true); backend = null;
@@ -88,11 +91,14 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
     const provider = new FakeProvider();
+    assert.equal(backend.status.stateSafety.state, 'recovering');
     let deliveredResync = false;
+    let deliveredCorrection: unknown = null;
     provider.configure = session => { session.action = async request => {
       assert.match(request.contextBlock, /^<companion-turn-context>/);
       const context = JSON.parse(request.contextBlock.slice('<companion-turn-context>'.length, -'</companion-turn-context>'.length)) as Record<string, unknown>;
       assert.notEqual(context.state, null);
+      deliveredCorrection = context.correction;
       deliveredResync = Array.isArray(context.events) && context.events.some(event => {
         const value = event as { type?: string; eventId?: string; sequence?: number };
         return value.type === 'state.resync' && value.eventId === checkpoint.eventId && value.sequence === checkpoint.sequence;
@@ -111,18 +117,22 @@ test('first owner resumes a witnessed lostJournal repair before provider input a
     assert.equal(host.submitChat({ text: 'Inspect the private recovery.', questionOverride: false }).result, 'admitted');
     assert.equal((await completed).type, 'turn.completed');
     assert.equal(deliveredResync, true);
+    assert.deepEqual(deliveredCorrection, { correctionId: correction?.correctionId, reason: 'contextUncertain' });
     await host.shutdown(); host = null;
     // Shutdown finalizes the acknowledgement and closes the helper service, so the durable binding is read from its file.
     const binding = parseSessionBinding(await readDocument(path.join(dataRoot, 'agent-session.json')));
     const cursor = parseJournalCursor(await readDocument(path.join(dataRoot, 'journal', 'cursor-agent-session.json')));
     assert.ok(cursor.lastAckedSequence >= checkpoint.sequence);
-    assert.equal((parseStateSafety(await readDocument(safetyPath), scopeHash)).recoveryWitness, null);
+    const safetyAfterTurn = parseStateSafety(await readDocument(safetyPath), scopeHash);
+    assert.equal(safetyAfterTurn.recoveryWitness, null);
+    assert.equal(safetyAfterTurn.correction, null);
     assert.equal(binding.turnsCompleted, 1);
     const sessionId = binding.providerSessionId;
     backend = null;
 
     backend = await openBackend({ childEnvironment: testChildEnvironment(), nativeImages: await testNativeImages(), companionRoot: fixture.fixture.root });
     assert.equal((await backend.startup({ kind: 'chat' })).notOwner, false);
+    assert.equal(backend.status.stateSafety.state, 'ready');
     const resumedProvider = new RestartedFakeProvider();
     host = new SessionHost({ backend, provider: resumedProvider, instructionsSha256: instructionHash,
       providerTerminated: async () => backend!.supervisor.verifyQuiescent('provider'),
