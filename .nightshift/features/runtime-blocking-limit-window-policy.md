@@ -1,6 +1,6 @@
 # Blocking-limit window policy
 
-On 2026-12-26 the user graduated this draft as the quick win "Blocking limit as a full context" in [QUICK_WINS.md](../QUICK_WINS.md#provider-window-follow-ups). The section below records the decisions and the evidence for them.
+Status: delivered on 2026-12-26 as the quick win "Blocking limit as a full context", which is archived in [QUICK_WINS_HISTORY.md](../QUICK_WINS_HISTORY.md). The paragraph "Provider-window recovery" of the [runtime design](companion-execution-runtime.md) holds the current rule. The section below records the user's decisions and the evidence for them.
 
 ## Decisions, 2026-12-26
 
