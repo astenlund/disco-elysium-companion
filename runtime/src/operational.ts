@@ -17,7 +17,9 @@ export class OperationalObservation {
 
   observe(result: CoreResult<PublishReceipt>): boolean {
     const warnings = result.success ? result.value.warnings : result.warnings;
-    const clean = result.success && !warnings.some(warning => warning.code === cleanupCode);
+    // A cleanup warning concerns only the core's leftover files, so it does not cast doubt on the published state. It can hide
+    // a discovery that did not finish, so such a receipt cannot clear a retained root.
+    const discoveryVerified = result.success && !warnings.some(warning => warning.code === cleanupCode);
     const roots = new Set<'tmp' | 'state'>();
     for (const warning of warnings) {
       if (warning.code === reaperCode) {
@@ -26,13 +28,13 @@ export class OperationalObservation {
       }
     }
     this.observedResults++;
-    if (clean) { this.retainedRoots = roots; }
+    if (discoveryVerified) { this.retainedRoots = roots; }
     else { for (const root of roots) { this.retainedRoots.add(root); } }
     const merged = [...warnings];
     for (const root of this.retainedRoots) {
       if (!merged.some(warning => warning.code === reaperCode && warning.detail === root)) { merged.push({ code: reaperCode, detail: root }); }
     }
-    return this.replace(clean ? 'current' : 'unknown', merged);
+    return this.replace(result.success ? 'current' : 'unknown', merged);
   }
 
   private replace(state: OperationalStatus['state'], warnings: readonly CoreWarning[]): boolean {

@@ -311,11 +311,13 @@ describe('codec-owned relevance lifecycle', () => {
     return { ...model, events, binding, delivery: new DeliveryCoordinator(model.kernel, async () => { throw new Error('Unexpected retention.'); }) };
   }
 
-  it('keeps a fresh digest fresh while operational warnings alone withhold state', async () => {
+  it('keeps a fresh digest fresh under operational warnings, of which only a reaper limit withholds state', async () => {
     const cases = [
       { name: 'clean', warnings: [], operational: 'current', disclosureOnly: false },
       { name: 'reaper limit', warnings: [{ code: 'pipeline-reaper-discovery-limit-exceeded', detail: 'tmp' }], operational: 'current', disclosureOnly: true },
-      { name: 'cleanup degraded', warnings: [{ code: 'pipeline-cleanup-degraded', detail: null }], operational: 'unknown', disclosureOnly: true },
+      { name: 'cleanup degraded', warnings: [{ code: 'pipeline-cleanup-degraded', detail: null }], operational: 'current', disclosureOnly: false },
+      { name: 'cleanup degraded beside a reaper limit', warnings: [{ code: 'pipeline-cleanup-degraded', detail: null }, { code: 'pipeline-reaper-discovery-limit-exceeded', detail: 'state' }],
+        operational: 'current', disclosureOnly: true },
     ] as const;
     for (const item of cases) {
       // Arrange

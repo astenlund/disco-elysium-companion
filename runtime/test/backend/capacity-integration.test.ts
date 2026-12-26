@@ -17,8 +17,10 @@ import { SentMarkPublicationError } from '../../src/journal.ts';
 import { bytesHash, type ScopeStorage } from '../../src/storage.ts';
 import type { ContextCandidate, ContextPreparer } from '../../src/prepared-context.ts';
 import { PendingStateCheckError } from '../../src/backend/api.ts';
-import { MemoryAuthority, journal, repair, replayOutbox, at, scope, generation } from './authority-fixtures.ts';
+import type { CoreWarning } from '../../src/core-client.ts';
+import { MemoryAuthority, correctionId, deferredRepair, journal, repair, replayOutbox, at, scope, generation } from './authority-fixtures.ts';
 import { journalEvent } from '../support/journal-event.ts';
+import { publishReceipt } from '../support/publish-receipt.ts';
 import { eventFileName } from '../../src/journal-records.ts';
 
 const clean: StateSafety = { stateSafetyVersion: 1, generation, pendingCheck: null, correction: null, recoveryWitness: null };
@@ -468,6 +470,68 @@ describe('sent mark across an unsent refusal', () => {
     const sent = await laterSend(value);
     assert.equal(sent.redelivery, false);
     assert.deepEqual(sent.events.map(event => event.redelivery), [false]);
+  });
+});
+
+describe('opening brief and correction under operational warnings', () => {
+  const cleanup: CoreWarning = { code: 'pipeline-cleanup-degraded', detail: null };
+
+  /** One opening turn that owes a correction, from the observed receipt to the acknowledgement, with only the core publication, settlement drain and context preparation stubbed. */
+  async function acknowledgeOpening(warnings: readonly CoreWarning[], degraded: ContextCandidate['degraded']) {
+    const value = await preparedModel();
+    await value.coordinator.discard(value.handle);
+    const resolved = deferredRepair('resolved');
+    const operation = repair({ ...resolved, plan: { ...resolved.plan, correctionId } });
+    value.memory.seed('operations/' + operation.operationId + '.json', operation);
+    value.memory.seed('state-safety.json', { ...clean, correction: { correctionId, reason: 'contextUncertain', recoveryOperationId: operation.operationId } });
+    const settled = await value.kernel.journal.read();
+    const target = settled.events.get(1)!.metadata;
+    value.kernel.journal.markSent = async () => {};
+    value.kernel.journal.acknowledge = async events => events;
+    value.kernel.drain = async () => settled;
+    value.kernel.publish = async (_required, _repair, _deadline, _operation, afterChild) => {
+      const receipt = publishReceipt({ targetIdentitySha256: target.targetIdentitySha256, targetGeneratedAt: target.stateGeneratedAt, warnings });
+      value.kernel.operational.observe(receipt); afterChild?.(receipt, performance.now());
+
+      return receipt;
+    };
+    const candidate: ContextCandidate = { ...value.candidate, stateIncluded: degraded !== 'stateTooLarge', degraded };
+    const variants = await value.cache.preparer.copyVariantsForSend({ candidate, cleanupComplete: true });
+    value.cache.preparer.preview = async () => ({ candidates: [candidate] });
+    value.cache.preparer.prepare = async () => ({ candidate, cleanupComplete: true });
+    value.cache.preparer.copyVariantsForSend = async () => ({ ...variants, redeliveryCandidate: { ...variants.redeliveryCandidate, stateIncluded: candidate.stateIncluded, degraded } });
+
+    return value.resources.withSource(value.resources.createSource('ordinary'), async () => {
+      const snapshot = await value.coordinator.acquire({ interactionId: 'opening', requestReceivedAt: at });
+      const handle = await value.coordinator.prepare(snapshot, await value.coordinator.preview(snapshot, binding, null), candidate);
+      await value.coordinator.markSent(handle);
+      await value.coordinator.copyForSend(handle, binding, value.provider);
+      const bound = await value.coordinator.acknowledge(handle, binding, value.provider, { compactionCapability: true, compactedDuringTurn: false });
+
+      return { disclosureOnly: snapshot.disclosureOnly, turnsCompleted: bound?.binding.turnsCompleted ?? null, correction: (await value.kernel.safety()).correction };
+    });
+  }
+
+  it('settles both duties under a cleanup warning exactly as without it', async () => {
+    for (const warnings of [[], [cleanup]]) {
+      // Act
+      const result = await acknowledgeOpening(warnings, null);
+
+      // Assert
+      assert.deepEqual(result, { disclosureOnly: false, turnsCompleted: 1, correction: null }, JSON.stringify(warnings));
+    }
+  });
+
+  it('keeps both duties when a turn with or without the cleanup warning had to leave out the state', async () => {
+    for (const warnings of [[], [cleanup]]) {
+      // Act
+      const result = await acknowledgeOpening(warnings, 'stateTooLarge');
+
+      // Assert
+      assert.equal(result.disclosureOnly, false, JSON.stringify(warnings));
+      assert.equal(result.turnsCompleted, 0, JSON.stringify(warnings));
+      assert.equal(result.correction?.correctionId, correctionId, JSON.stringify(warnings));
+    }
   });
 });
 
