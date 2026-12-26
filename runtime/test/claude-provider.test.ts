@@ -12,7 +12,10 @@ import type { RuntimeConfig } from '../src/config.ts';
 import { FileOperationGuard } from '../src/file-operation.ts';
 import type { OwnedExit } from '../src/process.ts';
 import { UnsentTurnRefusal, type ProviderTurn } from '../src/provider.ts';
+import { SessionHost } from '../src/session-host.ts';
+import type { HostEvent } from '../src/session-host-contract.ts';
 import { preToolUseTimeoutSeconds, ToolBoundary, toolDenial } from '../src/tool-boundary.ts';
+import { FakeBackend, instructionHash, until } from './client/support.ts';
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -147,6 +150,11 @@ function setup(queryFactory?: ClaudeProviderOptions['queryFactory'], environment
 function turn(overrides: Partial<ProviderTurn> = {}): ProviderTurn {
   return { contextBlock: '<prepared>', playerText: '/literal @literal\n', override: null, askUser: async () => ({ cancelled: true }), onSignal: () => {}, beforeSend: async context => context,
     beforeEnqueue: () => {}, onSent: () => {}, ...overrides };
+}
+
+/** Emits the top-level assistant message by which the CLI reports an error for the turn of the given input. */
+function emitAssistantError(query: FakeQuery, input: SDKUserMessage, error: string): void {
+  query.emitMessage({ type: 'assistant', parent_tool_use_id: null, session_id: query.options.sessionId ?? query.options.resume, uuid: input.uuid, error, message: { content: [] } });
 }
 
 describe('Claude provider state machine', () => {
@@ -541,14 +549,14 @@ describe('Claude provider state machine', () => {
       try {
         const result = session.sendTurn(turn());
         const input = await fixture.query.waitInput();
-        fixture.query.emitMessage({ type: 'assistant', parent_tool_use_id: null, session_id: fixture.query.options.sessionId ?? fixture.query.options.resume, uuid: input.uuid, error, message: { content: [] } });
+        emitAssistantError(fixture.query, input, error);
         fixture.query.result(input, { subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: 429 });
         assert.deepEqual(await result, { kind: 'failed', code: expected, retryable: true });
       } finally { await session.close(); }
     });
   }
 
-  for (const reason of ['blocking_limit', 'rapid_refill_breaker'] as const) {
+  for (const [reason, expected] of [['blocking_limit', 'contextExhausted'], ['rapid_refill_breaker', 'providerError']] as const) {
     it(`does not infer subscription quota from ${reason} or a rate-limit event`, async () => {
       const fixture = setup();
       const session = await fixture.provider.start(null);
@@ -557,20 +565,60 @@ describe('Claude provider state machine', () => {
         const input = await fixture.query.waitInput();
         fixture.query.emitMessage({ type: 'rate_limit_event', session_id: fixture.query.options.sessionId ?? fixture.query.options.resume, uuid: input.uuid, rate_limit_info: { status: 'rejected' } });
         fixture.query.result(input, { subtype: 'success', is_error: true, terminal_reason: reason, api_error_status: 429 });
-        assert.deepEqual(await result, { kind: 'failed', code: 'providerError', retryable: true });
+        assert.deepEqual(await result, { kind: 'failed', code: expected, retryable: true });
       } finally { await session.close(); }
     });
   }
 
-  it('lets correlated interruption outrank a later prompt-too-long result', async () => {
+  it('advances the bounded window recovery on each blocking limit, although the CLI reports invalid_request with it', async () => {
+    // Arrange
     const fixture = setup();
-    const session = await fixture.provider.start(null);
+    const events: HostEvent[] = [];
+    const host = new SessionHost({ backend: new FakeBackend().asRuntime(), provider: fixture.provider, instructionsSha256: instructionHash, providerTerminated: async () => {}, verifyTools: async () => {},
+      closeTools: async () => {}, delay: async () => {} });
+    assert.equal(await host.start(), true);
+    host.attach(event => events.push(event));
+    const submit = () => host.submitChat({ text: 'same question', questionOverride: false });
+    const failures: (number | undefined)[] = [];
     try {
-      const result = session.sendTurn(turn());
-      const input = await fixture.query.waitInput();
-      assert.equal(await session.interrupt(), true);
-      fixture.query.result(input, { subtype: 'error_during_execution', is_error: true, terminal_reason: 'prompt_too_long' });
-      assert.deepEqual(await result, { kind: 'failed', code: 'interrupted', retryable: true });
-    } finally { await session.close(); }
+      // Act
+      for (let sent = 1; sent <= 4; sent += 1) {
+        assert.equal(submit().result, 'admitted');
+        await until(() => fixture.query.inputs.length === sent);
+        const input = fixture.query.inputs.at(-1)!;
+        emitAssistantError(fixture.query, input, 'invalid_request');
+        fixture.query.result(input, { is_error: true, terminal_reason: 'blocking_limit' });
+        await until(() => !host.turnInProgress);
+        failures.push(host.status.windowRecovery?.descendingFailures);
+      }
+
+      // Assert
+      assert.deepEqual(failures, [1, 2, 3, 4]);
+      assert.equal(host.status.windowRecovery?.state, 'exhausted');
+
+      // Act
+      assert.equal(submit().result, 'admitted');
+      await until(() => !host.turnInProgress);
+
+      // Assert
+      const failed = events.filter(event => event.type === 'turn.failed');
+      assert.deepEqual(failed.map(event => event.code), Array(5).fill('contextExhausted'));
+      assert.equal(failed.at(-1)?.retryable, false);
+      assert.equal(fixture.query.inputs.length, 4);
+    } finally { await host.shutdown(); }
   });
+
+  for (const reason of ['prompt_too_long', 'blocking_limit'] as const) {
+    it(`lets correlated interruption outrank a later ${reason} result`, async () => {
+      const fixture = setup();
+      const session = await fixture.provider.start(null);
+      try {
+        const result = session.sendTurn(turn());
+        const input = await fixture.query.waitInput();
+        assert.equal(await session.interrupt(), true);
+        fixture.query.result(input, { subtype: 'error_during_execution', is_error: true, terminal_reason: reason });
+        assert.deepEqual(await result, { kind: 'failed', code: 'interrupted', retryable: true });
+      } finally { await session.close(); }
+    });
+  }
 });

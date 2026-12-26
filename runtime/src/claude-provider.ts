@@ -238,7 +238,8 @@ class ClaudeSession implements ProviderSession {
         return;
       }
       if (turn.interrupted) { this.settle(failure('interrupted')); }
-      else if (message.terminal_reason === 'prompt_too_long') { this.settle(failure('contextExhausted')); }
+      // The CLI sends its own estimate, blocking_limit, together with the assistant error invalid_request, so this precedes classify.
+      else if (message.terminal_reason === 'prompt_too_long' || message.terminal_reason === 'blocking_limit') { this.settle(failure('contextExhausted')); }
       else if (message.subtype === 'success' && !message.is_error) { this.settle({ kind: 'completed', text: message.result ?? turn.text }); }
       else { this.settle(failure(classify(turn.error))); }
     }
