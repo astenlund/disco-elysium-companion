@@ -147,10 +147,6 @@ The other TUI slices remain deferred: the idle-aware recap (which adds that walk
 
 Pre-dependency-analysis brainstorms live here. An entry is a draft feature whose breakout file carries `status: exploring` in its frontmatter; the design is being firmed up and a `**Requires:**` line isn't expected yet. `/nightshift:ready` lists every draft separately with a linked title and brief context in an Exploring section, never in the readiness set, and `/nightshift:exploring` renders the full draft list. When the user agrees to graduate a draft, its meaningful commitments settled and its upstream gates ready to declare, move it out of `## Exploring` into the appropriate themed `##` section, add the `**Requires:**` line, and an `**External:**` line for any external gate, unless it graduates as a quick win, which carries neither, and drop the `status: exploring` frontmatter on the breakout file. The post-edit `/nightshift:ready` gate in `## Requires lines` is part of graduation, not a later cleanup.
 
-### [Source-domain change reset policy](features/domain-change-reset-point.md)
-
-Decide whether a save selector or path change should reset runtime history, balancing stale old-domain delivery against lost changes after a harmless respelling.
-
 ### [Blocking-limit window policy](features/runtime-blocking-limit-window-policy.md)
 
 Investigate the provider blocking_limit trigger and decide its classification without inferring a size threshold or capping player text.
