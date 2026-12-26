@@ -151,10 +151,6 @@ Pre-dependency-analysis brainstorms live here. An entry is a draft feature whose
 
 Design safe continuation beyond the fixed handoff reserve while preserving compact evidence and recovery authority.
 
-### [Cleanup warning guidance policy](features/runtime-cleanup-warning-guidance-policy.md)
-
-Investigate whether confirmed deletion-only cleanup failures can be distinguished from incomplete checks before changing conservative withholding.
-
 ### [Streaming speech playback](features/streaming-speech-playback.md)
 
 Add optional, low-latency speech playback to the TUI through a configured Speaches service. Single-message and continuous modes share a protected playback queue, streamed responses carry speak-first prose alternatives for visual blocks, and the runtime persists repairs, validates alternatives in the background, and adapts model concurrency to local or cloud providers. The feature remains a draft until the TUI and runtime background-work boundaries graduate.
