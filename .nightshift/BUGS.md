@@ -37,6 +37,18 @@ This bug has low priority, because it was seen only once. On 2026-12-24, during 
 
 **Requires:** none.
 
+### A failed renewal of the Go helper ignores whether the process ended
+
+This bug has low priority, because its likely harm is one leftover process. The runtime renews its Go helper process after a fixed number of requests. When the new process starts but fails its handshake, `launch()` in `runtime/src/native-helper.ts` stops that process and ignores whether `stop()` observed its exit. `replace()` then starts another process with the unused restart. The [Go native helper](features/runtime-powershell-dependency.md) design says that the helper is exhausted when the runtime cannot observe an exit. Make `launch()` pass on whether it observed the exit, and make `replace()` treat the helper as exhausted when it did not, as it already does for a replacement that fails after its handshake. Add one test with the scripted service. The same fix corrects the comment on the `exhausted` getter, which names conditions that do not exhaust the helper: say that exhaustion is one-way, and refer to the design for the conditions. An independent reviewer found this by reading the code in Nightshift run 2ac9718a-0c20-4dec-b2a1-87ad8b746da3, and a skeptic confirmed it. Nobody has reproduced it.
+
+**Requires:** none.
+
+### An interrupted write can leave a recovery event without its link to its repair
+
+This bug has low priority, because it needs a crash between two writes and an old outbox record that the core has not removed yet, although the journal no longer holds its event. When a later repair adds an earlier recovery event to the journal again, the drain in `runtime/src/backend/kernel.ts` appends the event first and writes its `attemptRef` in a second write. If the process stops between the two writes, the next start finds the event and never adds the `attemptRef`, although the retained handoff in the later repair's record still holds it. The [runtime design](features/companion-execution-runtime.md) asks the runtime to complete that link. The later record also keeps the settlement data, so no loss of game state is known. When the next start finds the event without its link, copy the link from the retained handoff, and add a test that stops the process between the two writes. An independent reviewer found this by reading the code in Nightshift run 2ac9718a-0c20-4dec-b2a1-87ad8b746da3, and a skeptic confirmed it and proposed this repair. Nobody has reproduced it.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
