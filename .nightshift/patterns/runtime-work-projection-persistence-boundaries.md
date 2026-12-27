@@ -179,4 +179,4 @@ Startup reconciliation of an overlay runtime restart:
 
 Internal knowledge, raw source material, unseen graph relationships, and unprojected task results never cross into prompt assembly, notifications, inbox views, objective boards, or logs visible to the player. Every player-facing consumer accepts projected records rather than filtering raw records itself.
 
-Broader spoiler modes change the projector policy. They do not grant direct UI access to the internal store.
+The projector has one strict spoiler policy, and a request from the player does not widen it.

@@ -28,7 +28,7 @@ BG3 also diverges from tabletop 5e in known ways (ruleset tweaks, homebrew actio
 ## Family relationships
 
 - The [companion execution runtime](companion-execution-runtime.md) reserves an "Adapter catalog and session isolation" slice that a second adapter would exercise for real: per-adapter agent sessions, journals, persistence, and preferences. BG3 is the concrete test case that generalization has been waiting for.
-- The [adaptive guidance knowledge](adaptive-guidance-knowledge.md) draft defers a "Generic research-adapter contract" until a first adapter supplies implementation evidence; a BG3 adapter is the consumer that validates or reshapes that contract. Its evidence core is also a candidate home for rules-citation claims with provenance.
+- The [adaptive guidance knowledge](adaptive-guidance-knowledge.md) feature defers a "Generic research-adapter contract" until a first adapter supplies implementation evidence; a BG3 adapter is the consumer that validates or reshapes that contract. Its evidence core is also a candidate home for rules-citation claims with provenance.
 - The DE adapter's `adapters/disco_elysium/` layout (releases, knowledge.md, adapter config) is the structural template for `adapters/baldurs_gate_3/`.
 
 ## Open design questions

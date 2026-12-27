@@ -15,7 +15,7 @@ Death Stranding repeatedly asks the player to prepare rather than merely choose 
 - [Kojima Productions: Connecting the Eastern Region](https://kojimaproductions.jp/en/DSTips)
 - [505 Games: Director's Cut beginner's guide](https://deathstrandingpc.505games.com/en/death-stranding-directors-cut-beginners-guide/)
 
-The spoiler boundary is also natural. The companion can improve preparation and priority without revealing narrative outcomes, unseen orders, future equipment, or undiscovered locations. Advice should remain directional unless the player explicitly requests broader spoilers.
+The spoiler boundary is also natural. The companion can improve preparation and priority without revealing narrative outcomes, unseen orders, future equipment, or undiscovered locations. Advice stays directional, even when the player asks for broader spoilers.
 
 ## State-extraction feasibility gate
 

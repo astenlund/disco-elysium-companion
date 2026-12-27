@@ -119,7 +119,7 @@ The runtime's integration tests build private companion roots under a scratch di
 
 ## Status and backlog
 
-The extraction pipeline completed its cutover in August 2026 and is the layer the author's agent sessions acquire state through. The runtime was handed the real companion root on 2026-10-13 and has passed a live chat and restart smoke test; its remaining live claims (a new in-game save, crash redelivery and release back to the CLI path) are recorded as unprobed in `runtime/README.md`. Open work, exploratory ideas and known bugs are tracked in `.nightshift/FEATURES.md`, `.nightshift/QUICK_WINS.md` and `.nightshift/BUGS.md`. Future directions under exploration include a terminal UI, speech playback, an adaptive guidance knowledge base, and adapters for other games.
+The extraction pipeline completed its cutover in August 2026 and is the layer the author's agent sessions acquire state through. The runtime was handed the real companion root on 2026-10-13 and has passed a live chat and restart smoke test; its remaining live claims (a new in-game save, crash redelivery and release back to the CLI path) are recorded as unprobed in `runtime/README.md`. Open work, exploratory ideas and known bugs are tracked in `.nightshift/FEATURES.md`, `.nightshift/QUICK_WINS.md` and `.nightshift/BUGS.md`. Planned work includes a terminal UI, an adaptive guidance knowledge base and an in-character psychologist persona. Speech playback and adapters for other games are still being explored.
 
 ## Licensing
 

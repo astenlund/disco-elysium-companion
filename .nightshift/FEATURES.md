@@ -105,7 +105,7 @@ Host the persistent agent session, supervise the existing state core, own the si
 - **Proactive notice delivery.** Deliver domain-produced, spoiler-projected notices between questions; preserve ordering with pending state events and ordinary responses; retain notices until acknowledged by a presentation client.
 - ~~Research cache read access.~~ (Shipped; see FEATURES_HISTORY.md.)
 - ~~Research cache write access.~~ (Shipped; see FEATURES_HISTORY.md.)
-- **Native file-tool enablement.** Extend the admission design to address the remaining design inputs the 2026-11-21 footprint traces recorded, pass the file-tool isolation live claim against the pinned SDK for the operations and widened boundaries this slice admits (a cache-only pass from the earlier steps does not cover them), then, after the research cache read and write steps admit `Read` and `Write` for the cache only, admit `Glob`, `Grep` and `Edit`, which the write step kept in file-tool scope, under the designed object-admission contract and widen `Read` and `Write` to their full tool-table boundaries, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes, and a failed widening leaves the cache-only admission in place.
+- **Native file-tool enablement.** Extend the admission design to address the remaining design inputs the 2026-11-21 footprint traces recorded, pass the file-tool isolation live claim against the pinned SDK for the operations and widened boundaries this slice admits (a cache-only pass from the earlier steps does not cover them), then, after the research cache read and write steps admit `Read` and `Write` for the cache only, admit `Glob`, `Grep` and `Edit`, which the write step kept in file-tool scope, under the designed object-admission contract and widen `Read` and `Write` to their full tool-table boundaries, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes, and a failed widening leaves the cache-only admission in place while the research cache exists.
 
 **Requires:** none.
 
@@ -125,9 +125,21 @@ Declare what kind of progress the player wants now through a runtime-scoped focu
 
 - **Preset focus domain (MVP).** Own the durable finite-capacity canonical catalog and finite serialized wire and comparator representations with typed fail-closed overflow outcomes, plus runtime-transient active selection; support balanced and canonical-ID selection through explicit conversation and runtime commands when a current play-session ID is available; apply startup, session-end, and eight-hour inactivity resets; and expose the provider-neutral focus projection, including typed chat keepalive events.
 
-While Adaptive Guidance remains Exploring and the TUI's focus slices remain deferred, all non-MVP Session focus slices remain deferred, including guidance integration, ad hoc activation, semantic comparison, promotion domain, Promotion delivery and restart rebind, TUI integration, Seeded focus management, and Promoted focus management. Their directional designs and dependency order remain in [Session focus](features/session-focus.md); deferred continuations, including management controls, are not parser-visible work units until graduation.
+While the Adaptive guidance slices that Session focus needs and the TUI's focus slices remain deferred, all non-MVP Session focus slices remain deferred, including guidance integration, ad hoc activation, semantic comparison, promotion domain, Promotion delivery and restart rebind, TUI integration, Seeded focus management, and Promoted focus management. Their directional designs and dependency order remain in [Session focus](features/session-focus.md); deferred continuations, including management controls, are not parser-visible work units until graduation.
 
 **Requires:** [Companion execution runtime: Domain command and projection host](features/companion-execution-runtime.md).
+
+### [Adaptive guidance knowledge](features/adaptive-guidance-knowledge.md)
+
+Build a game-specific, evidence-backed knowledge layer for spoiler-safe guidance. Later slices reconstruct the player's current horizon on first launch, enrich newly discovered tasks in the background, and adapt research priorities to the user's questions. Only explicitly requested deferred work appears in the TUI task inbox; ordinary warm-start and save-triggered research remains hidden.
+
+**Slices:**
+
+- **Evidence core and safe query (MVP).** Replace the temporary Markdown research cache with a store of typed claims that the runtime owns, and give the hosted model one tool to query claims and one tool to save them. A query withholds claims about content that the player has not discovered.
+
+The other slices remain deferred: the focus activation and classification contracts, horizon reconstruction, the check loadout resolver, thought-discovery notices, hidden enrichment, deferred research, the interest profile and the research contract for other games. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
+
+**Requires:** none.
 
 ### [Psychologist persona](features/psychologist-persona.md)
 
@@ -135,7 +147,7 @@ Add an in-character therapist who treats Harry Du Bois as a patient and comments
 
 **Slices:**
 
-- **On-demand report (MVP).** When the player types `health` or asks in ordinary words, write a report in the clinician's voice from the current state and the changes known in the session. The report states the limits of its evidence and gives no prognosis and no advice. It stores no history. The rules belong in the project's instructions, and live probes are the acceptance evidence.
+- **On-demand report (MVP).** When the player types `health` or asks in ordinary words, write a report in the clinician's voice from the current state and the changes known in the session. The report states the limits of its evidence and gives no prognosis and no advice.
 
 The other persona slices remain deferred: asides in ordinary answers and the report at the end of a play session. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
 
@@ -166,10 +178,6 @@ Design safe continuation beyond the fixed handoff reserve while preserving compa
 ### [Streaming speech playback](features/streaming-speech-playback.md)
 
 Add optional, low-latency speech playback to the TUI through a configured Speaches service. Single-message and continuous modes share a protected playback queue, streamed responses carry speak-first prose alternatives for visual blocks, and the runtime persists repairs, validates alternatives in the background, and adapts model concurrency to local or cloud providers. The feature remains a draft until the TUI and runtime background-work boundaries graduate.
-
-### [Adaptive guidance knowledge](features/adaptive-guidance-knowledge.md)
-
-Build a game-specific, evidence-backed knowledge graph that silently reconstructs the player's current horizon on first launch, enriches newly discovered tasks in the background, and adapts research priorities to the user's questions. Only explicitly requested deferred work appears in the TUI task inbox; ordinary warm-start and save-triggered research remains hidden. Candidate slices separate the evidence and disclosure core from horizon reconstruction, check loadouts, thought notices, enrichment, deferred research, interest adaptation, and later cross-game generalization.
 
 ### [Baldur's Gate 3 adapter](features/baldurs-gate-3-adapter.md)
 
