@@ -129,6 +129,18 @@ While Adaptive Guidance remains Exploring and the TUI's focus slices remain defe
 
 **Requires:** [Companion execution runtime: Domain command and projection host](features/companion-execution-runtime.md).
 
+### [Psychologist persona](features/psychologist-persona.md)
+
+Add an in-character therapist who treats Harry Du Bois as a patient and comments on his psychological well-being. The evidence is vitals and morale, thoughts and build, and choice patterns. The persona speaks only from observed state.
+
+**Slices:**
+
+- **On-demand report (MVP).** When the player types `health` or asks in ordinary words, write a report in the clinician's voice from the current state and the changes known in the session. The report states the limits of its evidence and gives no prognosis and no advice. It stores no history. The rules belong in the project's instructions, and live probes are the acceptance evidence.
+
+The other persona slices remain deferred: asides in ordinary answers and the report at the end of a play session. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
+
+**Requires:** none.
+
 ## Presentation
 
 ### [TUI companion app](features/tui-companion-app.md)
@@ -158,10 +170,6 @@ Add optional, low-latency speech playback to the TUI through a configured Speach
 ### [Adaptive guidance knowledge](features/adaptive-guidance-knowledge.md)
 
 Build a game-specific, evidence-backed knowledge graph that silently reconstructs the player's current horizon on first launch, enriches newly discovered tasks in the background, and adapts research priorities to the user's questions. Only explicitly requested deferred work appears in the TUI task inbox; ordinary warm-start and save-triggered research remains hidden. Candidate slices separate the evidence and disclosure core from horizon reconstruction, check loadouts, thought notices, enrichment, deferred research, interest adaptation, and later cross-game generalization.
-
-### [Psychologist persona](features/psychologist-persona.md)
-
-An in-character therapist treating Harry Du Bois as a patient, commenting on changes in his psychological well-being from vitals and morale, thoughts and build, and choice-pattern evidence. Confirmed delivery modes: woven-in observations on significant changes, an end-of-play-session psych report, and an on-demand report command. Candidate seams follow the runtime, TUI, and adaptive-guidance boundaries.
 
 ### [Baldur's Gate 3 adapter](features/baldurs-gate-3-adapter.md)
 
