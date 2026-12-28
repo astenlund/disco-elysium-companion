@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { getSessionInfo, query, type Options, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionInfo, query, type McpSdkServerConfigWithInstance, type Options, type Query, type SDKMessage, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 
 import { PendingStateCheckError } from './backend/api.ts';
 import { RuntimeCapacityError } from './capacity.ts';
@@ -14,6 +14,7 @@ import type { OwnedExit, OwnedSpawnOptions, ProcessIdentity } from './process.ts
 import { boundedProviderControl, setModelChoice } from './provider-control.ts';
 import { assertDefaultProviderProfile, pinnedSdkVersion, PromptQueue, providerCapabilities, providerEnvironment, ProviderSource, ProviderUnavailableError, supportsVerbatim } from './provider-support.ts';
 import { UnsentTurnRefusal, type DialogAnswer, type Provider, type ProviderCapabilities, type ProviderExitReason, type ProviderFailureCode, type ProviderOutcome, type ProviderSession, type ProviderSessionDescription, type ProviderSignal, type ProviderTurn } from './provider.ts';
+import { runtimeToolServer } from './runtime-tools.ts';
 import { offeredTools, preToolUseTimeoutSeconds, toolDenial, totalPreToolUse, type ToolBoundary } from './tool-boundary.ts';
 
 type QueryPort = Pick<Query, 'initializationResult' | 'setModel' | 'applyFlagSettings' | 'interrupt' | 'close'> & AsyncIterable<SDKMessage>;
@@ -32,6 +33,8 @@ export interface ClaudeProviderOptions {
   readonly boundary: (providerInstanceId: string, sdkSessionId: string) => ToolBoundary;
   readonly onPassiveSignal: (providerInstanceId: string, signal: ProviderSignal) => void;
   readonly isCurrent: (providerInstanceId: string) => boolean;
+  // Builds the runtime's own in-process tool server. Each session needs a new one, because a server serves one connection.
+  readonly toolServer?: () => McpSdkServerConfigWithInstance;
   readonly environment?: NodeJS.ProcessEnv;
   readonly queryFactory?: (input: Parameters<typeof query>[0]) => QueryPort;
 }
@@ -96,6 +99,7 @@ class ClaudeSession implements ProviderSession {
     const boundary = options.boundary(this.providerInstanceId, this.providerSessionId);
     const sdkOptions: Options = {
       cwd: options.companionRoot, env: environment, settingSources: [], strictMcpConfig: true,
+      ...(options.toolServer === undefined ? {} : { mcpServers: { [runtimeToolServer]: options.toolServer() } }),
       permissionMode: 'default', tools: [...offeredTools], verbatimPrompts: true, includePartialMessages: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: options.appendText },
       ...(resumeSessionId === null ? { sessionId: this.providerSessionId } : { resume: resumeSessionId }),

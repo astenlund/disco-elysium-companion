@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
-import type { Options, PreToolUseHookInput, SDKControlInitializeResponse, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, type McpSdkServerConfigWithInstance, type Options, type PreToolUseHookInput, type SDKControlInitializeResponse, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import { PendingStateCheckError } from '../src/backend/api.ts';
 import { RuntimeCapacityError } from '../src/capacity.ts';
@@ -209,6 +209,33 @@ describe('Claude provider state machine', () => {
     gate.resolve();
     await assert.rejects(pending, ProviderUnavailableError);
     assert.equal(session.isLive(), false);
+  });
+
+  it('gives each session a new runtime tool server and otherwise configures no MCP server', async () => {
+    // Arrange
+    const plain = setup();
+    const equipped = setup();
+    const servers: McpSdkServerConfigWithInstance[] = [];
+    const provider = new ClaudeProvider({ ...equipped.options, toolServer: () => {
+      const server = createSdkMcpServer({ name: 'companion', tools: [] });
+      servers.push(server);
+
+      return server;
+    } });
+
+    // Act
+    await (await plain.provider.start(null)).close();
+    await (await provider.start(null)).close();
+    const first = equipped.query.options;
+    await (await provider.start(null)).close();
+    const second = equipped.query.options;
+
+    // Assert
+    assert.equal(plain.query.options.mcpServers, undefined);
+    assert.equal(servers.length, 2);
+    assert.deepEqual([Object.keys(first.mcpServers!), first.mcpServers!.companion === servers[0]], [['companion'], true]);
+    assert.equal(second.mcpServers!.companion === servers[1], true);
+    assert.deepEqual([first.strictMcpConfig, first.settingSources], [true, []]);
   });
 
   it('refuses inherited profile redirection at construction before any provider work', () => {

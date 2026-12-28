@@ -71,6 +71,30 @@ describe('pinned SDK mandatory tool boundary', () => {
     assert.equal((await boundary.pre(pre('WebSearch'), 'tool', options()) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision, 'deny');
   });
 
+  it('admits only the two runtime tools, and only from the server that the runtime registers', async () => {
+    // Arrange
+    const { boundary, state } = fixture();
+    const own = { name: 'companion', source: 'sdk' };
+    const decide = async (tool: string, server?: { name: string; source: string }) => {
+      const output = await boundary.pre({ ...pre(tool), ...server === undefined ? {} : { mcp_server: server } }, 'tool', options());
+
+      return (output as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
+    };
+
+    // Act
+    const admitted = [await decide('mcp__companion__query_claims', own), await decide('mcp__companion__save_claims', own)];
+    const refused = [await decide('mcp__companion__delete_claims', own), await decide('mcp__companion__query_claims', { name: 'companion', source: 'project' }),
+      await decide('mcp__companion__query_claims', { name: 'other', source: 'sdk' }), await decide('mcp__other__query_claims', { name: 'other', source: 'sdk' }),
+      await decide('mcp__companion__query_claims'), await decide('WebSearch', { name: 'other', source: 'sdk' })];
+    state.active = false;
+    const inactive = await decide('mcp__companion__query_claims', own);
+
+    // Assert
+    assert.deepEqual(admitted, ['allow', 'allow']);
+    assert.deepEqual(refused, Array(6).fill('deny'));
+    assert.equal(inactive, 'deny');
+  });
+
   it('keeps web and dialog decisions independent of file-tool availability', async () => {
     const { boundary, state } = fixture();
     assert.equal((await boundary.pre(pre('WebFetch'), 'tool', options()) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision, 'allow');

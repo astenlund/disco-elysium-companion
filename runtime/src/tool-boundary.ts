@@ -1,6 +1,7 @@
 import type { HookCallback, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 
 import { FileOperationGuard, type FileAdmission, type FileOperationIdentity } from './file-operation.ts';
+import { isRuntimeTool } from './runtime-tools.ts';
 
 export const hostedTools = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebSearch', 'WebFetch', 'AskUserQuestion'] as const);
 export type FileTool = 'Read' | 'Glob' | 'Grep' | 'Edit' | 'Write';
@@ -70,7 +71,8 @@ export class ToolBoundary {
 
   readonly pre: HookCallback = async (input, toolUseId, { signal }) => {
     if (input.hook_event_name !== 'PreToolUse' || signal.aborted || toolUseId !== undefined && toolUseId !== input.tool_use_id
-      || input.mcp_server !== undefined || !this.active(input.session_id)) { return deny(); }
+      || !this.active(input.session_id)) { return deny(); }
+    if (input.mcp_server !== undefined) { return isRuntimeTool(input.tool_name, input.mcp_server) ? allow() : deny(); }
     if (input.tool_name === 'WebSearch' || input.tool_name === 'WebFetch') { return allow(); }
     if (input.tool_name === 'AskUserQuestion') { return this.dialogsAvailable() ? allow() : deny(); }
     if (!fileTools.has(input.tool_name)) { return deny(); }
