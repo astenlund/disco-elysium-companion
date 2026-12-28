@@ -136,6 +136,8 @@ Build a game-specific, evidence-backed knowledge layer for spoiler-safe guidance
 **Slices:**
 
 - **Evidence core and safe query (MVP).** Replace the temporary Markdown research cache with a store of typed claims that the runtime owns, and give the hosted model one tool to query claims and one tool to save them. A query withholds claims about content that the player has not discovered.
+- **Visited places from the save.** Let the digest list the places that the save marks as visited, so that the companion also knows the places that the player entered and left between two reads. The section "Visited places" of the record states the proof that the list needs and the candidate that remains.
+  **External:** a save that the game writes after the player has entered a new place.
 
 The other slices remain deferred: the focus activation and classification contracts, horizon reconstruction, the check loadout resolver, thought-discovery notices, hidden enrichment, deferred research, the interest profile and the research contract for other games. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
 
