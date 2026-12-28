@@ -469,6 +469,7 @@ function removeFailedImage(location: string, hashed: { readonly volume: string; 
   catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') { return; }
+    // Windows reports EPERM both for a running image and for access rights that deny the removal, so the remedy names both.
     throw refuse(code === 'EBUSY' || code === 'EPERM' ? 'imageInUse' : 'publicationFailed');
   }
 }

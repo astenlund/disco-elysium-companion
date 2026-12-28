@@ -36,7 +36,7 @@ When the native helper cannot be built, started or bound, the command exits with
 
 - `sourceMismatch`: the native sources or their manifest differ from the reviewed ones, or the command could not read them. Restore a committed checkout. If the checkout is already unchanged, make the files readable and retry: close a program that holds one, or restore the read access of the Windows account. Every command refuses with this reason.
 - `imageAbsent` and `imagePinMismatch`: an image is absent or does not match its pin. Run `chat` once, which tries to build or replace the image. If it cannot, its error line gives the reason and the remedy. The reason `imagePinMismatch` also covers an image that cannot be read, unless another process holds it.
-- `imageInUse`: another process, such as a running chat, holds an image, so the command cannot read or replace it. Close that process and retry. Running `chat` does not help while the image is held.
+- `imageInUse`: the command cannot read or replace an image. Usually another process, such as a running chat, holds it. Close that process and retry. If no process holds the image, check that your Windows account has the right to delete the file and to change its folder, because Windows can report the same error when access rights prevent the removal. Running `chat` does not help until the cause is gone.
 - `outputMismatch`: a program that was just built does not match its reviewed pin. Report this, and do not change the pin to make the build pass.
 
 For every other reason, the message on the error line is the whole remedy.

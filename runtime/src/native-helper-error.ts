@@ -10,7 +10,7 @@ export const nativeHelperReasons = {
   buildFailed: `The build of the native programs failed or timed out with Go ${goToolchain.version}. Check the toolchain and retry.`,
   buildGuardHeld: 'Another start is building the native programs. Retry when that build finishes.',
   publicationFailed: 'A built native program could not be published. Close any running chat and retry.',
-  imageInUse: 'Another process, such as a running chat, holds a native program image. Close it and retry.',
+  imageInUse: 'A native program image cannot be read or replaced. Close the process that holds it, such as a running chat, and retry. If no process holds it, check the access rights to the file and its folder.',
   imageAbsent: 'A native program image is absent. Run chat once to build it.',
   imagePinMismatch: 'A native program image does not match its pin. Run chat once to rebuild it.',
   serviceStart: 'The native helper service did not start or verify. Rerun chat, which rebuilds the image when it fails its pin.',
