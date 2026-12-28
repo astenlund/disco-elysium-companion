@@ -23,6 +23,8 @@ export interface FakeScenario {
   readonly maxSeq?: number;
   /** Actions per operation, consumed in order; an operation without a remaining action is answered ok. */
   readonly ops?: Readonly<Record<string, readonly FakeAction[]>>;
+  /** Whether the service keeps running after its input closes, so that only a kill ends it. */
+  readonly lingers?: boolean;
 }
 
 const scenario = JSON.parse(process.env['FAKE_HELPER_SCENARIO'] ?? '{}') as FakeScenario;
@@ -76,7 +78,7 @@ process.stdin.on('data', (chunk: Buffer) => {
     answer(JSON.parse(body.toString('utf8')) as Record<string, unknown>);
   }
 });
-process.stdin.on('end', () => process.exit(0));
+if (scenario.lingers === true) { setInterval(() => {}, 60_000); } else { process.stdin.on('end', () => process.exit(0)); }
 
 const hello = scenario.hello ?? {};
 later(hello.delayMs, () => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { ChildProcess, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { NativeHelperUnavailableError } from '../src/native-helper-error.ts';
 import { boundServiceOwner, HelperRequestFailedError, NativeHelper, type ServiceSpawn } from '../src/native-helper.ts';
 import { observeImageFile, type NativeImage } from '../src/native-image.ts';
+import { SupervisorError } from '../src/supervisor-error.ts';
 import type { FakeAction, FakeScenario } from './support/fake-helper-service.ts';
 import { testHelperImage } from './support/native-helper.ts';
 
@@ -16,7 +17,11 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
 const fakeService = fileURLToPath(new URL('./support/fake-helper-service.ts', import.meta.url));
 const binding = { token: '1'.repeat(32), companionRoot: 'C:\\companion', dataRoot: 'C:\\companion\\data' };
 
-type Launch = Partial<Pick<FakeScenario, 'hello' | 'maxSeq' | 'created'>> & { readonly ops?: Readonly<Record<string, readonly FakeAction[]>> };
+type Launch = Partial<Pick<FakeScenario, 'hello' | 'maxSeq' | 'created' | 'lingers'>> & {
+  readonly ops?: Readonly<Record<string, readonly FakeAction[]>>;
+  /** Whether the launch names an absent program, for which Windows creates no process. */
+  readonly refused?: boolean;
+};
 interface LoggedRequest { readonly pid: number; readonly op: string; readonly seq: number; readonly deadlineMs: number; readonly owner: { readonly pid: number } | null }
 
 /** A fake image file and a launcher that starts one scripted service per launch, in the order given. */
@@ -33,7 +38,10 @@ async function fakeHelper(launches: readonly Launch[]) {
   const launcher: ServiceSpawn = (_image, nonce, _companionRoot) => {
     const launch = launches[children.length] ?? {};
     const scenario: FakeScenario = { sha256: observed.sha256, volume: observed.volume, fileId: observed.fileId, created: '1234567', log, ...launch };
-    const child = spawn(process.execPath, [fakeService, nonce], { env: { ...process.env, FAKE_HELPER_SCENARIO: JSON.stringify(scenario) }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const executable = launch.refused === true ? path.join(scratch, 'absent.exe') : process.execPath;
+    const child = spawn(executable, [fakeService, nonce], { env: { ...process.env, FAKE_HELPER_SCENARIO: JSON.stringify(scenario) }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    // The runtime's own kill does not end a lingering service, so its exit stays unobserved until the fixture closes.
+    if (launch.lingers === true) { child.kill = () => false; }
     children.push(child);
     return child;
   };
@@ -42,7 +50,7 @@ async function fakeHelper(launches: readonly Launch[]) {
     start: (sequenceLimit?: number) => NativeHelper.start(image, repository, sequenceLimit, launcher),
     requests: async (): Promise<LoggedRequest[]> => (await fs.readFile(log, 'utf8')).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as LoggedRequest),
     close: async () => {
-      for (const child of children) { if (child.exitCode === null && child.signalCode === null) { child.kill(); } }
+      for (const child of children) { if (!exited(child)) { ChildProcess.prototype.kill.call(child); } }
       await fs.rm(scratch, { recursive: true, force: true });
     },
   };
@@ -60,7 +68,7 @@ async function until(condition: () => boolean | Promise<boolean>, timeoutMs = 10
 }
 
 async function rejectsUnavailable(promise: Promise<unknown>): Promise<void> {
-  await assert.rejects(promise, error => error instanceof NativeHelperUnavailableError);
+  await assert.rejects(promise, error => error instanceof NativeHelperUnavailableError && error.reason === 'unavailable');
 }
 
 describe('native helper service client', () => {
@@ -463,6 +471,73 @@ describe('native helper service client', () => {
 
       // Assert: no service this helper started is still running.
       assert.ok(fake.children.every(child => exited(child)));
+    } finally { await fake.close(); }
+  });
+
+  it('exhausts and starts no further service when a failed renewal replacement does not end', { timeout: 60000 }, async () => {
+    // Arrange: the renewal's replacement fails its handshake and keeps running.
+    const fake = await fakeHelper([{}, { hello: { stderr: true }, lingers: true }, {}]);
+    try {
+      const helper = await fake.start(1);
+      assert.equal((await helper.request('hash', {}, 5000)).status, 'ok');
+
+      // Act and assert: the unused failure restart does not start another service beside the one still running.
+      await rejectsUnavailable(helper.request('hash', {}, 45_000));
+      assert.equal(helper.exhausted, true);
+      assert.equal(fake.children.length, 2);
+      assert.equal(exited(fake.children[1]!), false);
+      await assert.rejects(helper.close(), error => error instanceof SupervisorError && error.reason === 'termination-unverified');
+    } finally { await fake.close(); }
+  });
+
+  it('uses the failure restart when Windows creates no process for a renewal replacement', { timeout: 60000 }, async () => {
+    // Arrange
+    const fake = await fakeHelper([{}, { refused: true }, {}]);
+    try {
+      const helper = await fake.start(1);
+      assert.equal((await helper.request('hash', {}, 5000)).status, 'ok');
+
+      // Act
+      const reply = await helper.request('hash', {}, 10_000);
+
+      // Assert
+      assert.equal(reply.status, 'ok');
+      assert.equal(fake.children[1]!.pid, undefined);
+      assert.equal(fake.children.length, 3);
+      assert.equal(helper.exhausted, false);
+      await helper.close();
+    } finally { await fake.close(); }
+  });
+
+  it('closes cleanly when Windows creates no process for a failure replacement', { timeout: 60000 }, async () => {
+    // Arrange
+    const fake = await fakeHelper([{ ops: { hash: [{ kind: 'exit' }] } }, { refused: true }]);
+    try {
+      const helper = await fake.start();
+      await assert.rejects(helper.request('hash', {}, 5000), HelperRequestFailedError);
+      await until(() => fake.children.length === 2);
+
+      // Act
+      await helper.close();
+
+      // Assert
+      assert.equal(fake.children[1]!.pid, undefined);
+      assert.equal(fake.children.length, 2);
+    } finally { await fake.close(); }
+  });
+
+  it('reports an unverified termination when a replacement that fails after close began does not end', { timeout: 60000 }, async () => {
+    // Arrange: the replacement handshake fails only after close landed inside the restart window.
+    const fake = await fakeHelper([{ ops: { hash: [{ kind: 'exit' }] } }, { hello: { delayMs: 1500, stderr: true }, lingers: true }]);
+    try {
+      const helper = await fake.start();
+      await assert.rejects(helper.request('hash', {}, 5000), HelperRequestFailedError);
+      await until(() => fake.children.length === 2);
+
+      // Act and assert
+      await assert.rejects(helper.close(), error => error instanceof SupervisorError && error.reason === 'termination-unverified');
+      assert.equal(exited(fake.children[1]!), false);
+      assert.equal(helper.exhausted, false);
     } finally { await fake.close(); }
   });
 

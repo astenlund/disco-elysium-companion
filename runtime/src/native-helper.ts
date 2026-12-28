@@ -208,10 +208,13 @@ class ServiceProcess {
     this.child.stdin.write(frame);
   }
 
-  /** Closes the input and observes the exit, stopping the process when it lingers; false when no exit was observed. */
+  /**
+   * Closes the input and observes the exit, stopping the process when it lingers; false when no exit was observed. A
+   * launch for which Windows created no process has no pid and emits no exit, so it counts as stopped.
+   */
   stop(): Promise<boolean> {
     this.stopped ??= (async () => {
-      if (this.hasExited) { return true; }
+      if (this.hasExited || this.child.pid === undefined) { return true; }
       // A stopping service keeps the runtime process alive until its exit is observed, so shutdown cannot end before it.
       this.child.ref();
       this.child.stdin.end();
@@ -224,6 +227,12 @@ class ServiceProcess {
     void this.stopped.then(observed => this.resolveRetired(observed));
     return this.stopped;
   }
+}
+
+/** A launch whose process started, failed its handshake and was not observed to exit. */
+class UnobservedLaunchExitError extends NativeHelperUnavailableError {
+  readonly service: ServiceProcess;
+  constructor(cause: NativeHelperUnavailableError, service: ServiceProcess) { super(cause.reason, undefined, { cause }); this.service = service; }
 }
 
 type Phase = 'ready' | 'replacing' | 'exhausted' | 'closed';
@@ -267,9 +276,9 @@ export class NativeHelper {
   }
 
   /**
-   * Whether the helper can no longer serve: its single restart is spent, a replacement failed, or a replacement could not
-   * observe its retired service's exit. Exhaustion is one-way, and a close neither sets nor clears it, so a failure
-   * classified after the helper closed sees the same answer as one classified before.
+   * Whether the helper can no longer serve. "Lifetime and authority" in the design of the Go native helper defines the
+   * conditions. Exhaustion is one-way, and a close neither sets nor clears it, so a failure classified after the helper
+   * closed sees the same answer as one classified before.
    */
   get exhausted(): boolean { return this.everExhausted; }
 
@@ -332,8 +341,9 @@ export class NativeHelper {
       return service;
     } catch (error) {
       service.failChannel('The native helper handshake failed.');
-      await service.stop();
-      throw error instanceof NativeHelperUnavailableError ? error : new NativeHelperUnavailableError('serviceStart');
+      const observed = await service.stop();
+      const refusal = error instanceof NativeHelperUnavailableError ? error : new NativeHelperUnavailableError('serviceStart');
+      throw observed ? refusal : new UnobservedLaunchExitError(refusal, service);
     }
   }
 
@@ -353,7 +363,8 @@ export class NativeHelper {
 
   /**
    * Stops a service, observes its exit and, unless the helper is closing, starts and binds a replacement. A failure uses
-   * the single restart; a renewal does not. When an exit cannot be observed or no restart is left, the helper is exhausted.
+   * the single restart; a renewal does not. When an exit cannot be observed or no restart is left, the helper is exhausted,
+   * unless a close has begun.
    */
   private retire(service: ServiceProcess, cause: 'failure' | 'renewal'): Promise<void> {
     if (this.current !== service || this.phase !== 'ready') { return Promise.resolve(); }
@@ -364,7 +375,7 @@ export class NativeHelper {
     return replacing;
   }
 
-  /** The replacement loop of retire; close waits for it, so no service it starts outlives close. */
+  /** The replacement loop of retire; close waits for it and then answers for the last service it started. */
   private async replace(service: ServiceProcess, cause: 'failure' | 'renewal'): Promise<void> {
     let stopping = service;
     let renewal = cause === 'renewal';
@@ -381,9 +392,13 @@ export class NativeHelper {
         if (this.phase === 'replacing') { this.phase = 'ready'; }
         this.notify();
         return;
-      } catch {
+      } catch (error) {
         // A replacement that failed to start, verify or bind is a service failure: it takes the single restart, once
-        // its own exit has been observed.
+        // its own exit has been observed. One whose exit was not observed stays current, so close still answers for it.
+        if (error instanceof UnobservedLaunchExitError) {
+          replacement = error.service;
+          this.current = replacement;
+        }
         if (replacement === null) {
           if (this.phase === 'replacing' && (renewal ? this.restartsLeft < 1 : true)) { this.exhaust(); return; }
           renewal = false;
