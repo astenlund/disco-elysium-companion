@@ -69,3 +69,16 @@ A separate raw-SDK probe on 2026-10-08 UTC (2026-10-09 local time) used SDK 0.3.
 The successful result is `.nightshift/runs/reviews/b5092a7d-3149-420c-8b08-da4c23bf3e04/probes/f6d5bd88-23e8-40e1-97ae-f1f9a588e276/result.json`, exit 0, unchanged canonical inputs and no lingering descendants. The preceding probe `b17f3431/cd341d0e-a996-4aae-b647-61f3f742e205` failed in SDK native-binary resolution before constructing a provider transport; it supplied no model-restoration evidence. The corrected probe supplied the missing native package, verified its hash and added a direct predecessor-exit check. Neither probe audits the whole provider profile or supplies a game-cutover claim.
 
 Current formal runtime-owned timing and private delivery and restart checks are recorded separately in [runtime timing evidence](runtime-timing-verification.md).
+
+## Runtime tools inside the isolated session
+
+On 2026-12-28, `runtime/test/live/probe-runtime-tools.ts` passed with SDK 0.3.289. It runs the production provider, its options and its pre-tool hook against the real CLI, and a local stand-in for the model sends one tool request in each turn. The session keeps `settingSources: []`, `strictMcpConfig: true`, the fixed tool list and the default permission mode. The probe adds one more in-process server, named `foreign`, and a third tool on the runtime's own server, so that the hook has loaded tools to refuse. It also writes an `.mcp.json` file in the fixture project that configures a server named `planted`.
+
+| Request | Observed result |
+|---|---|
+| The query tool and the save tool of the runtime's server | The hook allowed each call, the handler ran once in the runtime process, and the model received the handler's result. |
+| The third tool on the runtime's server | The hook refused the call, and the handler did not run. |
+| The tool of the `foreign` server | The hook refused the call, and the handler did not run. |
+| The tool of the `planted` server | The CLI answered that no such tool exists, and the process of the server never started. |
+
+Every `init` message listed the five fixed tools and the four tools of the two in-process servers, and no other tool or server. The probe shows that the session can call the tools. It does not show that a real model chooses them.
