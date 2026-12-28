@@ -96,7 +96,7 @@ SaveGames" is unreliable as a save selector; always filter by `*.ntwtf.zip`.
 
 ## Digest semantics and admission
 
-The current DE contract is `adapterVersion: 3`. `session.location` is the engine area id
+The `adapterVersion` in `adapter.json` names the DE contract that is installed. `session.location` is the engine area id
 from `header.areaId`. The core schema admits the game-neutral shape, then the installed
 release's `adapter.exe validate`, whose rules are in the Go package `semantics`,
 independently enforces the DE contract before a
@@ -104,7 +104,8 @@ digest can become current or baseline state, enter a comparison, suppress a watc
 cycle, authorize a commit-guard discard, or reach guidance. That adapter check includes
 the exact 24 skill names and groups, active/done journal limitation, humanized task
 titles, health then morale vital order, reAl money constants, and the exact `extra`
-shape for party, reputation, thoughts, white-check counts, and day phase.
+shape for party, reputation, thoughts, white checks and day phase. Through version 3 the
+shape holds only counts of white checks, and from version 4 it also lists the checks.
 
 ## Vendored reference DBs (game_data/)
 
