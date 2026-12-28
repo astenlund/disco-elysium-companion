@@ -471,8 +471,8 @@ export class Kernel {
       for (const handoff of handoffs) { if (sources.has(handoff.logicalOutboxId) && !targets.has(handoff.logicalOutboxId)) { targets.set(handoff.logicalOutboxId, { event: null, handoff }); } }
       for (const target of [...targets.values()].sort((left, right) => logicalOutboxSequence((left.event?.metadata ?? left.handoff!).logicalOutboxId)! - logicalOutboxSequence((right.event?.metadata ?? right.handoff!).logicalOutboxId)!)) {
         deadline.check();
-        const current = target.event === null ? null : transaction.snapshot().events.get(target.event.metadata.sequence)!;
         const retained = target.handoff;
+        const current = target.event === null ? null : await this.restoreAttemptLink(transaction, transaction.snapshot().events.get(target.event.metadata.sequence)!, retained);
         const binding = retained === null ? eventSettlementBinding(current!.metadata) : { logicalOutboxId: retained.logicalOutboxId, recordSha256: retained.recordSha256, journalId: retained.journalId, eventId: retained.eventId };
         let proceed = true;
         await this.checked({ kind: 'settlement', binding }, () => this.core.settle(binding, deadline), async (result, generation) => {
@@ -518,6 +518,15 @@ export class Kernel {
     const state = pendingFault !== null ? 'fault' : owningRepair !== null ? 'repairing' : 'healthy';
     this.emit({ journal: { state, fault: pendingFault, unacknowledgedEvents: result.header.status === 'valid' && result.cursor.status === 'valid' ? result.header.value.highWaterSequence - result.cursor.value.lastAckedSequence : 0 } });
     return result;
+  }
+
+  /**
+   * Restores the link of an event whose drain stopped between the append and its metadata write. It runs before the
+   * settlement, because later drains can pass by an event that is settled.
+   */
+  private async restoreAttemptLink(transaction: JournalTransaction, event: JournalEvent, handoff: RetainedHandoff | null): Promise<JournalEvent> {
+    if (event.metadata.attemptRef !== null || handoff === null || handoff.attemptRef === null || handoff.recordSha256 !== event.metadata.recordSha256) { return event; }
+    return transaction.rewrite(event, metadata => ({ ...eventRewriteMetadata(metadata), attemptRef: handoff.attemptRef }));
   }
 
   private async associateRecovery(transaction: JournalTransaction, event: JournalEvent, source: Extract<OutboxRead, { status: 'valid' }>, operationId: string, deadline: Deadline): Promise<void> {
