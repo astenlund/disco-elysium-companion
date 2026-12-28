@@ -155,7 +155,7 @@ type mapping struct {
 
 func (m *mapping) requireContainers() {
 	world, header := m.world, m.dump.Get("header")
-	checks, journal := world.Get("failedWhiteChecksHolder"), world.Get("aquiredJournalTasks")
+	journal := world.Get("aquiredJournalTasks")
 	for _, container := range []struct {
 		name  string
 		value *j.Value
@@ -167,12 +167,10 @@ func (m *mapping) requireContainers() {
 		{"world.inventoryState.itemListState", world.Get("inventoryState").Get("itemListState")},
 		{"header.areaId", header.Get("areaId")},
 		{"header.partyState", header.Get("partyState")},
-		{"world.failedWhiteChecksHolder", checks},
 		{"tlv.variables", m.variables},
 	} {
 		m.require(!isAbsent(container.value), "required source container absent: "+container.name)
 	}
-	m.require(isKind(checks.Get("WhiteCheckCache"), j.Object), "required source container absent: world.failedWhiteChecksHolder.WhiteCheckCache")
 }
 
 func isAbsent(v *j.Value) bool { return v == nil || v.Kind == j.Null }
@@ -364,18 +362,11 @@ func (m *mapping) extra(thoughts []byte) []byte {
 		}
 		target.Int(axis.name, m.reputation(axis.variable))
 	}
-	checks := m.world.Get("failedWhiteChecksHolder")
-	onlySeen := 0
-	for _, check := range members(checks.Get("SeenWhiteCheckCache")) {
-		if isKind(check.Value.Get("isOnlySeen"), j.True) {
-			onlySeen++
-		}
-	}
 	return j.NewObject().
 		Raw("party", j.NewObject().Bool("kimInParty", kim).Bool("cunoInParty", cuno).Bytes()).
 		Raw("reputation", reputation.Raw("copStyle", copStyle.Bytes()).Bytes()).
 		Raw("thoughts", thoughts).
-		Raw("whiteChecks", j.NewObject().Int("retryable", int64(len(members(checks.Get("WhiteCheckCache"))))).Int("seenOnly", int64(onlySeen)).Bytes()).
+		Raw("whiteChecks", m.whiteChecks()).
 		Raw("dayPhase", j.NewObject().Bool("hasSlept", m.dayPhase("auto.daychange_has_slept")).Bool("canSleep", m.dayPhase("auto.daychange_can_sleep")).Bytes()).Bytes()
 }
 

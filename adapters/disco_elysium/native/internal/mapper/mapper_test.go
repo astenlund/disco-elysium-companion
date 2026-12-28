@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	j "companion-core/jsondoc"
 	"companion-core/paritytest"
+
+	"disco-elysium-adapter/internal/semantics"
 )
 
 // vectors holds the answers that the retired PowerShell mapper gave for synthetic dumps.
@@ -39,7 +42,23 @@ var generatedAt = regexp.MustCompile(`"generatedAt":"([^"]+)"`)
 
 const referenceDirectory = "../../../game_data"
 
-// readVectors adds the parts that the vectors leave out to the base dump: the TASK. variables and the states.
+// The vectors were recorded for adapter version 3, whose digest only counted the white checks. checksInDump and
+// checksInDigest replace their white checks, and checks_test.go covers the mapping of checks.
+const (
+	recordedVersion  = "3"
+	checksInDump     = `{"SeenWhiteCheckCache":{"one":{"FlagName":"one","SkillType":"LOGIC","isOnlySeen":true}},"WhiteCheckCache":{},"ReopenedWhiteChecksByActorName":{}}`
+	checksInDigest   = `"whiteChecks":{"seenOnly":1,"failed":0,"retryable":0,"unspecified":0,"listed":{"one":{"skill":"Logic","status":"seenOnly","owner":null}}}`
+	checksInDumpPath = "/world/failedWhiteChecksHolder"
+)
+
+var (
+	currentVersion = strconv.Itoa(semantics.AdapterVersion)
+	// The PowerShell mapper did not fix the order of the two counts.
+	recordedChecks = regexp.MustCompile(`"whiteChecks":[{][^}]*[}]`)
+)
+
+// readVectors adds the parts that the vectors leave out to the base dump, which are the TASK. variables and the states, and
+// brings the vectors to the current adapter version.
 func readVectors(t *testing.T) vectors {
 	t.Helper()
 	var result vectors
@@ -51,6 +70,12 @@ func readVectors(t *testing.T) vectors {
 	const last = `"auto.daychange_has_slept":true`
 	result.Base = bytes.Replace(result.Base, []byte(last), []byte(last+tasks.String()), 1)
 	result.Base = bytes.Replace(result.Base, []byte(`"states":{}`), []byte(`"states":{"areaStates":{"fixture":{"LocationState":-1,"emptied":true}},"shownOrbs":{}}`), 1)
+	result.Base = paritytest.Build(t, result.Base, []paritytest.Change{paritytest.Set(checksInDumpPath, checksInDump)})
+	result.Options["AdapterVersion"] = currentVersion
+	for index, digest := range result.Digests {
+		digest = strings.Replace(digest, `"adapterVersion":`+recordedVersion, `"adapterVersion":`+currentVersion, 1)
+		result.Digests[index] = recordedChecks.ReplaceAllLiteralString(digest, checksInDigest)
+	}
 	return result
 }
 
@@ -127,18 +152,14 @@ func fixedOrders(t *testing.T, data []byte) string {
 }
 
 // refusedByDesign returns the reason for a dump that the PowerShell mapper accepted or refused later for another reason. The
-// PowerShell mapper counted a white-check cache that is not an object as one check, but the cache's entries are the count.
-// It also skipped the parts of the dump schema that no digest value comes from, which the design requires to be checked.
+// PowerShell mapper skipped the parts of the dump schema that no digest value comes from, which the design requires to be
+// checked.
 func refusedByDesign(changes []paritytest.Change) string {
 	if len(changes) != 1 || changes[0].Raw == nil {
 		return ""
 	}
 	raw := *changes[0].Raw
 	switch changes[0].Path {
-	case "/world/failedWhiteChecksHolder/WhiteCheckCache":
-		if raw != "{}" {
-			return "required source container absent: world.failedWhiteChecksHolder.WhiteCheckCache"
-		}
 	case "/source/entries":
 		if raw == "[]" {
 			return "dump source has no entries"
@@ -165,6 +186,13 @@ func TestMappingMatchesThePowerShellMapper(t *testing.T) {
 		t.Fatal("the vectors are empty")
 	}
 	for index, item := range all.Cases {
+		if slices.ContainsFunc(item.Changes, func(change paritytest.Change) bool { return strings.HasPrefix(change.Path, checksInDumpPath) }) {
+			continue
+		}
+		// The vectors hold one case with another version than the recorded one, which is now the current version.
+		if item.Options["AdapterVersion"] == currentVersion {
+			item.Options["AdapterVersion"] = recordedVersion
+		}
 		t.Run(fmt.Sprint(index), func(t *testing.T) {
 			t.Parallel()
 			reason, digest := runDigest(t, paritytest.Build(t, all.Base, item.Changes), all.Options, item.Options)

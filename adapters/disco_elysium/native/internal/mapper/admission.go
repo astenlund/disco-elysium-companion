@@ -47,7 +47,7 @@ func admitDump(root *j.Value) error {
 		value := root.Get("tlv").Get("variables").Get(axis.variable)
 		c.require(value == nil || isInteger(value), "reputation source has wrong kind: "+axis.variable)
 	}
-	admitSeenChecks(c, world.Get("failedWhiteChecksHolder").Get("SeenWhiteCheckCache"))
+	admitChecks(c, world.Get("failedWhiteChecksHolder"))
 	admitUnreadParts(c, root)
 	return c.err
 }
@@ -192,15 +192,6 @@ func admitCatalog(c *reasons, catalog *j.Value) {
 		}
 		fresh := item.Get("isFresh")
 		c.require(fresh == nil || isBoolean(fresh), "dump item catalog freshness has wrong kind")
-	}
-}
-
-func admitSeenChecks(c *reasons, seen *j.Value) {
-	c.require(isKind(seen, j.Object), "dump seen white-check cache is missing")
-	for _, check := range members(seen) {
-		c.require(check.Value.Kind == j.Object, "dump seen white-check entry has wrong kind")
-		onlySeen := check.Value.Get("isOnlySeen")
-		c.require(onlySeen == nil || isBoolean(onlySeen), "dump seen white-check Boolean has wrong kind")
 	}
 }
 

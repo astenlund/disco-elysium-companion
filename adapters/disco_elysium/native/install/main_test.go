@@ -15,7 +15,7 @@ const adapterFolder = "../.."
 func newTarget(t *testing.T) string {
 	t.Helper()
 	target := t.TempDir()
-	if err := os.WriteFile(filepath.Join(target, "adapter.json"), []byte(`{"adapterVersion":3}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(target, "adapter.json"), []byte(`{"adapterVersion":4}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return target
@@ -47,11 +47,11 @@ func TestInstallCreatesACompletePackageOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expected := filepath.Join(target, "releases", "3", "schema-2-native"); installed != expected {
+	if expected := filepath.Join(target, "releases", "4", "schema-2-native"); installed != expected {
 		t.Errorf("installed %s, expected %s", installed, expected)
 	}
-	expected := []string{"adapter.json", "releases/3/schema-2-native/adapter.exe", "releases/3/schema-2-native/dedump.exe",
-		"releases/3/schema-2-native/game_data/skill_key_map.json", "releases/3/schema-2-native/game_data/variables_reputation.json"}
+	expected := []string{"adapter.json", "releases/4/schema-2-native/adapter.exe", "releases/4/schema-2-native/dedump.exe",
+		"releases/4/schema-2-native/game_data/skill_key_map.json", "releases/4/schema-2-native/game_data/variables_reputation.json"}
 	if actual := files(t, target); !slices.Equal(actual, expected) {
 		t.Errorf("files = %v", actual)
 	}
@@ -67,10 +67,10 @@ func TestInstallRefusesARootThatDeclaresAnotherAdapterVersion(t *testing.T) {
 	}
 	target := newTarget(t)
 	config := filepath.Join(target, "adapter.json")
-	if err := os.WriteFile(config, []byte(`{"adapterVersion":4}`), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte(`{"adapterVersion":5}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := install(adapter, target); err == nil || err.Error() != config+" declares adapterVersion 4, but these sources build version 3" {
+	if _, err := install(adapter, target); err == nil || err.Error() != config+" declares adapterVersion 5, but these sources build version 4" {
 		t.Errorf("err = %v", err)
 	}
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 1 {
@@ -86,7 +86,7 @@ func TestAFailedInstallLeavesNoPackage(t *testing.T) {
 	if actual := files(t, target); !slices.Equal(actual, []string{"adapter.json"}) {
 		t.Errorf("files = %v", actual)
 	}
-	entries, err := os.ReadDir(filepath.Join(target, "releases", "3"))
+	entries, err := os.ReadDir(filepath.Join(target, "releases", "4"))
 	if err != nil || len(entries) != 0 {
 		t.Errorf("the release folder holds %v, err = %v", entries, err)
 	}

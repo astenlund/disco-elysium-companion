@@ -12,7 +12,7 @@ const (
 	// constant, so that the core notices when the two differ.
 	SchemaVersion = 2
 	// AdapterVersion is the version of the digest's meaning that these rules describe.
-	AdapterVersion = 3
+	AdapterVersion = 4
 	// Game identifies the game in the digest.
 	Game = "disco_elysium"
 	// Currency and MinorUnitsPerUnit describe the game's money.
@@ -21,6 +21,18 @@ const (
 
 	taskPrefix = "TASK."
 )
+
+// The statuses of a listed white check. The player has only seen the check, has failed it and cannot try it yet, or can
+// try it again after a failure. The last status means that the save lists the check and does not say which of these holds.
+const (
+	CheckSeen        = "seenOnly"
+	CheckFailed      = "failed"
+	CheckRetryable   = "retryable"
+	CheckUnspecified = "unspecified"
+)
+
+// CheckStatuses names every status. The digest has a count of the same name for each.
+var CheckStatuses = []string{CheckSeen, CheckFailed, CheckRetryable, CheckUnspecified}
 
 var skillGroups = map[string]string{
 	"Logic": "Intellect", "Encyclopedia": "Intellect", "Rhetoric": "Intellect", "Drama": "Intellect", "Conceptualization": "Intellect", "Visual Calculus": "Intellect",
@@ -112,7 +124,7 @@ func checkExtra(c *j.Checker, extra *j.Value) {
 	}
 	checkMembers(c, c.Property(reputation, "copStyle"), integer, "sorry", "superstar", "apocalypse", "boring", "art")
 	checkThoughts(c, c.Property(extra, "thoughts"))
-	checkMembers(c, c.Property(extra, "whiteChecks"), count, "retryable", "seenOnly")
+	checkWhiteChecks(c, c.Property(extra, "whiteChecks"))
 	checkMembers(c, c.Property(extra, "dayPhase"), boolean, "hasSlept", "canSleep")
 }
 
@@ -126,7 +138,28 @@ func checkMembers(c *j.Checker, v *j.Value, check func(*j.Checker, *j.Value), na
 
 func boolean(c *j.Checker, v *j.Value) { c.Boolean(v) }
 func integer(c *j.Checker, v *j.Value) { c.AnyInteger(v) }
-func count(c *j.Checker, v *j.Value)   { c.Integer(v, 0, 1<<63-1) }
+
+// checkWhiteChecks requires counts that agree with the statuses of the listed checks.
+func checkWhiteChecks(c *j.Checker, checks *j.Value) {
+	c.Fields(checks, append([]string{"listed"}, CheckStatuses...)...)
+	listed := c.Kind(c.Property(checks, "listed"), j.Object)
+	if c.Failed() {
+		return
+	}
+	counts := map[string]int64{}
+	for _, check := range listed.Members {
+		c.Fields(check.Value, "skill", "status", "owner")
+		_, known := skillGroups[c.Text(c.Property(check.Value, "skill"))]
+		c.Require(check.Name != "" && known)
+		counts[c.Choice(c.Property(check.Value, "status"), CheckStatuses...)]++
+		if owner := c.Property(check.Value, "owner"); owner != nil && owner.Kind != j.Null {
+			c.Text(owner)
+		}
+	}
+	for _, status := range CheckStatuses {
+		c.Integer(c.Property(checks, status), counts[status], counts[status])
+	}
+}
 
 // checkThoughts requires ascending ids that no other list repeats.
 func checkThoughts(c *j.Checker, thoughts *j.Value) {
