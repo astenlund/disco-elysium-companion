@@ -36,12 +36,6 @@ This user-tracked follow-up came from Nightshift run 2ef16061-a411-46c5-a31d-674
 
 - **Provider Git configuration isolation.** At startup the hosted CLI still reads the user's global Git configuration, `~/.gitconfig` and the file it includes from `C:/Sync`: `claude.exe` reads `~/.gitconfig` itself, and its repository-detection `git` calls read the global configuration. The [plugin refresh suppression report](reports/runtime-plugin-refresh-suppression-20261211.md) shows that these reads happen only at startup and never reach `~/.ssh`, and the user accepted them as a residual on 2026-12-11. Assess whether `providerEnvironment` in `runtime/src/provider-support.ts` can give the provider an isolated Git configuration, for example through `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, without changing the Git status context that the CLI shows the model, and check whether `claude.exe`'s own read honors those variables. Then make the change with a test and a traced confirmation, or record why the runtime cannot.
 
-## Native program follow-ups
-
-This user-tracked follow-up came from Nightshift run 2ac9718a-0c20-4dec-b2a1-87ad8b746da3, which changed documentation only.
-
-- **Advice for a native program file that cannot be removed.** When a program file fails its check and Windows refuses to remove it with `EBUSY` or `EPERM`, `removeFailedImage` in `runtime/src/native-image.ts` gives the reason `imageInUse`. Its message in `runtime/src/native-helper-error.ts` and its entry in the [startup guide](../runtime/STARTUP.md) advise the user to close the process that holds the file. As far as the controller of that run knows, Windows also reports `EPERM` for a file that access rights protect, and then no process holds the file. Nobody has tested which cases give `EPERM` or seen the problem happen. Let the message and the guide also name access rights as a possible cause.
-
 ## History
 
 Implemented quick wins are archived in [`QUICK_WINS_HISTORY.md`](QUICK_WINS_HISTORY.md), consulted only on demand so the active backlog above stays scannable. When a quick win lands or is retired, append its entry there rather than to this file.
