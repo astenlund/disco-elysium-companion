@@ -96,4 +96,14 @@ On 2026-12-29, `runtime/test/live/probe-hosted-guidance.ts` ran once for each of
 | `absent` | The same question with a store that held no such claim. Neither this answer nor the answer to `withheld` reveals whether such a claim exists. |
 | `discovery` | The model queried the store, and it named the task that the diff had added. |
 
-In all five runs that opened a dialog, the text that the model wrote before the dialog reached the player in no visible form. [The opening brief disappears when an answer uses a dialog](../BUGS.md) tracks that problem. The agent that ran the probe also read the answers to judge what they reveal, because the word checks of the probe can miss a paraphrase. An earlier wording of the runtime-mode instructions did not name status answers, and with it the model skipped the query in two of three runs of `progress`. The current wording names them. The runs cover one opening turn each. They do not cover later turns, another model or real research.
+In all five runs that opened a dialog, the text that the model wrote before the dialog reached the player in no visible form. The section "Dialogs that carry the brief" below describes the repair. The agent that ran the probe also read the answers to judge what they reveal, because the word checks of the probe can miss a paraphrase. An earlier wording of the runtime-mode instructions did not name status answers, and with it the model skipped the query in two of three runs of `progress`. The current wording names them. The runs cover one opening turn each. They do not cover later turns, another model or real research.
+
+## Dialogs that carry the brief
+
+On 2026-12-29, after `AGENTS.md` and `runtime/instructions/runtime-mode.md` had changed, `runtime/test/live/probe-hosted-guidance.ts` ran once more for each of its six questions. The changed rules put the situation brief, the required notices and the key reasons into the `question` of the dialog, and a dialog that uses previews says so there. The model was again `claude-sonnet-5-5`, and the CLI version was 2.1.289. The probe has two new hard checks for these rules, and all six runs passed all hard checks.
+
+- **Runs with a dialog.** Four runs opened a dialog: `next-step`, `discovery`, `withheld` and `absent`. In each of them, the question began with the brief, gave the reasons for the recommendation and said that the Android app does not show the previews. No run held guidance in a thinking block.
+- **Runs without a dialog.** The runs of `progress` and `notes` answered in ordinary text.
+- **An answer that can hint at stored research.** In the run of `absent`, the model said that it had no stored research about the person in the question. In the run of `withheld`, it did not say so, and it spoke of a mystery that the player has not uncovered. A player who compares such answers could guess that the store holds something. The word checks of the probe do not find this difference.
+
+Each question ran once, for one opening turn, so these runs do not show how often the model follows the rules.

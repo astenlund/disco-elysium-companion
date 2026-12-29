@@ -37,12 +37,6 @@ This bug has low priority, because it was seen only once. On 2026-12-24, during 
 
 **Requires:** none.
 
-### The opening brief disappears when an answer uses a dialog
-
-In a hosted session, the player can miss the situation brief and the analysis that `AGENTS.md` asks for before a dialog. On 2026-12-29, six runs of `runtime/test/live/probe-hosted-guidance.ts` with `claude-sonnet-5-5` opened a dialog. In all six, no visible text came before the dialog, and the native transcripts that the agent read held a short passage of guidance in a thinking block directly before the dialog call. The runtime shows only text, so the player saw the dialog without that passage. The text after the dismissed dialog did not contain the brief either. Later that day the probe ran again for each of its six questions, and the five of those runs that opened a dialog showed the same problem. The cause is unknown: the agent did not check whether the model, the API or the pinned CLI puts the passage into the thinking block. `AGENTS.md` already names a fallback for lost preamble text, which is to put the important content into the dialog and to tell the user. On 2026-12-29 the user chose that fallback, so the instructions must tell the model to put the brief and the key reasons into the question and the previews of the dialog. The user also decided that a dialog must say so whenever it uses previews, because previews do not render in the Android app, which the user often uses through remote control. `AGENTS.md` now says that the prose before the dialog carries the full analysis and that each option gives the why in its `preview`, so the repair changes those rules too. After the repair, run the probe again and check that the question and the previews of each dialog hold the brief and the key reasons, and that a dialog with this content only in its previews does not pass. The probe reports each such passage as `hiddenProse`.
-
-**Requires:** none.
-
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
