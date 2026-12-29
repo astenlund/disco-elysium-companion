@@ -61,6 +61,12 @@ In `notes-cd2a7030`, a run of `runtime/test/live/probe-hosted-guidance.ts` on 20
 
 **Requires:** none.
 
+### Repeated helper failures stop the chat
+
+This bug has low priority, because nobody has seen it in normal use. The runtime needs its native helper to answer any question. The class `NativeHelper` in `runtime/src/native-helper.ts` replaces a helper process that failed, but only once in the lifetime of the runtime. After a second failure, the runtime can answer no question until the player quits and starts the chat again. The user accepted this limit for the [play-session lifecycle](features/runtime-play-session-lifecycle.md) on 2026-12-29 and asked to track it here. The fix would let the runtime recover its helper more than once, without starting new processes endlessly when the helper always fails. The section "Lifetime and authority" of the [design of the Go native helper](features/runtime-powershell-dependency.md) sets the limit, so the fix must first change that design.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
