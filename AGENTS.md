@@ -125,13 +125,13 @@ shown. Never read `state/diff-since-last-read.json` directly;
   not because of a cap. After a selection, continue the chain with the next dialog.
   Reserve multiSelect for when the user explicitly asks for a batch plan; previews
   do not render there, so descriptions carry the why instead.
-- Open the FIRST guidance answer of a session with a situation brief before any
-  dialog: where the player is (day, time, location), vitals and money, the active
-  critical-path threads, and what the consumed diff reported since the last read
-  (or that the baseline was reset). Real time may have passed since the player
-  last played; assume the previous session's context is gone and rebuild the lay
-  of the land in a few sentences. Later answers in the same session skip the
-  recap and stay incremental.
+- Open the FIRST guidance answer of a session with a situation brief. If the answer
+  ends with a dialog, the brief opens the `question` of that dialog. The brief gives
+  the day, the time and the location, vitals and money, the active critical-path
+  threads, and what the consumed diff reported since the last read (or that the
+  baseline was reset). Real time may have passed since the player last played; assume
+  the previous session's context is gone and rebuild the lay of the land in a few
+  sentences. Later answers in the same session skip the recap and stay incremental.
 - Idle autosaves can make the opening diff uneventful while the last real progress
   sits several saves back. A diff is UNEVENTFUL when it is canonical-empty, or
   populated only in `sessionChange` and/or ambient-tolerated `extraChanges`; the DE
@@ -148,22 +148,28 @@ shown. Never read `state/diff-since-last-read.json` directly;
   On exit 1, disclose the stderr class and brief from current state alone: the
   walk-back is an enrichment, never a gate, so its failure does not block the brief.
   Keep every resulting recommendation directional and spoiler-safe.
-- The prose before the dialog carries the full analysis; keep the dialog lean rather
-  than restating it. (A retired "dialog must stand alone" rule guarded against a
-  client bug that clipped text preceding a dialog, since fixed upstream. If preamble
-  text visibly goes missing before a dialog again, put the load-bearing content back
-  into the dialog and tell the user what happened.)
+- Make every dialog complete on its own, because text that you write before a dialog
+  may never reach the player. Put what the player must read before choosing into the
+  `question` of the dialog, in this order: the situation brief if this answer owes one,
+  every notice and disclosure that these rules require, the recommended action and
+  the key reasons to choose it, and then the question itself. Put those reasons in
+  the question even when they apply to only the recommended option. Use short lines
+  of plain text. Use previews for additional details about individual options.
+  Text before the dialog is optional, and nothing may stand only there.
+- Previews do not render in the Android app, which the player often uses through remote
+  control. Whenever a dialog uses previews, say in its `question` that the options have
+  previews and that the Android app does not show them, so that the player can ask for
+  their content. Mention previews only if the dialog actually includes them.
 - Free text from the dialog is direction: the auto-injected "Other" slot always
   works, and single-select preview dialogs offer a per-selection note affordance
   (probed working on this machine 2026-08-08); fold text from either into the
   follow-up.
-  Option labels, descriptions, and previews are bound by the spoiler rules above:
-  directional phrasing only, nothing the player has not seen.
+  Questions, option labels, descriptions, and previews are bound by the spoiler rules
+  above: directional phrasing only, nothing the player has not seen.
 - Every action the answer itself directs the player to take belongs in the dialog as
-  an option, prerequisites included; a prose-only directive ("do X before anything")
-  next to a dialog that omits X is a lost instruction. In the sequential flow a
-  prerequisite is simply the recommended first option, and later dialogs in the
-  chain carry the rest.
+  an option, prerequisites included; a directive ("do X before anything") that no
+  option offers is a lost instruction. In the sequential flow a prerequisite is simply
+  the recommended first option, and later dialogs in the chain carry the rest.
 - When a recommended action is itself a multi-way in-game decision (allocating skill
   points, internalizing a thought, choosing purchases), offer to resolve it
   interactively: present it as its own follow-up dialog walking the choice. Ground
