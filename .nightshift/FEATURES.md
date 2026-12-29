@@ -105,7 +105,7 @@ Host the persistent agent session, supervise the existing state core, own the si
 - **Proactive notice delivery.** Deliver domain-produced, spoiler-projected notices between questions; preserve ordering with pending state events and ordinary responses; retain notices until acknowledged by a presentation client.
 - ~~Research cache read access.~~ (Shipped; see FEATURES_HISTORY.md.)
 - ~~Research cache write access.~~ (Shipped; see FEATURES_HISTORY.md.)
-- **Native file-tool enablement.** Extend the admission design to address the remaining design inputs the 2026-11-21 footprint traces recorded, pass the file-tool isolation live claim against the pinned SDK for the operations and widened boundaries this slice admits (a cache-only pass from the earlier steps does not cover them), then, after the research cache read and write steps admit `Read` and `Write` for the cache only, admit `Glob`, `Grep` and `Edit`, which the write step kept in file-tool scope, under the designed object-admission contract and widen `Read` and `Write` to their full tool-table boundaries, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes, and a failed widening leaves the cache-only admission in place while the research cache exists.
+- **Native file-tool enablement.** Extend the admission design to address the remaining design inputs the 2026-11-21 footprint traces recorded, pass the file-tool isolation live claim against the pinned SDK for the operations and boundaries this slice admits (the passes of the two earlier steps covered the research cache only, and that cache and its admission are gone), then admit `Read`, `Glob`, `Grep`, `Edit` and `Write` within their full tool-table boundaries under the designed object-admission contract, and rewrite the runtime-mode instructions for admitted and still-refused operations; each operation stays refused until its own verification passes.
 
 **Requires:** none.
 
@@ -135,13 +135,13 @@ Build a game-specific, evidence-backed knowledge layer for spoiler-safe guidance
 
 **Slices:**
 
-- **Evidence core and safe query (MVP).** Replace the temporary Markdown research cache with a store of typed claims that the runtime owns, and give the hosted model one tool to query claims and one tool to save them. A query withholds claims about content that the player has not discovered.
+- ~~Evidence core and safe query (MVP).~~ (Shipped; see FEATURES_HISTORY.md.)
 - **Visited places from the save.** Let the digest list the places that the save marks as visited, so that the companion also knows the places that the player entered and left between two reads. The section "Visited places" of the record states the proof that the list needs and the candidate that remains.
-  **External:** a save that the game writes after the player has entered a new place.
 
 The other slices remain deferred: the focus activation and classification contracts, horizon reconstruction, the check loadout resolver, thought-discovery notices, hidden enrichment, deferred research, the interest profile and the research contract for other games. Their designs remain in the feature record, and they are not parser-visible work units until this block lists them.
 
 **Requires:** none.
+**External:** a save that the game writes after the player has entered a new place.
 
 ### [Psychologist persona](features/psychologist-persona.md)
 

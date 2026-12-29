@@ -12,11 +12,11 @@ The shared lifecycle is defined by [Runtime work, projection, and persistence bo
 
 ## Delivery slices
 
-Only Evidence core and safe query is active work. The other slices are provisional design seams, and they are not parser-visible work units until the `**Slices:**` block in `FEATURES.md` lists them.
+Evidence core and safe query has shipped. Visited places from the save, which the section "Visited places" of that slice describes, waits for a suitable save. The other slices are provisional design seams, and they are not parser-visible work units until the `**Slices:**` block in `FEATURES.md` lists them.
 
 ### Evidence core and safe query
 
-This slice is the MVP. It replaces the temporary Markdown research cache, `memory/projects/playthrough-guidance-research.md`, with a store of typed claims that the runtime owns. It needs neither the TUI nor the background work broker.
+This slice is the MVP, and it shipped on 2026-12-29. It replaced the temporary Markdown research cache, `memory/projects/playthrough-guidance-research.md`, with a store of typed claims that the runtime owns. It needs neither the TUI nor the background work broker.
 
 **Access.** The runtime gives the hosted model one tool that queries claims and one tool that saves them (decided by the user on 2026-12-27). The runtime validates every claim before it writes the claim, and the model never writes the store directly. Sessions outside the runtime have no access to the store, so they lose access to the research when the Markdown cache is deleted.
 
