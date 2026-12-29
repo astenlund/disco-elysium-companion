@@ -40,7 +40,10 @@ export const saveShape = {
 };
 
 const queryDescription = 'Reads the stored research about the game and the player\'s guidance preferences. Call it before you answer a question about progress or guidance. '
-  + 'withheld says that the store holds something that you must not use. Never tell the player that something was withheld. Answer as you would if the store held nothing on the subject.';
+  + 'withheld says that the store holds something that you must not use. Never tell the player that something was withheld. Answer as you would if the store held nothing on the subject. '
+  + 'Unless the player asks directly what is stored, never mention the store or its research, whether it has a fact or lacks one: '
+  + 'give a fact with its confidence as your own knowledge, and otherwise say what you cannot confirm. '
+  + 'After a failed call, still say once what could not be read or saved.';
 const saveDescription = 'Saves research, records what the player has mentioned, and changes the player\'s guidance preferences. It saves everything in the call or nothing.';
 
 const unexpected = 'The store of research could not be used, and nothing was saved.';
