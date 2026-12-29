@@ -198,7 +198,7 @@ describe('standalone status interpretation', () => {
 describe('owned publication names', () => {
   it('recognizes runtime siblings and preserves unknown, aliased and out-of-range names', () => {
     const suffix = '.' + 'a'.repeat(32) + '.tmp';
-    for (const name of ['runtime.json', 'scope.json', 'codec.json', 'prepared-context.txt', 'journal/recovery-event.json', 'journal/events/0000000000000001.json', 'operations/jr-' + 'b'.repeat(32) + '.json']) {
+    for (const name of ['runtime.json', 'scope.json', 'guidance.json', 'codec.json', 'prepared-context.txt', 'journal/recovery-event.json', 'journal/events/0000000000000001.json', 'operations/jr-' + 'b'.repeat(32) + '.json']) {
       assert.equal(isPublicationResidue(name + suffix), true, name);
     }
     for (const name of ['unknown.json', '../runtime.json', 'runtime.json ', 'RUNTIME.JSON', 'journal/events/0000000000000000.json', 'journal/events/9999999999999999.json', 'operations/no.json']) {

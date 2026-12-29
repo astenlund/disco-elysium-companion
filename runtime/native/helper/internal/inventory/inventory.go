@@ -63,7 +63,7 @@ var (
 	temporaryName  = regexp.MustCompile(`[.][0-9a-f]{32}[.](tmp|bak)$`)
 	quarantineName = regexp.MustCompile(`^[A-Za-z0-9.-]+[.][0-9a-f]{32}[.]quarantined$`)
 	fixedFiles     = map[string]bool{
-		"scope.json": true, "runtime.json": true, "agent-session.json": true, "agent-session-index.json": true, "state-safety.json": true,
+		"scope.json": true, "runtime.json": true, "agent-session.json": true, "agent-session-index.json": true, "state-safety.json": true, "guidance.json": true,
 		"journal/journal.json": true, "journal/cursor-agent-session.json": true, "journal/recovery-event.json": true, "prepared-context.txt": true, "codec.json": true,
 	}
 	allowedDirectories = map[string]bool{"journal": true, "journal/events": true, "operations": true, "quarantine": true}

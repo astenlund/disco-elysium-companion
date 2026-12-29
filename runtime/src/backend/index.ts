@@ -11,6 +11,7 @@ import { resolvePrincipal } from '../core-client.ts';
 import { Deadline } from '../deadline.ts';
 import { FilePublisher, type PublicationOptions } from '../files.ts';
 import { takeInstanceGuard } from '../guard.ts';
+import { GuidanceInputError, GuidanceUnavailableError, type Guidance } from '../guidance/claim-store.ts';
 import { initializeJournal } from '../journal-initialization.ts';
 import { journalFailureReason } from '../journal.ts';
 import { jsonBudgets, utcNow, type ProspectiveJsonBudgetError } from '../json.ts';
@@ -69,6 +70,18 @@ export class CoordinatorBackend implements RuntimeBackend {
       })), onState: watcher => kernel.emit({ watcher }), onFailure: error => { this.recordFailure(error); } });
   }
 
+  private guidanceOperation<T>(action: () => Promise<T>): Promise<T> {
+    return this.enqueue(async () => {
+      this.kernel.owned();
+      try { return await action(); }
+      catch (error) {
+        // The store worded the other two failures for the model, which reports them in its answer.
+        if (!(error instanceof GuidanceInputError || error instanceof GuidanceUnavailableError)) { this.kernel.diagnose('guidance', error); }
+        throw error;
+      }
+    });
+  }
+
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
     if (this.queueContext.getStore()?.active === true) { return action(); }
     return this.queue.run(() => {
@@ -104,6 +117,10 @@ export class CoordinatorBackend implements RuntimeBackend {
   get identities() { return this.kernel.identities; }
   get scope() { return this.kernel.scope; }
   get sessions() { return this.kernel.sessions; }
+  readonly guidance: Guidance = {
+    query: input => this.guidanceOperation(() => this.kernel.claims.query(input)),
+    save: input => this.guidanceOperation(() => this.kernel.claims.save(input)),
+  };
   get supervisor() { return this.kernel.supervisor; }
   get inspector() { return this.kernel.inspector; }
   get status() { return this.kernel.status; }

@@ -1,6 +1,7 @@
 import type { ServiceSpawn } from '../native-helper.ts';
 import type { NativeImages } from '../native-image.ts';
 import type { RuntimeConfig } from '../config.ts';
+import type { Guidance } from '../guidance/claim-store.ts';
 import type { CapacityStatus } from '../capacity.ts';
 import type { ConsumerReceipt, CoreResult } from '../core-client.ts';
 import type { ProcessIdentities } from '../identity.ts';
@@ -94,6 +95,7 @@ export interface RuntimeBackend {
   readonly identities: ProcessIdentities;
   readonly scope: RuntimeScope;
   readonly sessions: SessionStore;
+  readonly guidance: Guidance;
   readonly supervisor: ProcessSupervisor;
   readonly inspector: PathInspector;
   readonly status: BackendStatus;

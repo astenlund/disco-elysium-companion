@@ -51,11 +51,11 @@ const saveContent = {
   inventory: { owned: ['coat', 'hat'], equipped: ['hat'], highlights: [] }, extra: { clock: { slept: false }, case: { clues: 1 } },
 };
 
-/** Writes one save of the stub adapter. Its age orders it among the saves, and its clue count is what a diff can show. */
-export async function writeStubSave(root: string, name: string, minutesAgo: number, clues: number): Promise<void> {
+/** Writes one save of the stub adapter. Its age orders it among the saves, and its clue count is what a diff can show. `extra` adds members to the game's own part. */
+export async function writeStubSave(root: string, name: string, minutesAgo: number, clues: number, extra: object = {}): Promise<void> {
   const save = path.join(root, 'saves', `s-${name}.zip`);
   const written = new Date(Date.now() - minutesAgo * 60_000);
-  await fs.writeFile(save, JSON.stringify({ ...saveContent, extra: { ...saveContent.extra, case: { clues } } }));
+  await fs.writeFile(save, JSON.stringify({ ...saveContent, extra: { ...saveContent.extra, ...extra, case: { clues } } }));
   await fs.utimes(save, written, written);
 }
 

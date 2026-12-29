@@ -2,6 +2,7 @@ import { openBackend } from './backend/index.ts';
 import type { RuntimeBackend } from './backend/api.ts';
 import { ClaudeProvider } from './claude-provider.ts';
 import { FileToolAdapter } from './file-tool-adapter.ts';
+import { guidanceToolServer } from './guidance/claim-tools.ts';
 import { classifyHelperFailure } from './native-helper-error.ts';
 import type { NativeImages } from './native-image.ts';
 import { assembleInstructions } from './instructions.ts';
@@ -135,7 +136,7 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
       isActive: (instance, session) => host?.isToolActive(instance, session) ?? false, dialogsAvailable: () => host?.dialogsAvailable ?? false });
     const makeProvider = (text: string, fileTools: FileToolAdapter): Provider => privateOptions[privateRuntimeStartup]?.providerFactory?.(text, fileTools, backend!)
       ?? new ClaudeProvider({ companionRoot: backend!.scope.companionRoot, config: backend!.config,
-      appendText: text, supervisor: backend!.supervisor, boundary: instance => fileTools.boundary(instance), isCurrent: instance => host?.isProviderCurrent(instance) ?? false,
+      appendText: text, supervisor: backend!.supervisor, boundary: instance => fileTools.boundary(instance), toolServer: () => guidanceToolServer(backend!.guidance), isCurrent: instance => host?.isProviderCurrent(instance) ?? false,
       onPassiveSignal: (instance, signal) => host?.passiveSignal(instance, signal) });
     if (earlyInstructions !== null && invalidatedBeforeHost === null) {
       files = await makeTools();

@@ -10,6 +10,7 @@ import { CapacityObservation, capacityError, inventoryFailureReason, requireCapa
 import { requireControl } from '../control-values.ts';
 import type { Deadline } from '../deadline.ts';
 import { PublicationPathAdmissionError, type AdmitPublicationScope } from '../files.ts';
+import { guidanceFile } from '../guidance/claim-store.ts';
 import { eventFileSequence } from '../journal-records.ts';
 import { isForeignEventsEntry } from '../platform/publication-residue.ts';
 import { asInteger, hasExactKeys, isLowerHex, jsonBudgets, parseStrictJson, readBoundedFile, ProspectiveJsonBudgetError, stringifyProspectiveJson, type JsonProfile, type JsonValue } from '../json.ts';
@@ -21,6 +22,8 @@ import { bytesHash } from '../storage.ts';
 
 const zero: ResourceCounts = Object.freeze({ uncompactedEvents: 0, retainedHandoffs: 0, fullTerminalOperations: 0 });
 const fixedControls = new Set(['scope.json', 'runtime.json', 'state-safety.json', 'agent-session.json', 'agent-session-index.json', 'journal/journal.json', 'journal/cursor-agent-session.json']);
+/** Documents outside the journal and its controls. A write of one changes no obligation that the capacity counts. */
+const independentDocuments: ReadonlySet<string> = new Set([guidanceFile]);
 const maximumPendingOutbox = 16;
 const maximumRecoveryEvents = 2;
 /** The journal/events entries a foreign-entry check reads before it gives up and keeps the generic reason. */
@@ -230,7 +233,7 @@ export class ResourceAuthority {
   }
 
   invalidatePublication(relative: string): void {
-    if (relative === 'runtime.json') { return; }
+    if (relative === 'runtime.json' || independentDocuments.has(relative)) { return; }
     const fields: readonly (keyof CapacityOwed)[] = relative === 'agent-session.json' || relative === 'agent-session-index.json'
       ? ['protectedHandoffs', 'safetyObligation', 'historyDisclosure']
       : relative === 'state-safety.json' ? ['protectedHandoffs', 'safetyObligation', 'historyDisclosure']
@@ -256,6 +259,14 @@ export class ResourceAuthority {
     if (this.currentSource() !== null) { return action(); }
     return this.withTransition('ordinary', async () => {
       await this.reserveControls('ordinary', new Set(['agent-session.json', 'agent-session-index.json']), false, deadline);
+      return action();
+    });
+  }
+
+  /** Runs a change of the claim store under its own reservation, so that a refusal never costs a delivery its reservation. */
+  guidanceMutation<T>(action: () => Promise<T>, deadline?: Deadline): Promise<T> {
+    return this.withSource(this.createSource('ordinary'), async () => {
+      await this.reserveControls('ordinary', independentDocuments, false, deadline, 'state-event');
       return action();
     });
   }
@@ -362,14 +373,15 @@ export class ResourceAuthority {
     await this.reserveControls('runtimeMarker', new Set(['runtime.json']), true, deadline);
   }
 
-  private async reserveControls(kind: 'runtimeMarker' | 'ordinary', targets: ReadonlySet<string>, complete: boolean, deadline?: Deadline): Promise<void> {
+  private async reserveControls(kind: 'runtimeMarker' | 'ordinary', targets: ReadonlySet<string>, complete: boolean, deadline?: Deadline,
+    profile: JsonProfile = 'config'): Promise<void> {
     const source = this.source(kind);
     const epoch = this.authorityEpoch;
     this.sources.get(source)!.lease = null;
     try {
       const inventory = await this.observe('Marker', deadline);
       const reservation: TransitionReservation = { kind: 'release', additions: zero, remainingControlReserve: zero,
-        documents: [...targets].map(name => ({ name, profile: 'config', usage: null })), workspaceBytes: BigInt(jsonBudgets.config.maxBytes) * 3n };
+        documents: [...targets].map(name => ({ name, profile, usage: null })), workspaceBytes: BigInt(jsonBudgets[profile].maxBytes) * 3n };
       if (epoch !== this.authorityEpoch) { this.refuse(new Error('Control reservation changed.'), null, 'otherAuthority'); }
       requireCapacity(inventory, reservation);
       this.sources.get(source)!.lease = { source, epoch, reservation, targets, newEvents: new Set(), newOperations: new Set() };
@@ -426,6 +438,8 @@ export class ResourceAuthority {
       } else if (event || relative === 'journal/recovery-event.json') {
         requireControl(profile === 'state-event');
         if (!await this.admitEventExpansion(target, bytes, deadline)) { unavailable('eventFinalization'); }
+      } else if (independentDocuments.has(relative)) {
+        requireControl(profile === 'state-event'); parseStrictJson(bytes, profile);
       } else { unavailable('publicationScope'); }
       if (event || operation) {
         let exists = true;

@@ -70,6 +70,24 @@ func TestInventoryMatchesCSharpOutputs(t *testing.T) {
 	}
 }
 
+func TestInventoryAdmitsTheClaimStoreAndItsPublicationResidue(t *testing.T) {
+	// Arrange
+	root := copyScope(t)
+	for _, name := range []string{"guidance.json", "guidance.json." + strings.Repeat("a", 32) + ".tmp"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	_, err := Read(root, expected(t, "scope-sha256.txt"), false, "", nativefs.NoDeadline)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInventoryRefusesChangedScopeAndUnexpectedEntries(t *testing.T) {
 	// Arrange
 	root := copyScope(t)

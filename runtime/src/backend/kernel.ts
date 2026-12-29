@@ -4,16 +4,18 @@ import { PathInspector } from '../admission.ts';
 import { capacityJournalFault, firstCapacityRefusal, type CapacityOwed } from '../capacity.ts';
 import { PayloadCodec, type CodecReservation } from '../codec.ts';
 import type { RuntimeConfig } from '../config.ts';
-import { requireControl } from '../control-values.ts';
+import { controlObject, requireControl } from '../control-values.ts';
 import { CoreClient, type CoreRequest, type CoreResult, type PublishReceipt } from '../core-client.ts';
 import { Deadline } from '../deadline.ts';
 import { FilePublisher } from '../files.ts';
 import { readFileHashes } from '../file-hashes.ts';
 import type { InstanceGuard } from '../guard.ts';
+import { ClaimStore, guidanceStorage } from '../guidance/claim-store.ts';
+import { readGameState, type GameState } from '../guidance/game-state.ts';
 import type { ProcessIdentities } from '../identity.ts';
 import { Journal, newestState, type JournalEvent, type JournalSnapshot, type JournalTransaction } from '../journal.ts';
-import { eventRewriteMetadata, hasCurrentAcceptance, logicalOutboxSequence, type EventDescription } from '../journal-records.ts';
-import { stringifyJson } from '../json.ts';
+import { eventFileName, eventRewriteMetadata, hasCurrentAcceptance, logicalOutboxSequence, type EventDescription } from '../journal-records.ts';
+import { stringifyJson, type JsonValue } from '../json.ts';
 import { OperationStore, requireRepair, type StoredOperation, type OperationInventory } from '../operations.ts';
 import { coreAttemptToken, effectivelyUnfinished, pendingOperationSafety, type RepairCause, type RepairOperation, type RetainedHandoff } from '../operation-records.ts';
 import { OperationalObservation } from '../operational.ts';
@@ -58,6 +60,7 @@ export class Kernel {
   readonly resources: ResourceAuthority;
   readonly operations: OperationStore;
   readonly sessions: SessionStore;
+  readonly claims: ClaimStore;
   readonly safetyStore: SafetyStore;
   readonly codec: PayloadCodec;
   readonly journal: Journal;
@@ -84,6 +87,7 @@ export class Kernel {
     this.operations = new OperationStore(input.storage, error => this.resources.prospectiveFailure(error), action => this.resources.bind(action));
     this.sessions = new SessionStore(input.storage, { mutation: (action, deadline) => this.resources.sessionMutation(action, deadline),
       bind: action => this.resources.bind(action), prospectiveFailure: error => this.resources.prospectiveFailure(error) });
+    this.claims = new ClaimStore(guidanceStorage(input.storage, action => this.resources.guidanceMutation(action)));
     this.status = { capacity: this.resources.capacity.current, consumer: 'unknown', freshness: { state: 'unknown', class: null, reason: null, lastGoodGeneratedAt: null, checkedAt: null },
       operational: this.operational.current, stateSafety: { state: 'unavailable', correction: null, carryRelease: 'unavailable' }, journal: { state: 'healthy', fault: null, unacknowledgedEvents: 0 },
       watcher: input.config.watcher.enabled ? 'stopped' : 'disabled', previousShutdownClean: false };
@@ -131,6 +135,26 @@ export class Kernel {
           requireControl(intent.status === 'valid' && !intent.value.compacted && intent.value.kind !== 'repair' && intent.value.safety.phase !== 'discharged');
         }
       } });
+  }
+
+  /**
+   * Gives the claim store the state of an acquisition, or null when the acquisition gave none that an answer may use. A
+   * failure costs the notes of this acquisition or the claims of this turn, and never the turn itself.
+   */
+  async observeGuidance(event: JournalEvent | null): Promise<void> {
+    let state: GameState | null = null;
+    try {
+      if (event !== null) { state = readGameState(await this.readState(event)); }
+    } catch (error) { this.diagnose('guidanceState', error); }
+    try { await this.claims.observe(state); }
+    catch (error) { this.diagnose('guidanceNotes', error); }
+  }
+
+  private async readState(event: JournalEvent): Promise<JsonValue> {
+    const stored = await this.storage.read('journal/events/' + eventFileName(event.metadata.sequence), 'state-event', value => controlObject(controlObject(value)['payload'])['state'] ?? null);
+    requireControl(stored.status === 'valid' && stored.sha256 === event.sha256);
+
+    return stored.value;
   }
 
   owned(): void { if (!this.guard.held || this.closing) { throw new SafetyUnavailableError('Runtime writer ownership is unavailable.'); } }

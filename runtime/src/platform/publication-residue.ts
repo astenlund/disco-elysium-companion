@@ -5,13 +5,14 @@ import { DataRootUnavailableError, type PathAdmission, type PathInspector } from
 import { Deadline } from '../deadline.ts';
 import type { FilePublisher } from '../files.ts';
 import type { InstanceGuard } from '../guard.ts';
+import { guidanceFile } from '../guidance/claim-store.ts';
 import { eventFileSequence } from '../journal-records.ts';
 import { jsonBudgets, readBoundedFile } from '../json.ts';
 import { SupervisorError, type ProcessSupervisor } from '../process.ts';
 import type { RuntimeScope } from '../scope.ts';
 import { bytesHash } from '../storage.ts';
 
-const fixedFiles = new Set(['scope.json', 'runtime.json', 'agent-session.json', 'agent-session-index.json', 'state-safety.json', 'prepared-context.txt', 'codec.json']);
+const fixedFiles = new Set(['scope.json', 'runtime.json', 'agent-session.json', 'agent-session-index.json', 'state-safety.json', guidanceFile, 'prepared-context.txt', 'codec.json']);
 const journalFiles = new Set(['journal.json', 'cursor-agent-session.json', 'recovery-event.json']);
 const directories = ['', 'journal', 'journal/events', 'operations', 'quarantine'] as const;
 const operationName = /^(jr|rl|ho)-[0-9a-f]{32}\.json$/;

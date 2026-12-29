@@ -113,6 +113,8 @@ export class DeliveryCoordinator {
   async acquire(interaction: BackendInteraction): Promise<DeliverySnapshot> {
     const k = this.kernel;
     k.owned();
+    // Until this acquisition has a state, no claim may be judged by the state of an earlier turn.
+    await k.observeGuidance(null);
     this.requireCapacity();
     try { await k.resources.reserve('ordinary', { uncompactedEvents: 1 }); }
     catch (error) {
@@ -195,6 +197,7 @@ export class DeliveryCoordinator {
       correction: safety.value.correction === null ? null : { correctionId: safety.value.correction.correctionId, reason: safety.value.correction.reason },
       awaitingDisclosure: safety.value.recoveryWitness?.phase === 'awaitingDisclosure' };
     this.snapshots.set(publicValue, internal); this.currentSnapshot = internal;
+    await k.observeGuidance(internal.state);
     k.emit({ freshness, consumer: receipt !== null && !receipt.success && receipt.reason.startsWith('consumer-') ? 'notOwner' : receipt?.success ? 'owner' : k.status.consumer });
     await k.observeStatus(journal ?? undefined);
     return publicValue;
