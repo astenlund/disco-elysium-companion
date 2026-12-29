@@ -36,6 +36,12 @@ This user-tracked follow-up came from Nightshift run 2ef16061-a411-46c5-a31d-674
 
 - **Provider Git configuration isolation.** At startup the hosted CLI still reads the user's global Git configuration, `~/.gitconfig` and the file it includes from `C:/Sync`: `claude.exe` reads `~/.gitconfig` itself, and its repository-detection `git` calls read the global configuration. The [plugin refresh suppression report](reports/runtime-plugin-refresh-suppression-20261211.md) shows that these reads happen only at startup and never reach `~/.ssh`, and the user accepted them as a residual on 2026-12-11. Assess whether `providerEnvironment` in `runtime/src/provider-support.ts` can give the provider an isolated Git configuration, for example through `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, without changing the Git status context that the CLI shows the model, and check whether `claude.exe`'s own read honors those variables. Then make the change with a test and a traced confirmation, or record why the runtime cannot.
 
+## Stored research follow-ups
+
+This user-tracked follow-up came from Nightshift run cf73b18a-5183-4ceb-9595-9148cd61247e, which gave the companion runtime a claim store and the tools `query_claims` and `save_claims`.
+
+- **Live runs for failing calls and doubtful claims.** The six questions of `runtime/test/live/probe-hosted-guidance.ts` do not cover four situations: a call of `query_claims` or `save_claims` fails, the runtime has no usable game state for the turn, a stored claim is marked as disputed or stale, and the session does not have the two tools. The "Stored research" section of `AGENTS.md` and `runtime/instructions/runtime-mode.md` say how the model should answer in these situations. Unit tests cover how the store and the tools behave, but no live run shows whether the model follows those instructions. Extend the probe with these situations, run each of them against the hosted model with synthetic data, and add the results to the [provider verification record](reports/runtime-provider-verification.md). If an answer breaks an instruction, record that as a bug.
+
 ## History
 
 Implemented quick wins are archived in [`QUICK_WINS_HISTORY.md`](QUICK_WINS_HISTORY.md), consulted only on demand so the active backlog above stays scannable. When a quick win lands or is retired, append its entry there rather than to this file.
