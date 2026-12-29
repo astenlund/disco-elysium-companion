@@ -3,6 +3,7 @@ import type { Readable, Writable } from 'node:stream';
 
 import { capacityTransitions, type CapacityOwed, type CapacityReason, type CapacityStatus } from './capacity.ts';
 import { nativeHelperReasons } from './native-helper-error.ts';
+import type { EndPlaySessionResult, PlaySessionFault, PlaySessionStatus } from './play-session/tracker.ts';
 import type { VerifiedAttachResult } from './session-host.ts';
 import type { HostDialog, HostEvent, HostStatus, ListSessionsResult, ResumableSession, ResumeResult, SafetyRefusalRemedy, SessionHostV1, StartReason } from './session-host-contract.ts';
 
@@ -99,6 +100,27 @@ export function formatJournalForeignEntry(status: Pick<HostStatus, 'freshness' |
   return foreign && !shown ? `The journal is unavailable. ${journalEventsForeignEntryRemedy}` : null;
 }
 
+const playSessionFaults: Readonly<Record<PlaySessionFault, string>> = {
+  manifestMissing: 'the adapter has no runtime-manifest.json, so the game cannot be followed in this chat',
+  manifestInvalid: 'the runtime-manifest.json of the adapter is invalid, so the game cannot be followed in this chat',
+  checkFailed: 'the game process could not be checked',
+  severalProcesses: 'several processes have the name of the game',
+  documentDamaged: 'play-session.json is damaged; runtime/STARTUP.md says what to do',
+  documentUnavailable: 'play-session.json could not be read or written',
+};
+
+function formatPlaySession({ startedAt, fault }: PlaySessionStatus): string {
+  const state = startedAt === null ? 'none' : `active since ${formatLocalTime(startedAt)}`;
+
+  return `play session: ${state}${fault === null ? '' : ` (fault: ${playSessionFaults[fault]})`}`;
+}
+
+const endPlaySessionResults: Readonly<Record<EndPlaySessionResult, string>> = {
+  ended: 'The play session ended. The chat stays open, and the next question starts a new play session if the game still runs.',
+  noneActive: 'No play session is active.',
+  notSaved: 'The end of the play session could not be saved yet. /status shows the fault, and whether the play session is still active.',
+};
+
 export function formatStatus(status: HostStatus): string {
   const { freshness } = status;
   const failure = freshness.state === 'failed' ? ` (${freshness.class}: ${freshness.reason})` : '';
@@ -110,7 +132,7 @@ export function formatStatus(status: HostStatus): string {
   const journalForeignEntry = formatJournalForeignEntry(status);
   const journalRemedy = journalForeignEntry === null ? '' : ` ${journalForeignEntry}`;
 
-  return `consumer: ${status.consumer}; state: ${freshness.state}${failure}; ${formatOperational(status.operational)}; journal: ${status.journal.state}${fault}; safety: ${status.stateSafety.state}; watcher: ${status.watcher}; provider: ${status.provider.state}; API-key source: ${credentialSourceLabel(status.provider.credentialSource)}; window recovery: ${status.windowRecovery?.state ?? 'unavailable'}; ${formatCapacity(status.capacity)}${packageRemedy}${repairRemedy}${journalRemedy}${safetyRemedy}`;
+  return `consumer: ${status.consumer}; state: ${freshness.state}${failure}; ${formatOperational(status.operational)}; journal: ${status.journal.state}${fault}; safety: ${status.stateSafety.state}; watcher: ${status.watcher}; provider: ${status.provider.state}; API-key source: ${credentialSourceLabel(status.provider.credentialSource)}; window recovery: ${status.windowRecovery?.state ?? 'unavailable'}; ${status.playSession === null ? '' : `${formatPlaySession(status.playSession)}; `}${formatCapacity(status.capacity)}${packageRemedy}${repairRemedy}${journalRemedy}${safetyRemedy}`;
 }
 
 export const healthyStatusLine = 'Ready: the state is fresh and the save watcher is running. /status shows the details.';
@@ -120,7 +142,7 @@ export function statusHealthy(status: HostStatus): boolean {
   return status.consumer === 'owner' && status.freshness.state === 'fresh' && status.operational.state === 'current' && status.operational.warnings.length === 0
     && status.journal.state === 'healthy' && status.journal.fault === null && status.stateSafety.state === 'ready' && status.stateSafety.correction === null
     && status.watcher === 'running' && status.provider.state === 'ready' && status.provider.safetyRefusal === null && capacityRefusals(status.capacity).length === 0
-    && status.windowRecovery?.state !== 'exhausted';
+    && status.windowRecovery?.state !== 'exhausted' && (status.playSession?.fault ?? null) === null;
 }
 
 /** The status the client shows unasked: the short line while healthy, otherwise every field and remedy. /status always shows every field. */
@@ -133,6 +155,7 @@ const sessionStartNotices: Readonly<Record<StartReason, string | null>> = {
   requested: 'Started a new provider session.',
   resumeUnavailable: 'The provider restarted and cannot rejoin its session, so a new one started.',
   stateInvalidated: 'Earlier state context became unreliable, so a new provider session started.',
+  newPlaySession: 'A new play session started, so this conversation is new. /resume reaches the earlier one.',
 };
 
 /** The line for a new provider session, or null for the one a chat start opens, which needs no notice. */
@@ -269,7 +292,7 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
   options.onAttached?.();
   shownSummary = formatStatusSummary(status);
   line(shownSummary);
-  line('Enter a question. /think <question>, /new, /resume, /status, /quit.');
+  line('Enter a question. /think <question>, /new, /end, /resume, /status, /quit.');
   if (attached.snapshot.openDialog !== null) { dialog = attached.snapshot.openDialog; running = true; renderQuestion(); }
 
   let closePromise: Promise<void> | null = null;
@@ -283,6 +306,7 @@ export async function runTextClient(host: SessionHostV1, options: TextClientOpti
     if (quitting) { return; }
     if (text === '/quit') { await quit(); return; }
     if (text === '/status') { if (status !== null) { line(formatStatus(status)); } return; }
+    if (text === '/end') { line(endPlaySessionResults[await host.endPlaySession()]); return; }
     if (dialog !== null) {
       const current = dialog.questions[question]!;
       if (text === '/cancel') { host.answerDialog({ dialogId: dialog.dialogId, cancelled: true }); return; }

@@ -10,8 +10,10 @@ import { Deadline } from '../deadline.ts';
 import { FilePublisher } from '../files.ts';
 import { readFileHashes } from '../file-hashes.ts';
 import type { InstanceGuard } from '../guard.ts';
-import { ClaimStore, guidanceStorage } from '../guidance/claim-store.ts';
+import { ClaimStore, guidanceFile, guidanceStorage } from '../guidance/claim-store.ts';
 import { readGameState, type GameState } from '../guidance/game-state.ts';
+import { parsePlaySessions, playSessionFile } from '../play-session/records.ts';
+import type { PlaySessionStorage } from '../play-session/tracker.ts';
 import type { ProcessIdentities } from '../identity.ts';
 import { Journal, newestState, type JournalEvent, type JournalSnapshot, type JournalTransaction } from '../journal.ts';
 import { eventFileName, eventRewriteMetadata, hasCurrentAcceptance, logicalOutboxSequence, type EventDescription } from '../journal-records.ts';
@@ -61,6 +63,7 @@ export class Kernel {
   readonly operations: OperationStore;
   readonly sessions: SessionStore;
   readonly claims: ClaimStore;
+  readonly playSessions: PlaySessionStorage;
   readonly safetyStore: SafetyStore;
   readonly codec: PayloadCodec;
   readonly journal: Journal;
@@ -87,7 +90,9 @@ export class Kernel {
     this.operations = new OperationStore(input.storage, error => this.resources.prospectiveFailure(error), action => this.resources.bind(action));
     this.sessions = new SessionStore(input.storage, { mutation: (action, deadline) => this.resources.sessionMutation(action, deadline),
       bind: action => this.resources.bind(action), prospectiveFailure: error => this.resources.prospectiveFailure(error) });
-    this.claims = new ClaimStore(guidanceStorage(input.storage, action => this.resources.guidanceMutation(action)));
+    this.claims = new ClaimStore(guidanceStorage(input.storage, action => this.resources.independentMutation(guidanceFile, action)));
+    this.playSessions = { read: () => input.storage.read(playSessionFile, 'state-event', parsePlaySessions),
+      write: (document, expectedSha256) => this.resources.independentMutation(playSessionFile, () => input.storage.write(playSessionFile, document, 'state-event', expectedSha256)) };
     this.status = { capacity: this.resources.capacity.current, consumer: 'unknown', freshness: { state: 'unknown', class: null, reason: null, lastGoodGeneratedAt: null, checkedAt: null },
       operational: this.operational.current, stateSafety: { state: 'unavailable', correction: null, carryRelease: 'unavailable' }, journal: { state: 'healthy', fault: null, unacknowledgedEvents: 0 },
       watcher: input.config.watcher.enabled ? 'stopped' : 'disabled', previousShutdownClean: false };

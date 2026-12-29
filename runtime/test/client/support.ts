@@ -21,6 +21,17 @@ export async function until(predicate: () => boolean): Promise<void> {
   for (let iteration = 0; iteration < 100; iteration += 1) { if (predicate()) { return; } await flush(); }
   assert.fail('Expected asynchronous transition did not settle.');
 }
+/** Holds the host's maintenance queue on a compaction binding until the returned release is called. */
+export function holdMaintenance(host: SessionHost, backend: FakeBackend, provider: FakeProvider): () => void {
+  const held = deferred<void>();
+  const sessions = backend.sessions as { bind: FakeBackend['sessions']['bind'] };
+  const bind = sessions.bind;
+  sessions.bind = async (binding, proof) => { sessions.bind = bind; await held.promise; return bind(binding, proof); };
+  host.passiveSignal(provider.current.providerInstanceId, { kind: 'compaction' });
+
+  return () => held.resolve();
+}
+
 export function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => {};
   const promise = new Promise<T>(done => { resolve = done; });

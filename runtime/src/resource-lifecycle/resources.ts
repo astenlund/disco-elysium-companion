@@ -11,6 +11,7 @@ import { requireControl } from '../control-values.ts';
 import type { Deadline } from '../deadline.ts';
 import { PublicationPathAdmissionError, type AdmitPublicationScope } from '../files.ts';
 import { guidanceFile } from '../guidance/claim-store.ts';
+import { playSessionFile } from '../play-session/records.ts';
 import { eventFileSequence } from '../journal-records.ts';
 import { isForeignEventsEntry } from '../platform/publication-residue.ts';
 import { asInteger, hasExactKeys, isLowerHex, jsonBudgets, parseStrictJson, readBoundedFile, ProspectiveJsonBudgetError, stringifyProspectiveJson, type JsonProfile, type JsonValue } from '../json.ts';
@@ -23,7 +24,7 @@ import { bytesHash } from '../storage.ts';
 const zero: ResourceCounts = Object.freeze({ uncompactedEvents: 0, retainedHandoffs: 0, fullTerminalOperations: 0 });
 const fixedControls = new Set(['scope.json', 'runtime.json', 'state-safety.json', 'agent-session.json', 'agent-session-index.json', 'journal/journal.json', 'journal/cursor-agent-session.json']);
 /** Documents outside the journal and its controls. A write of one changes no obligation that the capacity counts. */
-const independentDocuments: ReadonlySet<string> = new Set([guidanceFile]);
+const independentDocuments: ReadonlySet<string> = new Set([guidanceFile, playSessionFile]);
 const maximumPendingOutbox = 16;
 const maximumRecoveryEvents = 2;
 /** The journal/events entries a foreign-entry check reads before it gives up and keeps the generic reason. */
@@ -263,10 +264,10 @@ export class ResourceAuthority {
     });
   }
 
-  /** Runs a change of the claim store under its own reservation, so that a refusal never costs a delivery its reservation. */
-  guidanceMutation<T>(action: () => Promise<T>, deadline?: Deadline): Promise<T> {
+  /** Runs a change of an independent document under its own reservation, so that a refusal never costs a delivery its reservation. */
+  independentMutation<T>(document: typeof guidanceFile | typeof playSessionFile, action: () => Promise<T>, deadline?: Deadline): Promise<T> {
     return this.withSource(this.createSource('ordinary'), async () => {
-      await this.reserveControls('ordinary', independentDocuments, false, deadline, 'state-event');
+      await this.reserveControls('ordinary', new Set([document]), false, deadline, 'state-event');
       return action();
     });
   }

@@ -9,7 +9,7 @@ import type { HostEvent } from '../../src/session-host-contract.ts';
 import { indexCurrentBinding, type AgentSessionBinding } from '../../src/session-records.ts';
 import type { StartupPhase } from '../../src/startup-progress.ts';
 import { recoveryFingerprint } from '../../src/window-recovery.ts';
-import { deferred, FakeBackend, FakeProvider, type FakeSession, flush, generation, instructionHash, invalidateWhenReady, timestamp, until } from './support.ts';
+import { deferred, FakeBackend, FakeProvider, type FakeSession, flush, generation, holdMaintenance, instructionHash, invalidateWhenReady, timestamp, until } from './support.ts';
 
 async function fixture(declarations: ConstructorParameters<typeof FakeProvider>[0] = {}): Promise<{ host: SessionHost; backend: FakeBackend; provider: FakeProvider; events: HostEvent[] }> {
   const backend = new FakeBackend();
@@ -359,17 +359,6 @@ test('a named resume overtaken by an invalidation during its provider safety rea
   assert.equal(provider.calls.slice(starts).includes('valid-session'), false);
   await host.shutdown();
 });
-
-/** Holds the host's maintenance queue on a compaction binding until the returned release is called. */
-function holdMaintenance(host: SessionHost, backend: FakeBackend, provider: FakeProvider): () => void {
-  const held = deferred<void>();
-  const sessions = backend.sessions as { bind: FakeBackend['sessions']['bind'] };
-  const bind = sessions.bind;
-  sessions.bind = async (binding, proof) => { sessions.bind = bind; await held.promise; return bind(binding, proof); };
-  host.passiveSignal(provider.current.providerInstanceId, { kind: 'compaction' });
-
-  return () => held.resolve();
-}
 
 test('a named resume overtaken by an invalidation during its maintenance wait reports the invalidation without a provider change', async () => {
   // Arrange: a compaction binding holds maintenance, so the resume waits before the provider lifecycle sees it.

@@ -526,6 +526,7 @@ test('the unasked status is the short healthy line until any field calls for att
     { ...healthy, provider: { ...healthy.provider, safetyRefusal: 'retryable' } },
     { ...healthy, capacity: { ...healthy.capacity, ordinary: { state: 'unavailable', reason: 'scopeAuthority', dimensions: [] } } },
     { ...healthy, windowRecovery: { variant: 'ordinary', state: 'exhausted', descendingFailures: 2, revalidationAvailable: false } },
+    { ...healthy, playSession: { playSessionId: null, startedAt: null, fault: 'checkFailed' } },
   ];
 
   // Act
@@ -540,7 +541,7 @@ test('the unasked status is the short healthy line until any field calls for att
 
 test('a new provider session is announced in plain words, except the one a chat start opens', () => {
   // Arrange
-  const reasons = ['initial', 'requested', 'resumeUnavailable', 'stateInvalidated'] as const;
+  const reasons = ['initial', 'requested', 'resumeUnavailable', 'stateInvalidated', 'newPlaySession'] as const;
 
   // Act
   const notices = Object.fromEntries(reasons.map(reason => [reason, formatSessionStart(reason)]));

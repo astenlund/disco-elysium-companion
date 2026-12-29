@@ -1,6 +1,7 @@
 import type { DialogQuestion, ProviderCapabilities } from './provider.ts';
 import type { WindowSummary } from './window-recovery.ts';
 import type { BackendStatus } from './backend/api.ts';
+import type { EndPlaySessionResult, PlaySessionStatus } from './play-session/tracker.ts';
 
 export interface Interaction {
   readonly interactionId: string;
@@ -14,7 +15,7 @@ export interface HostIdentities {
   readonly adapter: string;
   readonly adapterBindingEpoch: string;
   readonly principal: string;
-  readonly playSessionId: null;
+  readonly playSessionId: string | null;
 }
 
 export interface Correction { readonly correctionId: string; readonly reason: 'coreRejected' | 'contextUncertain' }
@@ -24,6 +25,8 @@ export interface HostStatus extends BackendStatus {
   /** `safetyRefusal` keeps the latest providerSafetyRefused remedy until the host itself becomes ready. */
   readonly provider: { readonly state: 'starting' | 'ready' | 'reconnecting' | 'failed'; readonly credentialSource: string | null; readonly safetyRefusal: SafetyRefusalRemedy | null };
   readonly windowRecovery: WindowSummary | null;
+  /** The active play session and any fault, or null for a host that follows no game. */
+  readonly playSession: PlaySessionStatus | null;
 }
 export interface AgentSessionSummary {
   readonly providerId: string;
@@ -43,7 +46,7 @@ export interface HostSnapshot extends HostIdentities {
   readonly agentSession: AgentSessionSummary | null;
   readonly openDialog: HostDialog | null;
 }
-export type StartReason = 'initial' | 'resumeUnavailable' | 'requested' | 'stateInvalidated';
+export type StartReason = 'initial' | 'resumeUnavailable' | 'requested' | 'stateInvalidated' | 'newPlaySession';
 export type HostNotice =
   | { readonly type: 'notice'; readonly code: 'agentSessionStarted'; readonly reason: StartReason }
   | { readonly type: 'notice'; readonly code: 'sessionReconnected'; readonly reason: 'subprocessExited' | 'overrideReset' }
@@ -87,5 +90,6 @@ export interface SessionHostV1 {
   startNewAgentSession(): Promise<'started' | 'turnInProgress' | 'providerUnavailable'>;
   resumeAgentSession(providerSessionId: string): Promise<ResumeResult>;
   listAgentSessions(): Promise<ListSessionsResult>;
+  endPlaySession(): Promise<EndPlaySessionResult>;
   shutdown(): Promise<void>;
 }

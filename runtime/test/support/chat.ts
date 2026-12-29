@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { openBackend } from '../../src/backend/index.ts';
 import type { ProviderOutcome } from '../../src/provider.ts';
+import { openPlaySessions } from '../../src/play-session/open.ts';
 import { SessionHost } from '../../src/session-host.ts';
 import type { HostEvent } from '../../src/session-host-contract.ts';
 import { FakeProvider, instructionHash } from '../client/support.ts';
@@ -26,6 +27,7 @@ export interface DeliveredBlock {
 }
 
 export interface Chat {
+  readonly host: SessionHost;
   /** The provider's id of the session that the chat is bound to. */
   readonly sessionId: string;
   /** Runs one turn that ends with the outcome, and returns the context block that the provider received. */
@@ -59,13 +61,15 @@ export async function withChat<T>(root: string, action: (chat: Chat) => Promise<
         return outcome;
       };
     };
-    const opened = host = new SessionHost({ backend, provider, instructionsSha256: instructionHash, providerTerminated: async () => backend.supervisor.verifyQuiescent('provider'),
+    const playSessions = await openPlaySessions(backend, () => host?.playSessionChanged());
+    const opened = host = new SessionHost({ backend, provider, playSessions, instructionsSha256: instructionHash, providerTerminated: async () => backend.supervisor.verifyQuiescent('provider'),
       verifyTools: async () => backend.supervisor.verifyQuiescent('provider'), closeTools: async () => {}, delay: async () => {} });
     assert.equal(await opened.start(), true);
     const events: HostEvent[] = [];
     opened.attach(event => { events.push(event); });
 
     return await action({
+      host: opened,
       get sessionId() { return provider.current.providerSessionId; },
       turn: async next => {
         outcome = next;

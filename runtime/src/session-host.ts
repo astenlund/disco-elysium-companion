@@ -6,6 +6,7 @@ import { Dialogs } from './dialogs.ts';
 import { newIdentity } from './identity.ts';
 import { utcNow } from './json.ts';
 import { classifyHelperFailure, NativeHelperUnavailableError } from './native-helper-error.ts';
+import type { EndPlaySessionResult, PlaySessionTracker } from './play-session/tracker.ts';
 import { ProviderLifecycle, type PendingProviderStart } from './provider-lifecycle.ts';
 import { UnsentTurnRefusal, type Provider, type ProviderReconnectReason, type ProviderSession, type ProviderSignal } from './provider.ts';
 import { SerialQueue } from './serial.ts';
@@ -56,6 +57,8 @@ export interface SessionHostOptions {
   readonly monotonicNow?: () => number;
   readonly delay?: (milliseconds: number) => Promise<void>;
   readonly providerExitObservationMs?: number;
+  /** Follows the game process. A host without it has no play sessions. */
+  readonly playSessions?: PlaySessionTracker;
 }
 interface Turn extends Interaction {
   readonly text: string;
@@ -102,6 +105,10 @@ export class SessionHost implements SessionHostV1 {
   private reconnect: { readonly instance: string; readonly reason: ProviderReconnectReason } | null = null;
   private replacement = false;
   private transition: Promise<void> | null = null;
+  private latestPlaySession: string | null = null;
+  /** A play session started, and the open conversation gives way to a fresh one if it still belongs to an earlier one. */
+  private freshConversationDue = false;
+  private turnReplacement: Promise<boolean> | null = null;
   private shutdownPromise: Promise<void> | null = null;
   private lastStatus = '';
   private maintenanceFailure: { readonly error: Error; readonly instance: string } | null = null;
@@ -130,7 +137,8 @@ export class SessionHost implements SessionHostV1 {
   }
 
   get status(): HostStatus {
-    return { ...this.options.backend.status, provider: { ...this.lifecycle.status, safetyRefusal: this.safetyRefusal }, windowRecovery: this.recovery.summary() };
+    return { ...this.options.backend.status, provider: { ...this.lifecycle.status, safetyRefusal: this.safetyRefusal }, windowRecovery: this.recovery.summary(),
+      playSession: this.options.playSessions?.status ?? null };
   }
   get turnInProgress(): boolean { return this.active !== null; }
   get requiresVerifiedAttach(): boolean { return this.options.requireVerifiedAttach ?? false; }
@@ -146,7 +154,7 @@ export class SessionHost implements SessionHostV1 {
     const starting = this.initialStartupInvalidated ? this.lifecycle.discardPending().then(() => false) : this.lifecycle.start(onStartupPhase);
     this.initialStartPromise = starting;
     try {
-      const started = await starting;
+      const [started] = await Promise.all([starting, this.options.playSessions?.start()]);
       if (!this.settleReady(started && !this.initialStartupInvalidated) && this.lifecycle.status.state !== 'failed') { this.refuseSafety(this.safetyRefusalRemedy()); }
       return this.ready;
     } finally {
@@ -284,7 +292,7 @@ export class SessionHost implements SessionHostV1 {
     const open = this.dialogs.open;
     const turn = this.active;
     const snapshot: HostSnapshot = {
-      sessionHostVersion: 1, ...this.options.backend.identities, adapter: this.options.backend.config.game, principal: this.options.backend.scope.principal, playSessionId: null,
+      sessionHostVersion: 1, ...this.options.backend.identities, adapter: this.options.backend.config.game, principal: this.options.backend.scope.principal, playSessionId: this.options.playSessions?.status.playSessionId ?? null,
       capabilities: this.lifecycle.capabilities, status: this.status,
       agentSession: binding === null ? null : { providerId: binding.providerId, providerSessionId: binding.providerSessionId, createdAt: binding.createdAt, turnsCompleted: binding.turnsCompleted, needsState: binding.needsState },
       openDialog: open === null || turn === null ? null : { ...this.interaction(turn), dialogId: open.dialogId, questions: open.questions },
@@ -533,6 +541,7 @@ export class SessionHost implements SessionHostV1 {
     let session: ProviderSession | null = null;
     try {
       this.requireTurn(turn);
+      await this.enterPlaySession(turn);
       this.recovery.select(turn.override ? 'override' : 'ordinary', turn.text);
       this.statusChanged();
       const snapshot = await this.options.backend.acquire(this.interaction(turn));
@@ -665,6 +674,57 @@ export class SessionHost implements SessionHostV1 {
   }
 
   /**
+   * Makes the question belong to the play session that its check found, whatever happens before the question is sent. A
+   * play session that starts with the question gets its fresh conversation first.
+   */
+  private async enterPlaySession(turn: Turn): Promise<void> {
+    const { playSessions } = this.options;
+    if (playSessions === undefined) { return; }
+    const question = await playSessions.ask(() => this.needsFreshConversation() ? null : this.lifecycle.binding);
+    await this.maintenance.idle();
+    this.requireTurn(turn);
+    if (question.conversation !== null) { return; }
+    const invalidations = this.invalidations;
+    let opened = false;
+    this.turnReplacement = this.lifecycle.replace('newPlaySession');
+    try { opened = this.settleReady(await this.turnReplacement, invalidations); }
+    finally {
+      this.turnReplacement = null;
+      // Another play session can start before the fresh conversation is recorded, so the end of the turn decides again.
+      this.freshConversationDue = opened;
+    }
+    if (!opened) { throw new Error('The fresh conversation could not be opened.'); }
+    this.requireTurn(turn);
+    const { binding } = this.lifecycle;
+    if (binding !== null) { await playSessions.assign(binding, question); }
+    this.requireTurn(turn);
+  }
+
+  /** Reacts to the tracker. Only the start of a play session can make a fresh conversation due. During a turn, the end of the turn decides. */
+  playSessionChanged(): void {
+    const { playSessions } = this.options;
+    const playSessionId = playSessions?.status.playSessionId ?? null;
+    if (playSessions !== undefined && playSessionId !== null && playSessionId !== this.latestPlaySession) {
+      const { binding } = this.lifecycle;
+      this.latestPlaySession = playSessionId;
+      this.freshConversationDue = binding !== null && (this.active !== null || playSessions.belongsToEarlier(binding));
+    }
+    this.statusChanged();
+    this.scheduleTransition();
+  }
+
+  /** Whether a fresh conversation is due and the conversation that is open now still calls for it. */
+  private needsFreshConversation(): boolean {
+    const { binding } = this.lifecycle;
+
+    return this.freshConversationDue && !this.pendingCheckBlocked && binding !== null && this.options.playSessions?.belongsToEarlier(binding) === true;
+  }
+
+  async endPlaySession(): Promise<EndPlaySessionResult> {
+    return this.closing || this.options.playSessions === undefined ? 'noneActive' : this.options.playSessions.signOff();
+  }
+
+  /**
    * Whether a turn failure is the native helper's refusal: while the helper reports itself exhausted, every failure it
    * classifies is its unavailable refusal, which no retry in this process can clear.
    */
@@ -676,13 +736,17 @@ export class SessionHost implements SessionHostV1 {
 
   private scheduleTransition(): void {
     if (this.closing || this.initialStartupInvalidated || this.finalSafetyBlocked || !this.initialStartCompleted || this.active !== null || this.transition !== null
-      || this.switching || this.failingUnobservedProvider || this.sessionControl !== null || this.initialStartPromise !== null || !this.replacement && this.reconnect === null) { return; }
+      || this.switching || this.failingUnobservedProvider || this.sessionControl !== null || this.initialStartPromise !== null
+      || !this.replacement && this.reconnect === null && !this.freshConversationDue) { return; }
     this.transition = Promise.resolve().then(async () => {
       await this.maintenance.idle();
       if (this.closing || this.finalSafetyBlocked || this.initialStartupInvalidated || !this.initialStartCompleted || this.active !== null
         || this.switching || this.sessionControl !== null) { return; }
       const invalidations = this.invalidations;
+      const fresh = this.needsFreshConversation();
+      this.freshConversationDue = false;
       if (this.replacement) { this.replacement = false; this.reconnect = null; this.settleReady(await this.lifecycle.replace('stateInvalidated'), invalidations); }
+      else if (fresh) { this.reconnect = null; this.settleReady(await this.lifecycle.replace('newPlaySession'), invalidations); }
       else {
         const pending = this.reconnect;
         this.reconnect = null;
@@ -724,6 +788,8 @@ export class SessionHost implements SessionHostV1 {
       if (this.closing) { return 'providerUnavailable' as const; }
       const invalidations = this.invalidations;
       const result = await this.lifecycle.resume(sessionId);
+      const { binding } = this.lifecycle;
+      if (result === 'resumed' && binding !== null) { this.options.playSessions?.reopen(binding); }
       // A resumed provider that an invalidation overtook does not make the host ready, so the resume reports the invalidation.
       const ready = this.settleReady(this.lifecycle.status.state === 'ready', invalidations);
 
@@ -775,7 +841,7 @@ export class SessionHost implements SessionHostV1 {
     if (turn !== null && !turn.terminal) { turn.interrupted = true; this.fail(turn, 'interrupted', false); await this.lifecycle.session?.interrupt(); }
     if (turn?.completed) { await turn.work; }
     this.lifecycle.suppress();
-    const owning = await Promise.allSettled([this.initialStartPromise, this.sessionControl, this.transition]);
+    const owning = await Promise.allSettled([this.initialStartPromise, this.sessionControl, this.transition, this.turnReplacement, this.options.playSessions?.stop()]);
     const ownerFailure = owning.find(result => result.status === 'rejected');
     if (ownerFailure?.status === 'rejected') { throw ownerFailure.reason; }
     const stopping = this.options.backend.beginShutdown();

@@ -22,6 +22,7 @@ import { classifyHelperFailure, finishAfterCleanup, NativeHelperUnavailableError
 import { ensureNativeImages, type NativeImages } from '../native-image.ts';
 import { effectivelyUnfinished } from '../operation-records.ts';
 import { cleanupPublicationResidue, WatcherSupervisor } from '../platform/index.ts';
+import type { PlaySessionStorage } from '../play-session/tracker.ts';
 import { ProcessSupervisor, processRoles } from '../process.ts';
 import { createReadOnlyInspection } from '../read-only-inspection.ts';
 import { maintainRuntimeStorage } from '../resource-lifecycle/retention.ts';
@@ -70,13 +71,13 @@ export class CoordinatorBackend implements RuntimeBackend {
       })), onState: watcher => kernel.emit({ watcher }), onFailure: error => { this.recordFailure(error); } });
   }
 
-  private guidanceOperation<T>(action: () => Promise<T>): Promise<T> {
+  private independentOperation<T>(phase: 'guidance' | 'playSession', action: () => Promise<T>): Promise<T> {
     return this.enqueue(async () => {
       this.kernel.owned();
       try { return await action(); }
       catch (error) {
         // The store worded the other two failures for the model, which reports them in its answer.
-        if (!(error instanceof GuidanceInputError || error instanceof GuidanceUnavailableError)) { this.kernel.diagnose('guidance', error); }
+        if (!(error instanceof GuidanceInputError || error instanceof GuidanceUnavailableError)) { this.kernel.diagnose(phase, error); }
         throw error;
       }
     });
@@ -118,8 +119,12 @@ export class CoordinatorBackend implements RuntimeBackend {
   get scope() { return this.kernel.scope; }
   get sessions() { return this.kernel.sessions; }
   readonly guidance: Guidance = {
-    query: input => this.guidanceOperation(() => this.kernel.claims.query(input)),
-    save: input => this.guidanceOperation(() => this.kernel.claims.save(input)),
+    query: input => this.independentOperation('guidance', () => this.kernel.claims.query(input)),
+    save: input => this.independentOperation('guidance', () => this.kernel.claims.save(input)),
+  };
+  readonly playSessionStorage: PlaySessionStorage = {
+    read: () => this.independentOperation('playSession', () => this.kernel.playSessions.read()),
+    write: (document, expectedSha256) => this.independentOperation('playSession', () => this.kernel.playSessions.write(document, expectedSha256)),
   };
   get supervisor() { return this.kernel.supervisor; }
   get inspector() { return this.kernel.inspector; }

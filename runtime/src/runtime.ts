@@ -6,6 +6,7 @@ import { guidanceToolServer } from './guidance/claim-tools.ts';
 import { classifyHelperFailure } from './native-helper-error.ts';
 import type { NativeImages } from './native-image.ts';
 import { assembleInstructions } from './instructions.ts';
+import { openPlaySessions } from './play-session/open.ts';
 import { PendingProviderStart, selectPendingProviderStart } from './provider-lifecycle.ts';
 import type { Provider } from './provider.ts';
 import { AttachmentProviderUnavailableError, SessionHost } from './session-host.ts';
@@ -155,7 +156,8 @@ export async function createChatRuntime(companionRoot: string, onStartupPhase?: 
     files ??= await makeTools();
     const fileTools = files;
     const provider = makeProvider(instructions.text, fileTools);
-    host = new SessionHost({ backend, provider, instructionsSha256: instructions.sha256, requireVerifiedAttach: true,
+    const playSessions = await openPlaySessions(backend, () => host?.playSessionChanged());
+    host = new SessionHost({ backend, provider, playSessions, instructionsSha256: instructions.sha256, requireVerifiedAttach: true,
       pendingStart: pending,
       providerTerminated: instance => fileTools.providerTerminated(instance), verifyTools: () => fileTools.verifyQuiescent(), closeTools: () => fileTools.release() });
     pending = null;
