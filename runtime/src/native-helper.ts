@@ -9,7 +9,7 @@ import { observeImageFile, type NativeImage } from './native-image.ts';
 
 /** Requests a caller may send; bindScope belongs to this module. */
 export type HelperOperation = 'admit' | 'hash' | 'inventory' | 'eventMetadata' | 'eventBatch' | 'publish' | 'codec' | 'contextPreparation'
-  | 'fileAction' | 'principal' | 'processIdentity' | 'jobStates' | 'ownedProcessLive' | 'stopOrphanWatcher' | 'validateCore';
+  | 'fileAction' | 'principal' | 'processIdentity' | 'namedProcesses' | 'jobStates' | 'ownedProcessLive' | 'stopOrphanWatcher' | 'validateCore';
 export type HelperReply = { readonly status: 'ok'; readonly result: JsonValue } | { readonly status: 'error'; readonly code: string };
 export interface HelperIdentity { readonly pid: number; readonly created: string }
 export interface HelperBinding { readonly token: string; readonly companionRoot: string; readonly dataRoot: string }

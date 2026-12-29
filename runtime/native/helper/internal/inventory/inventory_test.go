@@ -70,10 +70,10 @@ func TestInventoryMatchesCSharpOutputs(t *testing.T) {
 	}
 }
 
-func TestInventoryAdmitsTheClaimStoreAndItsPublicationResidue(t *testing.T) {
+func TestInventoryAdmitsTheIndependentDocumentsAndTheirPublicationResidue(t *testing.T) {
 	// Arrange
 	root := copyScope(t)
-	for _, name := range []string{"guidance.json", "guidance.json." + strings.Repeat("a", 32) + ".tmp"} {
+	for _, name := range []string{"guidance.json", "guidance.json." + strings.Repeat("a", 32) + ".tmp", "play-session.json", "play-session.json." + strings.Repeat("a", 32) + ".tmp"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}

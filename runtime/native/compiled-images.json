@@ -533,11 +533,11 @@
     },
     {
       "path": "runtime/native/helper/internal/inventory/inventory.go",
-      "sha256": "72fbf46ffb258197228653bcfa28e32c925d043f4e73b4b22ead9e29be5ac848"
+      "sha256": "dd66143e84fcd11b272a308c903bdf14b7ca1874e78d20b11cd15841d7726e1b"
     },
     {
       "path": "runtime/native/helper/internal/inventory/inventory_test.go",
-      "sha256": "373885672bff10eafb0b7c3b5e686566d5a7808df8a109033fe0e9a9a9569017"
+      "sha256": "fc732d2af63e200d32e21474f6ca8b14dd868f057a4bf4e754acb59a1482bbea"
     },
     {
       "path": "runtime/native/helper/internal/inventory/resources_test.go",
@@ -561,7 +561,7 @@
     },
     {
       "path": "runtime/native/helper/internal/service/handlers.go",
-      "sha256": "c96d2d379e74264f939aaf3485e10d8fdf1e918508df309f860d37a68b55ffea"
+      "sha256": "868da56d0a9a39e4acdbe0dcebabdfa7a901c0e383c9f832346b554ce8038fe5"
     },
     {
       "path": "runtime/native/helper/internal/service/inventory_failure_test.go",
@@ -576,6 +576,14 @@
       "sha256": "08d6827334d3187e8e9339f8d53a1e9f0f821d8960167e09c14ce9e323e16ccb"
     },
     {
+      "path": "runtime/native/helper/internal/winproc/named.go",
+      "sha256": "c02f45b8b40fa1ac93fad9bec7eb2cdf990ae193ce01c166d76a91dd7686d1bc"
+    },
+    {
+      "path": "runtime/native/helper/internal/winproc/named_test.go",
+      "sha256": "1de3cdbf5740004c233e007666021e0359e21c625e99849dc9da55338bb6f887"
+    },
+    {
       "path": "runtime/native/helper/internal/winproc/winproc.go",
       "sha256": "de9128d71fc8eeb61ff7f6281510ea73d6e5eb6343d5dd74012fd1dbcc5e796d"
     },
@@ -586,8 +594,8 @@
   ],
   "helper": {
     "file": "runtime/native/companion-helper.exe",
-    "bytes": 5012480,
-    "sha256": "8fadc860d59633c3921b0abb7d804d9aa5fb6359cef3e07ee5e1353c08b7c688"
+    "bytes": 5024256,
+    "sha256": "aa30a2de017e113e5acef8b5b8bdcab8ba681edf3d4e23b50604b7cb11883032"
   },
   "core": {
     "file": "core/companion-core.exe",

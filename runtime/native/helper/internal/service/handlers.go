@@ -32,6 +32,7 @@ var handlers = map[string]handler{
 	"fileAction":         {[]string{"root", "action", "source", "sha256", "target"}, true, fileAction},
 	"principal":          {nil, false, principal},
 	"processIdentity":    {[]string{"pid"}, false, processIdentity},
+	"namedProcesses":     {[]string{"program"}, false, namedProcesses},
 	"jobStates":          {[]string{"names", "owner"}, false, jobStates},
 	"ownedProcessLive":   {[]string{"jobName", "pid", "created"}, false, ownedProcessLive},
 	"stopOrphanWatcher":  {[]string{"pid", "created", "jobName"}, true, stopOrphanWatcher},
@@ -390,6 +391,24 @@ func processIdentity(_ *call, request *j.Value) ([]byte, string) {
 		return j.NewObject().Bool("exists", false).Int("pid", int64(processID)).Null("created").Bytes(), ""
 	}
 	return j.NewObject().Bool("exists", true).Int("pid", int64(identity.PID)).String("created", identity.Created).Bytes(), ""
+}
+
+// namedProcesses lists the running processes of one program file.
+func namedProcesses(_ *call, request *j.Value) ([]byte, string) {
+	const code = "namedProcessesUnavailable"
+	program, ok := text(request, "program")
+	if !ok || program == "" {
+		return nil, code
+	}
+	identities, err := winproc.Named(program)
+	if err != nil {
+		return nil, code
+	}
+	processes := j.NewArray()
+	for _, identity := range identities {
+		processes.Raw(j.NewObject().Int("pid", int64(identity.PID)).String("created", identity.Created).Bytes())
+	}
+	return j.NewObject().Raw("processes", processes.Bytes()).Bytes(), ""
 }
 
 // jobStates observes named jobs. With an owner, it also reports whether the owner's job holds exactly that one
