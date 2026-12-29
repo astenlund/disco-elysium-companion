@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { judgeFootprint, judgeTranscript, proofLimits, transcriptPaths, type AnalysisInput } from './judge-startup-initialization.ts';
+import { isFileSystemMetadata, judgeFootprint, judgeTranscript, proofLimits, transcriptPaths, type AnalysisInput } from './judge-startup-initialization.ts';
 import type { FootprintEntry } from './trace-footprint.ts';
 import { boundProviderSession, initializationCategories, sessionTranscript } from './traced-chat.ts';
 
@@ -216,4 +216,15 @@ test('the bound session is read from the one binding, and its transcript is foun
   } finally {
     await area.close();
   }
+});
+
+test('NTFS metadata files at a volume root or below $Extend are file-system metadata, and nothing else is', () => {
+  // Arrange
+  const paths = ['C:\\$Mft', 'C:\\$LogFile', 'C:\\$Extend\\$UsnJrnl', path.win32.join(repository, '$Mft'), 'C:\\$Recycle.Bin\\x', 'C:\\Users\\$Mft', 'C:\\$Recycle.Bin', 'C:\\$WinREAgent'];
+
+  // Act
+  const verdicts = paths.map(isFileSystemMetadata);
+
+  // Assert
+  assert.deepEqual(verdicts, [true, true, true, false, false, false, false, false]);
 });

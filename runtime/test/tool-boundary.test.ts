@@ -27,9 +27,9 @@ function post(): PostToolUseHookInput {
 const options = () => ({ signal: new AbortController().signal });
 
 describe('total PreToolUse registration', () => {
-  it('offers Read and Write as the only file tools', () => {
+  it('offers no file tool', () => {
     // Arrange
-    const expected = ['AskUserQuestion', 'Read', 'WebFetch', 'WebSearch', 'Write'];
+    const expected = ['AskUserQuestion', 'WebFetch', 'WebSearch'];
 
     // Act
     const offered = [...offeredTools].sort();

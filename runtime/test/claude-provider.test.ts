@@ -444,11 +444,11 @@ describe('Claude provider state machine', () => {
     } finally { await session.close(); }
   });
 
-  it('offers the model Read and Write with the web and dialog tools and none of the refused file tools', async () => {
+  it('offers the model the web and dialog tools and no file tool', async () => {
     const fixture = setup();
     const session = await fixture.provider.start(null);
     try {
-      assert.deepEqual(fixture.query.options.tools, ['Read', 'Write', 'WebSearch', 'WebFetch', 'AskUserQuestion']);
+      assert.deepEqual(fixture.query.options.tools, ['WebSearch', 'WebFetch', 'AskUserQuestion']);
       assert.equal(fixture.query.options.permissionMode, 'default');
     } finally { await session.close(); }
   });
@@ -460,7 +460,7 @@ describe('Claude provider state machine', () => {
     try {
       const matcher = fixture.query.options.hooks!.PreToolUse![0]!;
       const input = { hook_event_name: 'PreToolUse', session_id: session.providerSessionId, transcript_path: '', cwd: 'C:/fixture', tool_name: 'Read',
-        tool_use_id: 'tool', tool_input: { file_path: 'C:/fixture/memory/projects/playthrough-guidance-research.md' } } as PreToolUseHookInput;
+        tool_use_id: 'tool', tool_input: { file_path: 'C:/fixture/memory/projects/synthetic-notes.md' } } as PreToolUseHookInput;
 
       // Act
       const output = await matcher.hooks[0]!(input, 'tool', {} as { signal: AbortSignal });

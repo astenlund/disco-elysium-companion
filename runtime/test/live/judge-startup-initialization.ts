@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isEntryPoint } from '../../src/entry-point.ts';
-import { isFileSystemMetadata, mutationKinds, profileCategories } from './judge-cache-read-footprint.ts';
 import type { FootprintEntry, FootprintResult } from './trace-footprint.ts';
 import { initializationMarkers, type InitializationRecord } from './traced-chat.ts';
 
@@ -13,6 +12,30 @@ import { initializationMarkers, type InitializationRecord } from './traced-chat.
 // and the provider transcript the record names.
 
 const scriptName = path.basename(fileURLToPath(import.meta.url), '.ts');
+// The provider profile's footprint categories, the approved host-owned provider locations.
+const profileCategories: ReadonlySet<string> = new Set(['transcript', 'sessionRegistry', 'fileHistory', 'backup', 'profileCache', 'pluginCache', 'profileConfig', 'profileOther']);
+const mutationKinds: ReadonlySet<string> = new Set(['write', 'setInfo', 'delete', 'rename', 'renameTarget', 'setSecurity', 'setEA', 'create']);
+
+const sep = path.win32.sep;
+const trimSeparators = (value: string): string => {
+  let trimmed = value;
+  while (trimmed.endsWith(sep)) { trimmed = trimmed.slice(0, -1); }
+
+  return trimmed;
+};
+
+// The NTFS metadata files at a volume root; $Extend holds the others, such as the change journal.
+const ntfsMetadataFiles = new Set(['$mft', '$mftmirr', '$logfile', '$volume', '$attrdef', '$bitmap', '$boot', '$badclus', '$secure', '$upcase', '$extend']);
+
+/** Whether a path names an NTFS metadata file: one of the named files directly at a volume root, or a file below $Extend there. */
+export function isFileSystemMetadata(target: string): boolean {
+  const normalized = path.win32.normalize(target);
+  const parsed = path.win32.parse(normalized);
+  const relative = trimSeparators(normalized.slice(parsed.root.length)).toLowerCase();
+  if (parsed.root.length === 0) { return false; }
+
+  return ntfsMetadataFiles.has(relative) || relative.startsWith(`$extend${sep}`);
+}
 // What a passed verdict does not establish, printed with every verdict so that it never reads as complete coverage.
 export const proofLimits: readonly string[] = [
   'The kernel logger configuration (PROC_THREAD, LOADER, FILE_IO, FILE_IO_INIT, FILENAME) does not report hard-link creation, so a hard link that initialization created is not judged.',

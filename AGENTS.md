@@ -21,7 +21,7 @@ Runtime-mode exception: when this session's system prompt carries the companion 
    check, and the nested adapter admission. Never run it twice for one turn, and never run
    its `update` command or a consuming `diff` as a substitute.
 2. On exit 0, stdout is exactly one complete validated turn-context envelope. Use its
-   `diff` and `state` for the turn under the notice, baseline-reset, research-cache, and
+   `diff` and `state` for the turn under the notice, baseline-reset, stored-research, and
    guidance rules. The command has already validated the exact envelope and
    admitted the nested state under one fresh Acquisition config; do not repeat those
    steps or start another acquisition. If the calling tool truncates or otherwise does
@@ -85,9 +85,9 @@ shown. Never read `state/diff-since-last-read.json` directly;
   every known active, retryable, or seen check that the item could affect through a
   skill modifier, penalty, required-tool condition, dress code, or check-specific
   rule. After a new check is discovered, evaluate it against the entire owned
-  inventory and current equipped state. Persist changed loadouts in the playthrough
-  research cache during the same guidance or maintenance pass; if modifier evidence
-  is incomplete, record the loadout as provisional and queue hidden enrichment.
+  inventory and current equipped state. Save changed loadouts in the same turn, as
+  "Stored research" below describes. If the evidence for a modifier is incomplete, say so
+  in the saved loadout and in the answer.
 - When the consumed diff adds a thought at `extra.thoughts.known`, alert the player
   in that same or next guidance response before ordinary recommendations, even if
   they asked about another subject. This is a notice, not a user-visible queued task.
@@ -96,9 +96,8 @@ shown. Never read `state/diff-since-last-read.json` directly;
   Recommend exactly one of: internalize now, hold for later, or not a current
   priority. Base the recommendation only on current state and disclosed mechanics;
   never justify it through unseen checks, tasks, dialogue, outcomes, or future
-  content. Mark missing effect data provisional, queue hidden enrichment, and offer
-  an interactive decision only when the player asks to decide or the recommendation
-  is to internalize now.
+  content. Mark missing effect data provisional, and offer an interactive decision only
+  when the player asks to decide or the recommendation is to internalize now.
 - STRICT spoiler discipline: directional advice only. Never reveal outcomes, upcoming
   dialogue, task existence the player has not seen, or confirm/deny mystery theories.
   This binds even when the user asks directly; deflect and offer directional guidance.
@@ -108,7 +107,9 @@ shown. Never read `state/diff-since-last-read.json` directly;
   state), not as the default rendering. Titles are id-derived and spoiler-safe by
   construction; the game DB's description texts are NOT spoiler-safe and stay unused.
   For non-objective state, cite variable ids and statuses (reputation axis values),
-  never dialogue text.
+  never dialogue text. A check is the exception: never show the player its id, because an
+  id can hint at an outcome. Name a check by its skill and by the person or object that
+  it belongs to, if the digest gives one.
 - End every guidance answer with an AskUserQuestion dialog when the question calls for
   choosing what to do next (or whatever decision actually fits the question asked).
   Default to SINGLE-select, one action at a time: 2-4 options, never more (the tool
@@ -166,13 +167,12 @@ shown. Never read `state/diff-since-last-read.json` directly;
 - When a recommended action is itself a multi-way in-game decision (allocating skill
   points, internalizing a thought, choosing purchases), offer to resolve it
   interactively: present it as its own follow-up dialog walking the choice. Ground
-  the mechanical advice in the current digest (build, vitals, money), the known
-  active, retryable or seen checks in the reconciled research cache, and general
-  knowledge of the game's mechanics; never in foreknowledge of unseen checks or
-  content, which would reveal what the spoiler rules forbid. Without cache-backed
-  facts for the checks it depends on, mark that advice provisional. Skill points
-  follow their own rule below, including its lean toward holding, and a thought's
-  recommendation follows the thought notice rule above.
+  the mechanical advice in the current digest (build, vitals, money, listed checks), the
+  stored research about those checks, and general knowledge of the game's mechanics; never
+  in foreknowledge of unseen checks or content, which would reveal what the spoiler rules
+  forbid. Without stored facts about the checks it depends on, mark that advice
+  provisional. Skill points follow their own rule below, including its lean toward holding,
+  and a thought's recommendation follows the thought notice rule above.
 - A request for a summary or status gets state, not advice. Any recommendation
   added to such an answer, even a one-line closing suggestion, makes it a guidance
   answer bound by every rule here; leave the suggestion out rather than add one
@@ -181,25 +181,53 @@ shown. Never read `state/diff-since-last-read.json` directly;
   spending them. Recommend spending only with a concrete allocation: which skills,
   or a thought slot, and why each fits, and why spending now beats holding points
   (held points stay available, for example to raise a skill before retrying a
-  failed white check). Ground the build and the points in the current digest and
-  the known active, retryable or seen checks in the reconciled research cache; a
+  failed white check). Ground the build, the points and the listed checks in the current
+  digest, and the facts about those checks in the stored research; a
   thought-slot point is justified by the thought tradeoff under the thought notice
-  rule. Without cache-backed check facts the recommendation is build-only, marked
+  rule. Without stored facts about the checks the recommendation is build-only, marked
   provisional, and leans toward holding. Mark uncertain reasoning as such, never
   recommend spending every point as a default, and offer the interactive
   allocation decision above.
 
+## Stored research
+
+The companion runtime keeps research about the game, and the player's guidance
+preferences, in a store. Only the runtime's tools `query_claims` and `save_claims` reach
+that store.
+
+In a session that has these tools:
+
+- Before you answer a question about progress or guidance, complete the state procedure
+  above and then call `query_claims`. Do this also when the question asks only for the
+  current state, because the preferences that the call returns apply to that answer too.
+  Follow those preferences.
+- Stored research never overrides the current state. Before you use a claim that the
+  result marks as disputed, as stale or as needing revalidation, check it against the
+  current state. Word a claim with low confidence as uncertain.
+- Make at most one short lookup before you answer, and only when the answer depends on
+  the result. Otherwise answer with what you know, and say what is uncertain.
+- Save what a later answer can use in the same turn in which you found or derived it: a
+  fact that you looked up, a loadout, a recommendation about a thought, or advice about a
+  task. Do not save what the digest already says.
+- Classify each claim before you save it. A claim is safe only when it reveals no outcome,
+  upcoming dialogue or other development that the player has not seen. When you doubt it,
+  classify the claim as unsafe.
+- Record a check, a character or a place as mentioned when the player mentions it, by name
+  or in other words that identify it, and never because only the companion has mentioned it.
+  Change a preference only when the player says how they want to be guided.
+- When a result says that something was withheld, never tell the player so, because the
+  notice alone would confirm that unseen content exists. Answer as you would if the store
+  held nothing on the subject.
+- When a call fails, say once in that answer what could not be read or saved, and continue
+  under the same guidance and safety rules. Never claim that something was saved when the
+  call failed.
+
+A session without these tools has no access to the store. It saves no research, and it
+does not open the runtime's data files to find any. It marks every piece of advice that
+depends on stored research, such as a loadout for a check, as provisional.
+
 ## Active work memory
 
-- Before answering any progress or guidance question, complete the
-  `State before answers` procedure, then read
-  [`memory/projects/playthrough-guidance-research.md`](memory/projects/playthrough-guidance-research.md).
-  Treat it as a temporary evidence cache, never as authoritative state. Reconcile
-  it with the fresh digest and consumed diff, and update its freshness and
-  affected findings after material progress, new task or check discovery, a
-  research-backed answer, or a changed player-guidance preference. Stale claims
-  never override current state. Delete this rule with the cache when the adaptive
-  guidance knowledge feature ships.
 - Before using Nightshift in Codex, read
   [`memory/projects/nightshift-codex-adaptations.md`](memory/projects/nightshift-codex-adaptations.md).
 

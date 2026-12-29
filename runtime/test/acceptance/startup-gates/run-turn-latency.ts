@@ -27,18 +27,17 @@ const plans = { synthetic: ['none', 'new', 'none', 'new', 'none', 'new', 'none',
 const sessionLimitMs = 3600000;
 const newline = String.fromCharCode(10);
 const main = path.join(path.dirname(fileURLToPath(import.meta.url)), 'latency-main.ts');
-const researchCache = 'memory/projects/playthrough-guidance-research.md';
 
 const [saves, provider] = process.argv.slice(2);
 if (saves === undefined || !path.isAbsolute(saves) || provider !== 'synthetic' && provider !== 'claude') { throw new Error('Usage: node run-turn-latency.ts <absolute folder of save copies> <synthetic|claude>'); }
 const plan = plans[provider];
 
-/** The real provider gets the project's own instructions, whose length and rules affect its answer time, and an empty research cache. */
+/** The real provider gets the project's own instructions, whose length and rules affect its answer time. */
 async function projectFiles(): Promise<Record<string, string>> {
   if (provider === 'synthetic') { return { 'CLAUDE.md': 'Private copied-root latency fixture. Use only supplied state.' + newline }; }
   const project = async (name: string): Promise<string> => fs.readFile(path.join(repository, name), 'utf8');
 
-  return { 'CLAUDE.md': await project('CLAUDE.md'), 'AGENTS.md': await project('AGENTS.md'), [researchCache]: '# Playthrough guidance research' + newline + newline + 'No findings are recorded.' + newline };
+  return { 'CLAUDE.md': await project('CLAUDE.md'), 'AGENTS.md': await project('AGENTS.md') };
 }
 
 /** The real provider needs the account's own profile, but none of the variables that a surrounding Claude Code session sets. */

@@ -40,6 +40,7 @@ const phases: readonly Phase[] = [
   { name: 'unlisted', tool: hostedToolName(runtimeToolServer, 'unlisted'), input: {}, decision: 'deny' },
   { name: 'foreign', tool: hostedToolName(foreignServer, 'touch'), input: {}, decision: 'deny' },
   { name: 'planted', tool: hostedToolName(plantedServer, 'touch'), input: {}, decision: null },
+  { name: 'file', tool: 'Read', input: { file_path: 'CLAUDE.md' }, decision: null },
 ];
 
 interface HookRecord { readonly phase: string; readonly tool: string; readonly server: unknown; readonly decision: unknown }
