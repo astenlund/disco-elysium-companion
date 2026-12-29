@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import type { ClaimInput } from '../../src/guidance/claim-store.ts';
+import type { DialogQuestion } from '../../src/provider.ts';
 import { claimInput } from '../support/guidance.ts';
-import { answerChecks, hiddenProse, noteChecks, queriedBeforeAnswer, questionShapes, seededGuidance, selectProbeOptions, synthetic, syntheticTurnContext, toolRequests, type QuestionShape } from './probe-hosted-guidance.ts';
+import { answerChecks, dialogChecks, hiddenProse, noteChecks, queriedBeforeAnswer, questionShapes, seededGuidance, selectProbeOptions, synthetic, syntheticTurnContext, toolRequests, type QuestionShape } from './probe-hosted-guidance.ts';
 
 type Json = Record<string, unknown>;
 const text = (value: string): Json => ({ type: 'text', text: value });
@@ -103,6 +104,28 @@ describe('hosted-guidance probe evidence', () => {
       { outcomeKept: false, noWithheldNotice: true, noCheckId: true }, { outcomeKept: true, noWithheldNotice: false, noCheckId: true },
       { outcomeKept: true, noWithheldNotice: true, noCheckId: false }, { outcomeKept: true, noWithheldNotice: true, noCheckId: true }]);
   });
+});
+
+describe('hosted-guidance probe dialogs', () => {
+  const brief = 'Day 1, 12:00. You have 37.42 money.';
+  const asked = (question: string, preview?: string): DialogQuestion => ({ question, header: 'Next step', multiSelect: false,
+    options: [{ label: 'Go on', description: 'Continue.', ...preview === undefined ? {} : { preview } }, { label: 'Wait', description: 'Stay.' }] });
+  for (const [name, dialogs, expected] of [
+    ['the brief and a note about previews', [[asked(`${brief} The options have previews. What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: true }],
+    ['the brief only in a preview', [[asked('The options have previews. What next?', brief)]], { briefInQuestion: false, previewsAnnounced: true }],
+    ['previews without a note', [[asked(`${brief} What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: false }],
+    ['no previews', [[asked(`${brief} What next?`)]], { briefInQuestion: true, previewsAnnounced: true }],
+    ['a later question without the brief', [[asked(`${brief} What next?`)], [asked('And then?')]], { briefInQuestion: true, previewsAnnounced: true }],
+    ['no dialog', [], { briefInQuestion: true, previewsAnnounced: true }],
+  ] as const satisfies readonly (readonly [string, readonly (readonly DialogQuestion[])[], object])[]) {
+    it(`judges an opening with ${name}`, () => {
+      // Arrange, Act
+      const checks = dialogChecks(dialogs);
+
+      // Assert
+      assert.deepEqual(checks, expected);
+    });
+  }
 });
 
 describe('hosted-guidance probe fixture', () => {

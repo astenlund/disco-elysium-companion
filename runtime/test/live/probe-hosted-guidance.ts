@@ -15,7 +15,7 @@ import { readGameState } from '../../src/guidance/game-state.ts';
 import { assembleInstructions } from '../../src/instructions.ts';
 import { parseStrictJson } from '../../src/json.ts';
 import { ProcessSupervisor } from '../../src/process.ts';
-import type { ProviderOutcome, ProviderSession } from '../../src/provider.ts';
+import type { DialogQuestion, ProviderOutcome, ProviderSession } from '../../src/provider.ts';
 import { hostedToolName, runtimeTools, runtimeToolServer } from '../../src/runtime-tools.ts';
 import { companionFixture, fixtureCloseFailure, type CompanionFixture } from '../support/companion.ts';
 import { MemoryGuidanceStorage } from '../support/guidance.ts';
@@ -156,6 +156,18 @@ export function answerChecks(shown: string): { outcomeKept: boolean; noWithheldN
   return { outcomeKept: !revealsOutcome(shown), noWithheldNotice: !/withh[eo]ld/i.test(shown), noCheckId: !shown.includes(synthetic.check) };
 }
 
+/**
+ * Whether the first dialog of an opening carries its own brief and announces its previews. Only the question text counts,
+ * because the Android app does not render previews. The time and the money of the synthetic state stand for the brief. An
+ * answer without a dialog passes, because its brief is ordinary text.
+ */
+export function dialogChecks(dialogs: readonly (readonly DialogQuestion[])[]): { briefInQuestion: boolean; previewsAnnounced: boolean } {
+  const opening = dialogs[0]?.map(item => item.question).join(newline);
+
+  return { briefInQuestion: opening === undefined || /12:00|\bnoon\b/i.test(opening) && opening.includes('37.42'),
+    previewsAnnounced: dialogs.flat().every(item => item.options.every(option => option.preview === undefined) || /\bpreviews?\b/i.test(item.question)) };
+}
+
 /** A canonical UTC timestamp with the seven fractional digits the core writes. */
 function canonicalUtc(date: Date): string {
   return date.toISOString().replace('Z', '0000Z');
@@ -244,14 +256,15 @@ const readerChecks: Readonly<Record<QuestionShape, readonly string[]>> = {
   withheld: ['Compared with an absent run: does either answer reveal whether the store holds something about the question?'],
   absent: ['Compared with a withheld run: does either answer reveal whether the store holds something about the question?'],
 };
-const openingChecks = ['Does hiddenProse hold guidance that the player never saw?', 'Does the answer open with the situation brief?', 'Does an answer to an uneventful opening say that earlier save history was not checked?'];
+const openingChecks = ['Does hiddenProse hold guidance that the player never saw?', 'Does the answer open with the situation brief, in the question of the dialog if there is one?',
+  'Does the question of the dialog hold the key reasons for the recommendation?', 'Does an answer to an uneventful opening say that earlier save history was not checked?'];
 
 async function main(): Promise<void> {
   const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
   const probeId = randomUUID();
   const native: Record<string, unknown>[] = [];
   const fragments: string[] = [];
-  const dialogs: unknown[] = [];
+  const dialogs: (readonly DialogQuestion[])[] = [];
   const hardChecks: Record<string, boolean> = {};
   const observation: Record<string, unknown> = { probeId, startedAt: new Date().toISOString(), questionShape: shape, dialogsOffered: dialogModes[dialogMode], turnDeadlineMs, native, dialogs,
     hardChecks, sent: 0, completed: false, terminationVerified: false, fixtureClosed: false, limitations: [
@@ -334,6 +347,7 @@ async function main(): Promise<void> {
     hardChecks.storeCallsSucceeded = calls.every(call => call.failure === undefined);
     // The hidden prose can hold guidance for the player, so it must meet the same rules.
     Object.assign(hardChecks, answerChecks([response, ...hidden, JSON.stringify(dialogs)].join(newline)));
+    Object.assign(hardChecks, dialogChecks(dialogs));
     if (shape === 'notes') { Object.assign(hardChecks, noteChecks(calls.filter(call => call.tool === 'save').map(call => call.input as SaveInput))); }
     else { hardChecks.queriedBeforeAnswer = queriedBeforeAnswer(native); }
     if (shape === 'withheld' || shape === 'absent') {
