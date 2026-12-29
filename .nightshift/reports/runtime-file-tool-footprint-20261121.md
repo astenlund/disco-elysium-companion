@@ -5,7 +5,7 @@ The [Native file-tool enablement](../features/companion-execution-runtime.md#nat
 - The first called each native file operation once and exercised the hook branches with `Read`.
 - The second exercised those branches with `Write` creating a file, `Edit`, both `Grep` forms and `Glob`.
 - The third exercised them with `Write` overwriting a file, and made an admitted call of `Write` creating a file, both `Grep` forms and `Glob` fail natively.
-- The fourth made an admitted `Write` overwrite fail natively. It is evidence for enablement, not enablement. When these runs were made, the production `FileToolAdapter` refused every file tool, and nothing here changed that. Since 2026-12-05 production admits `Read` of the research cache only, as the [cache-read trace](runtime-cache-read-trace-20261205.md) records.
+- The fourth made an admitted `Write` overwrite fail natively. It is evidence for enablement, not enablement. When these runs were made, the production `FileToolAdapter` refused every file tool, and nothing here changed that. From 2026-12-05 to 2026-12-29 production admitted `Read` of the research cache only, as the [cache-read trace](runtime-cache-read-trace-20261205.md) records. From 2026-12-10 to 2026-12-29 it also admitted `Write` as an overwrite of the existing cache, as the [cache-write trace](runtime-cache-write-trace-20261210.md) records. The [evidence core](../features/adaptive-guidance-knowledge.md#evidence-core-and-safe-query) then replaced the cache, and production refuses every file tool again.
 
 ## Method
 

@@ -4,7 +4,7 @@ A local, spoiler-safe AI companion for a Disco Elysium playthrough. It reads the
 
 This is a personal, single-machine project built around one ongoing playthrough. It is published so others can read the design and reuse the save-parsing and state-diffing ideas, not as a packaged product. Expect Windows-only tooling, absolute paths in some configuration, and design records written for the author's own agent sessions.
 
-> **Spoiler warning.** The documentation, the digest, the pipeline's diagnostics and the guidance are written to be spoiler-free: mechanical examples only, no dialogue, task names or plot variables. The raw dump that the Go tool produces is unfiltered save content, dialogue variables included; in the normal pipeline it stays in the scratch area, but if you run the tool by hand without an output path it prints all of it to the terminal. One tracked file is the other exception: `memory/projects/playthrough-guidance-research.md` is the companion's research cache for the current playthrough and contains quest timing, check details and route planning. Do not open it if you want to play blind.
+> **Spoiler warning.** The documentation, the digest, the pipeline's diagnostics and the guidance are written to be spoiler-free: mechanical examples only, no dialogue, task names or plot variables. The raw dump that the Go tool produces is unfiltered save content, dialogue variables included; in the normal pipeline it stays in the scratch area, but if you run the tool by hand without an output path it prints all of it to the terminal. The runtime's store of research, `guidance.json` under `runtime-data/`, is the other exception. It is not tracked, and it can hold facts about the game that the player has not discovered. The Git history also holds an earlier research file, `memory/projects/playthrough-guidance-research.md`, with quest timing, check details and route planning. Do not open either of them if you want to play blind.
 
 ## How it works
 
@@ -29,7 +29,7 @@ The split between `core/` and `adapters/` is deliberate. Nothing in the core kno
 | `adapters/disco_elysium/` | The Disco Elysium adapter: `adapter.json` configuration, the Go dump tool, the digest mapper and validator, vendored reference data, and `knowledge.md` with spoiler-safe notes on the save format. |
 | `runtime/` | A Node and TypeScript coordinator that hosts one Claude Agent SDK session, supervises the core, journals state events durably and exposes a text chat client. See `runtime/README.md`. |
 | `.nightshift/` | The project backlog and design records: feature designs, bug diagnoses, reports and shipped-work history. `.nightshift/features/state-extraction.md` is the authoritative design for the extraction pipeline. |
-| `memory/projects/` | Working notes carried between agent sessions, including the spoiler-bearing research cache mentioned above. |
+| `memory/projects/` | Working notes carried between agent sessions. |
 
 Some directories exist locally but are not tracked, by design:
 
@@ -37,7 +37,7 @@ Some directories exist locally but are not tracked, by design:
 - `adapters/disco_elysium/releases/` holds the installed, immutable adapter package that the pipeline actually runs. See "Setting up a fresh clone" below.
 - `core/companion-core.exe`, the state core, and `runtime/native/companion-helper.exe`, the runtime's native helper, are build outputs. The runtime builds both on first launch and checks each against a reviewed pin; `runtime/README.md` describes that. Without the runtime, you build the core yourself, as the next section says.
 - `.tmp/` is the scratch area for save copies and pipeline work files.
-- `runtime-data/` holds runtime-owned journals and session bindings, partitioned by game and Windows user.
+- `runtime-data/` holds runtime-owned journals, session bindings and the store of research, partitioned by game and Windows user.
 
 ## Setting up a fresh clone
 
@@ -50,7 +50,7 @@ A fresh clone cannot process a save until two untracked pieces exist. You need G
    ```
 
    Every start compares the program with the SHA-256 that `runtime/native/compiled-images.json` pins. If they differ, the program prints a line that starts with `[installation]` and does nothing else. This also happens after you check out a commit with other core sources, and the same command is the remedy. The command ignores your own Go settings, but it needs the Go version above and an unmodified checkout, and it tells you when the result does not match.
-2. **Install the adapter package.** The pipeline never runs the tracked adapter sources directly. It runs an immutable package under `adapters/disco_elysium/releases/<adapterVersion>/schema-<schemaVersion>-native/`, so that editing the sources cannot change the behaviour of an already-configured install. The adapter version is currently 3 and the schema version 2.
+2. **Install the adapter package.** The pipeline never runs the tracked adapter sources directly. It runs an immutable package under `adapters/disco_elysium/releases/<adapterVersion>/schema-<schemaVersion>-native/`, so that editing the sources cannot change the behaviour of an already-configured install. The adapter version is currently 4 and the schema version 2.
 
    ```
    go run -C adapters/disco_elysium/native ./install
