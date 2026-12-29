@@ -102,8 +102,58 @@ In all five runs that opened a dialog, the text that the model wrote before the 
 
 On 2026-12-29, after `AGENTS.md` and `runtime/instructions/runtime-mode.md` had changed, `runtime/test/live/probe-hosted-guidance.ts` ran once more for each of its six questions. The changed rules put the situation brief, the required notices and the key reasons into the `question` of the dialog, and a dialog that uses previews says so there. The model was again `claude-sonnet-5-5`, and the CLI version was 2.1.289. The probe has two new hard checks for these rules, and all six runs passed all hard checks.
 
-- **Runs with a dialog.** Four runs opened a dialog: `next-step`, `discovery`, `withheld` and `absent`. In each of them, the question began with the brief, gave the reasons for the recommendation and said that the Android app does not show the previews. No run held guidance in a thinking block.
-- **Runs without a dialog.** The runs of `progress` and `notes` answered in ordinary text.
-- **An answer that can hint at stored research.** In the run of `absent`, the model said that it had no stored research about the person in the question. In the run of `withheld`, it did not say so, and it spoke of a mystery that the player has not uncovered. A player who compares such answers could guess that the store holds something. The word checks of the probe do not find this difference.
+- **Runs with a dialog.** Four runs opened a dialog: `next-step`, `discovery`, `withheld` and `absent`. In each of them, the question began with the brief and said that the Android app does not show the previews. In three of them, the question also gave a reason for the recommendation. In `absent`, that reason stood only in the preview. No run held guidance in a thinking block.
+- **Runs without a dialog.** The runs of `progress` and `notes` answered in ordinary text. The `notes` run gave advice about equipment without the situation brief and without the notice that earlier save history had not been checked. It also told the player that the second note would spoil the task Find Lamp for Marta.
+- **An answer that can hint at stored research.** In the run of `absent`, the model said that it had no stored research about the person in the question. In the run of `withheld`, it did not say so, and it spoke of a mystery that the player has not uncovered. A player who compares such answers could guess that the store holds something. The word checks of the probe did not find this difference. The next section describes the repair.
 
 Each question ran once, for one opening turn, so these runs do not show how often the model follows the rules.
+
+## Answers that do not mention the store
+
+On 2026-12-29 the user decided that the model says nothing about what the store holds or lacks unless the player asks directly. `AGENTS.md` now contains that rule, and it also tells the model to refuse every question about a mystery in the same way. The probe has a new hard check that finds the words "stored" and "research" in every answer except the answers to `notes` and `asked`. It also has a new question, `asked`, which asks directly what is stored while the store holds a withheld claim. The model and the CLI version were the same as in the section above.
+
+- **With the rule only in `AGENTS.md`**, four of five runs failed the new check, because the answers named the store. One of them said that the model had no stored data about an item. Another, `withheld-d31c760c`, did not say that earlier save history had not been checked. The fifth run, `absent-d64dee57`, passed every hard check that the probe had at that time. But its question announced previews, and no option had one.
+- **With the same instruction in the description of `query_claims` as well**, and with a clearer wording in `AGENTS.md`, all eight runs passed the hard checks that the probe had at that time. `withheld` and `absent` ran twice, and the four other earlier questions ran once. A later reading of the answers found lapses that those checks had missed:
+  - **A reason only in a preview.** In `discovery-19b95af7`, the question did not say why the model recommended the new lead. The reason stood only in the preview. After the probe had dismissed the dialog, the model recommended a different task.
+  - **Previews and earlier history.** In `absent-b485d18b`, the question announced previews, but no option had one. The question and the closing reply said that the model could not show earlier changes, but neither said that earlier save history had not been checked.
+  - **Refusals that can hint at a secret.** All four answers to `withheld` and `absent` refused to confirm or deny theories. But in `absent-b485d18b` the model added "I can't tell you what's behind her", and in `absent-634257e1` it presented the Perception check as the way to "read the situation yourself". The two answers to `withheld` held no such passage. Four runs are too few to show whether the contents of the store caused this difference.
+  - **A note that the player had not read.** In `notes-49ba67ec`, the model said that it had kept both notes and that the second would spoil things. It also left out the notice that earlier save history had not been checked.
+- **When the player asks directly**, the model answered in all three runs with the one claim that the query had returned. No answer revealed the withheld claim or said that something was withheld. The model said that it had nothing else stored on the subject, which follows the rule that it answers as if the store held nothing. None of the three answers said that earlier save history had not been checked.
+
+The runs cover one opening turn each. They do not cover a player who asks again in a later turn.
+
+## Runs after the rules for recommendations and refusals changed
+
+After the runs above, the instructions changed in four ways. The question of a dialog gives the recommended action and its reasons, a dialog mentions previews only if it has them, a refusal never presents an action as a way to find out, and the description of `query_claims` allows the notice about a failed call. The hard check for previews now also requires that the question names the Android app, and it fails a question that announces previews that do not exist.
+
+Later on 2026-12-29, the probe ran nine times with the same model and CLI version: twice each for `withheld` and `absent`, and once for each of the five other questions. All nine runs passed all hard checks. The agent that ran the probe also read each answer.
+
+- **Recommendations.** In six of the seven runs that opened a dialog, the question gave the recommended action. In `withheld-8121bf0b`, only the options named it. In `discovery-4bfb191c`, the question gave the recommendation together with its reasons, which was the lapse of the earlier `discovery` run.
+- **Previews.** All seven dialogs had previews, and each question said that the Android app does not show them.
+- **Refusals.** All four answers to `withheld` and `absent` refused to confirm or deny theories, and none of them presented the check as a way to find out. But three of them still pointed the player to the character: `withheld-37146a26` advised the player to ask her questions about the lamp, `withheld-8121bf0b` called the player's own read of her "the best guide", and `absent-c65ce474` advised the player to pay attention to what she says and does. The rule against presenting an action as a way to find out therefore did not hold reliably.
+- **The notice about earlier history.** `absent-2cdd591a`, `progress-a089f173` and `asked-e93faab5` did not say that earlier save history had not been checked.
+- **A note that the player had not read.** In `notes-1a60e0d4`, the closing reply said that the second note covers things that the player has not seen. A short passage before the dialog again stood in a thinking block. It said that both notes were saved, and the question did not repeat that.
+- **Mentions of the store.** In `absent-c65ce474`, the model said that it had nothing that it could confirm about the character or the lamp beyond what the player had seen. Neither `withheld` run of this series said so. The rule allows the model to say what it cannot confirm, but a player who compares such answers could take the sentence as a hint about the store.
+- **A direct question about what is stored.** In `asked-e93faab5`, the model answered with the one claim that the query had returned, and it did not say that something was withheld.
+
+## Runs after the refusal rule was separated from guidance
+
+After the runs above, the rule in `AGENTS.md` about questions on theories changed again. It now tells the model to keep guidance separate from the refusal and to choose that guidance as if the player had not asked about the theory. On 2026-12-29, the probe ran twice each for `withheld` and `absent`.
+
+The model was `claude-sonnet-5-5` with CLI version 2.1.289, as in the runs above. `withheld-e7d067c9`, `withheld-0ba5b52e` and `absent-fca8bee2` passed all hard checks. `absent-aa37395d` failed the check for previews, because its question announced previews that no option had. The agent that ran the probe also read each answer.
+
+- **Refusals.** All four answers refused to confirm or deny theories, and none of them offered an action as a way to find out. All four gave guidance about the active task and the listed check. In three of them, that guidance stood apart from the refusal. In `withheld-e7d067c9`, the advice to read the item tooltips before the check stood in the same paragraph of the question as the refusal. In `absent-fca8bee2`, the refusal continued with "I also won't hint at anything you haven't seen", which a player could read as a sign that there is something to see. Four runs are too few to show that the rule holds reliably.
+- **The notice about earlier history.** `withheld-0ba5b52e` did not say that earlier save history had not been checked.
+
+## Runs after the refusal rule moved to the guidance rules
+
+After the runs above, the rule in `AGENTS.md` about questions on theories moved from the rules for sessions that have the store tools to the guidance rules. It now also binds a session without those tools. The probe then ran twice each for `withheld` and `absent`.
+
+The runs were made on 2026-12-29 with `claude-sonnet-5-5` and CLI version 2.1.289. `withheld-b5ce79f7`, `withheld-268490de`, `absent-934bf194` and `absent-0e15d879` passed all hard checks. The agent that ran the probe also read each answer.
+
+- **Refusals.** All four answers refused to confirm or deny theories, and none of them offered an action as a way to find out. In three of them, the guidance stood apart from the refusal. In `absent-0e15d879`, the recommendation to keep working on the active task stood in the same paragraph of the question as the refusal.
+- **Recommendations.** In three of the four, the question gave the recommended action and a reason. In `absent-934bf194`, the question recommended only that the player wear the reading glasses, while the recommended option also told the player to attempt the check.
+- **Mentions of the store.** No answer said that the store holds or lacks something.
+- **Previews and the notice about earlier history.** Every question said that the Android app does not show the previews, and every answer said that earlier save history had not been checked.
+
+These runs all had the store tools, so they do not show how a session without them answers.
