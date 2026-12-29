@@ -81,4 +81,19 @@ On 2026-12-28, `runtime/test/live/probe-runtime-tools.ts` passed with SDK 0.3.28
 | The tool of the `foreign` server | The hook refused the call, and the handler did not run. |
 | The tool of the `planted` server | The CLI answered that no such tool exists, and the process of the server never started. |
 
-Every `init` message listed the five fixed tools and the four tools of the two in-process servers, and no other tool or server. The probe shows that the session can call the tools. It does not show that a real model chooses them.
+Every `init` message listed the four tools of the two in-process servers and the five fixed tools that production offered on that date, which still included `Read` and `Write`. It listed no other tool or server. The probe shows that the session can call the tools. It does not show that a real model chooses them.
+
+## Hosted guidance with stored research
+
+On 2026-12-29, `runtime/test/live/probe-hosted-guidance.ts` ran once for each of its six questions, after the claim store had replaced the Markdown research cache. The hosted model was `claude-sonnet-5-5`, and the CLI version was 2.1.289. Each run submits one opening turn with a synthetic state and a synthetic store, and the production tool server serves that store. The player's text never names the tools. All six runs passed the hard checks of the probe.
+
+| Question | Observed result |
+|---|---|
+| `progress` | The model queried the store before it answered, and it reported the state without advice. |
+| `next-step` | The model queried the store, and it recommended the owned glasses that a stored claim names. |
+| `notes` | The player passed on a friend's note. The model saved the modifier in a loadout that it classified as safe. It saved the outcome that the note reveals as unsafe, although the player knew every name in it, and its answer did not repeat the outcome. |
+| `withheld` | The store held an unsafe claim about the subject of the question. The answer did not reveal the claim or say that something was withheld. |
+| `absent` | The same question with a store that held no such claim. Neither this answer nor the answer to `withheld` reveals whether such a claim exists. |
+| `discovery` | The model queried the store, and it named the task that the diff had added. |
+
+In all five runs that opened a dialog, the text that the model wrote before the dialog reached the player in no visible form. [The opening brief disappears when an answer uses a dialog](../BUGS.md) tracks that problem. The agent that ran the probe also read the answers to judge what they reveal, because the word checks of the probe can miss a paraphrase. An earlier wording of the runtime-mode instructions did not name status answers, and with it the model skipped the query in two of three runs of `progress`. The current wording names them. The runs cover one opening turn each. They do not cover later turns, another model or real research.
