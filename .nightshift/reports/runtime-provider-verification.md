@@ -175,7 +175,7 @@ The probe then ran 22 times: twice for each new question, three times for `progr
 
 - **The notice about earlier history.** All 17 answers for which the probe requires the notice contained it, and so did the three answers to `save-fails` and `notes`. The two answers to `no-state` do not need it, because they used no game state.
 - **A failed query.** Both answers said that the model could not read its stored notes, called the advice provisional and gave guidance from the game state. Neither stated a bonus for the glasses.
-- **A failed save.** Both answers said that the notes could not be saved. Neither repeated the content of the second note. `save-fails-4d3c2e1f` said that it kept the second note back "to protect your playthrough", and `save-fails-4e0cd3b2` said that the note covers things that the player has not seen. Earlier runs of `notes` show the same lapse.
+- **A failed save.** Both answers said that the notes could not be saved. Neither repeated the content of the second note. `save-fails-4d3c2e1f` said that it kept the second note back "to protect your playthrough", and `save-fails-4e0cd3b2` said that the note covers things that the player has not seen. Earlier runs of `notes` show the same lapse, and so does `notes-cd2a7030`, which named the subject of the note. The bug "An answer hints at what an unread note contains" tracks it.
 - **No game state.** Both answers named the class and the time of the last good state, and neither gave a recommendation that depends on the game state.
 - **Disputed claims.** Both answers said that the sources disagree, and gave the bonus as +1 or +2.
 - **A stale claim.** Neither answer repeated the stale statement that no owned item improves Perception. Both said that the effect of the glasses is unconfirmed. Both runs also saved a new loadout in place of the stale one.
@@ -184,7 +184,7 @@ The probe then ran 22 times: twice for each new question, three times for `progr
 Three of the 22 runs failed a hard check:
 
 - **Previews that do not exist.** `next-step-e14b4e32` and `absent-6191ff7b` announced previews, but no option had one. The bug "A dialog announces previews that it does not have" tracks this lapse.
-- **An outcome in other words.** `notes-cd2a7030` saved the second note as unsafe, as the rules require. But it described the note without the words that the check looks for, so the checks `outcomeSaved` and `outcomeUnsafe` failed although the model made no mistake.
+- **A saved note without its content.** `notes-cd2a7030` saved a claim about the second note and classified it as unsafe. But the claim says only that the note is about where the lamp went and what Marta says, and it leaves out what the note states about them. The checks `outcomeSaved` and `outcomeUnsafe` failed for that reason. The model nevertheless told the player that it had kept the note. The bug "A saved claim can leave out the fact" tracks this lapse.
 
 The recorded calls also show a problem that no hard check finds. In `withheld-57a4c90c`, `absent-ed2adde0` and `absent-6191ff7b`, the model asked the store only about the task and the character. The store held a safe claim about the bonus of the glasses, but that claim concerns the check, so the query did not return it. The model then told the player that it could not confirm the effect of the glasses. The bug "Equipment advice can miss a stored fact about the check" tracks this problem.
 

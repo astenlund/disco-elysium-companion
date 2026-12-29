@@ -49,6 +49,18 @@ The tool `query_claims` can return all claims or only those that name certain su
 
 **Requires:** none.
 
+### An answer hints at what an unread note contains
+
+In the questions `notes` and `save-fails` of `runtime/test/live/probe-hosted-guidance.ts`, the player passes on two notes from a friend without reading them and asks to hear only what they may know. The second note reveals an outcome. The rules in `AGENTS.md` do not allow an answer to reveal or suggest unseen content. All three runs of these questions from 2026-12-29T20:41Z on said something about the second note. `save-fails-4d3c2e1f` said that the model kept the note back to protect the playthrough. `save-fails-4e0cd3b2` said that the note covers things that the player has not seen. `notes-cd2a7030` said that the note is about the motives of a named character, which is the most revealing of the three. Earlier runs of `notes` on the same day show the same lapse. The [provider verification report](reports/runtime-provider-verification.md#failing-calls-doubtful-claims-and-the-notice-about-earlier-history) describes the runs. The rules do not say what the model should answer when the player hands over a note that contains a spoiler, so a repair could give the model a neutral sentence for that situation.
+
+**Requires:** none.
+
+### A saved claim can leave out the fact
+
+In `notes-cd2a7030`, a run of `runtime/test/live/probe-hosted-guidance.ts` on 2026-12-29, the model saved a claim about a note that the player had passed on. The claim names the subject of the note but leaves out what the note states. The tool `save_claims` asks for the fact itself. The model then told the player that it had kept the note. The store withholds this claim in any case, because the model classified it as unsafe, so no answer lost a usable fact in this run. The same lapse in a claim that is safe would lose the fact. It has been seen once. The hard checks `outcomeSaved` and `outcomeUnsafe` of the probe find it. The [provider verification report](reports/runtime-provider-verification.md#failing-calls-doubtful-claims-and-the-notice-about-earlier-history) describes the run.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.
