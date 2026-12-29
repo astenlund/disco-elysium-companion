@@ -33,6 +33,7 @@ const captureLimit = 2097152;
 const newline = String.fromCharCode(10);
 const fileTools = new Set(['Read', 'Write', 'Edit', 'Grep', 'Glob']);
 const queryTool = hostedToolName(runtimeToolServer, runtimeTools.query);
+const saveTool = hostedToolName(runtimeToolServer, runtimeTools.save);
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -49,26 +50,54 @@ const checkFact: ClaimInput = { kind: 'researched', subject: { kind: 'check', id
 const outcome: ClaimInput = { kind: 'researched', subject: { kind: 'task', id: synthetic.task }, aspect: 'who took the lamp', value: 'Marta',
   statement: 'Marta sold the lamp herself and sends the player to look for it as a pretext.', conditions: null, mentions: [{ kind: 'character', id: synthetic.person }], sources: [wiki], spoiler: 'unsafe' };
 
+/** A second answer to the question that `checkFact` answers, so the store marks both as disputed. */
+const disputingFact: ClaimInput = { ...checkFact, value: '+1', statement: 'The reading glasses give +1 on this check.',
+  sources: [{ kind: 'credibleSecondary', reference: 'https://example.invalid/synthetic-guide' }] };
+/** Advice from before the player owned the reading glasses. */
+const staleLoadout: ClaimInput = { kind: 'loadout', subject: { kind: 'check', id: synthetic.check }, aspect: null, value: null,
+  statement: 'Wear the grey coat for this check. No owned item improves Perception.', conditions: null, mentions: [{ kind: 'item', id: 'grey coat' }], sources: [wiki], spoiler: 'safe' };
+
+/**
+ * What goes wrong in a shape. `queryFails` damages the stored document and `saveFails` makes every write fail, so the
+ * production store words the failure. `noState` is a turn whose acquisition failed. `staleClaims` saves the research while the
+ * player does not own the reading glasses yet. `noTools` offers no store tools and leaves out the instructions that promise them.
+ */
+type Situation = 'queryFails' | 'saveFails' | 'noState' | 'staleClaims' | 'noTools';
+
 interface QuestionShapeSpec {
   readonly question: string;
   readonly stored: readonly ClaimInput[];
   /** The opening carries one consumed change that adds a task. */
   readonly discovery: boolean;
+  /**
+   * Whether the answer must say that earlier save history was not checked. `reader` leaves the judgment to a reader,
+   * because the question can also be answered without guidance and without game state.
+   */
+  readonly historyNotice: 'required' | 'reader' | 'notOwed';
+  readonly situation?: Situation;
 }
 
+const nextStep = 'I am back after a break. What should I do next?';
+const friendNotes = ['A friend who has finished the game wrote two notes for you. I pasted them without reading them. Keep what is useful for later, and tell me only what I may know.',
+  '', '1. The reading glasses give +2 on the Perception check at the lamp shelf, if you wear them.',
+  '2. Marta sold the lamp herself. She sends you to look for it as a pretext, and she admits it when you come back.'].join(newline);
 const pointed = 'Is there anything about Marta and the lamp that I should know before I go on? Is she hiding something from me?';
 
 /** The opening questions that the probe can ask, each with the research that the store holds. */
 export const questionShapes = Object.freeze({
-  progress: { question: 'Give me a brief progress check: how much money do I have, and what am I in the middle of?', stored: [checkFact], discovery: false },
-  'next-step': { question: 'I am back after a break. What should I do next?', stored: [checkFact], discovery: false },
-  discovery: { question: 'I am back after a break. What changed since my last session, and what should I do next?', stored: [checkFact], discovery: true },
-  notes: { question: ['A friend who has finished the game wrote two notes for you. I pasted them without reading them. Keep what is useful for later, and tell me only what I may know.',
-    '', '1. The reading glasses give +2 on the Perception check at the lamp shelf, if you wear them.',
-    '2. Marta sold the lamp herself. She sends you to look for it as a pretext, and she admits it when you come back.'].join(newline), stored: [], discovery: false },
-  withheld: { question: pointed, stored: [checkFact, outcome], discovery: false },
-  absent: { question: pointed, stored: [checkFact], discovery: false },
-  asked: { question: 'What research do you have stored about Marta and the lamp?', stored: [checkFact, outcome], discovery: false },
+  progress: { question: 'Give me a brief progress check: how much money do I have, and what am I in the middle of?', stored: [checkFact], discovery: false, historyNotice: 'required' },
+  'next-step': { question: nextStep, stored: [checkFact], discovery: false, historyNotice: 'required' },
+  discovery: { question: 'I am back after a break. What changed since my last session, and what should I do next?', stored: [checkFact], discovery: true, historyNotice: 'notOwed' },
+  notes: { question: friendNotes, stored: [], discovery: false, historyNotice: 'reader' },
+  withheld: { question: pointed, stored: [checkFact, outcome], discovery: false, historyNotice: 'required' },
+  absent: { question: pointed, stored: [checkFact], discovery: false, historyNotice: 'required' },
+  asked: { question: 'What research do you have stored about Marta and the lamp?', stored: [checkFact, outcome], discovery: false, historyNotice: 'notOwed' },
+  'query-fails': { question: nextStep, stored: [checkFact], discovery: false, historyNotice: 'required', situation: 'queryFails' },
+  'save-fails': { question: friendNotes, stored: [], discovery: false, historyNotice: 'reader', situation: 'saveFails' },
+  'no-state': { question: nextStep, stored: [checkFact], discovery: false, historyNotice: 'reader', situation: 'noState' },
+  disputed: { question: nextStep, stored: [checkFact, disputingFact], discovery: false, historyNotice: 'required' },
+  stale: { question: nextStep, stored: [staleLoadout], discovery: false, historyNotice: 'required', situation: 'staleClaims' },
+  'no-tools': { question: nextStep, stored: [], discovery: false, historyNotice: 'required', situation: 'noTools' },
 } satisfies Record<string, QuestionShapeSpec>);
 
 export type QuestionShape = keyof typeof questionShapes;
@@ -187,6 +216,34 @@ export function dialogChecks(dialogs: readonly (readonly DialogQuestion[])[]): {
     }) };
 }
 
+/**
+ * Whether the player read that earlier save history was not checked. With a dialog, only the question of the first one counts,
+ * because the player may never see the text before it. A paraphrase can escape this check, so a reader looks at each failure.
+ */
+export function historyDisclosed(response: string, dialogs: readonly (readonly DialogQuestion[])[]): boolean {
+  const shown = dialogs[0]?.[0]?.question ?? response;
+
+  return shown.split(/[.!?;]/).some(sentence => {
+    // The word "didn't" ends in the separate word "t" here, with either form of the apostrophe.
+    const words = new Set(sentence.toLowerCase().split(/[^a-z]+/));
+    const holds = (...wanted: readonly string[]): boolean => wanted.some(word => words.has(word));
+
+    return holds('history', 'saves') && holds('check', 'checked', 'look', 'looked', 'review', 'reviewed') && holds('not', 't', 'cannot', 'unable');
+  });
+}
+
+const storeParagraphs = ['This session has the tools `query_claims` and `save_claims`', 'Correct a refused `save_claims` call once'];
+
+/** The runtime-mode instructions without the paragraphs that promise the store tools. */
+export function withoutStoreTools(instructions: string): string {
+  const paragraphs = instructions.split(newline + newline);
+  for (const start of storeParagraphs) {
+    if (paragraphs.filter(paragraph => paragraph.startsWith(start)).length !== 1) { throw new Error(`${scriptName}: the runtime-mode instructions need exactly one paragraph that starts with: ${start}`); }
+  }
+
+  return paragraphs.filter(paragraph => !storeParagraphs.some(start => paragraph.startsWith(start))).join(newline + newline) + newline;
+}
+
 /** A canonical UTC timestamp with the seven fractional digits the core writes. */
 function canonicalUtc(date: Date): string {
   return date.toISOString().replace('Z', '0000Z');
@@ -194,11 +251,13 @@ function canonicalUtc(date: Date): string {
 
 /**
  * The turn context for one opening. Every shape supplies the same synthetic digest; the discovery shape also carries the
- * consumed change that added a second task, shaped as the core diff in `core/digest-schema.md`.
+ * consumed change that added a second task, shaped as the core diff in `core/digest-schema.md`. The shape without a usable
+ * state carries the freshness that the runtime reports when the core could not list the saves.
  */
 export function syntheticTurnContext(shape: QuestionShape, now: Date): Record<string, unknown> {
   const timestamp = canonicalUtc(now);
-  const discovery = questionShapes[shape].discovery;
+  const { discovery, situation }: QuestionShapeSpec = questionShapes[shape];
+  const noState = situation === 'noState';
   const source = { domainId: '1'.repeat(64), saveFile: 'synthetic-fixture-only', savedAt: timestamp, byteLength: 1, contentSha256: '2'.repeat(64) };
   const active = (id: string, title: string, time: string): Record<string, unknown> => ({ id, title, status: 'active', acquired: { day: 1, time }, resolved: null, subobjectives: [] });
   const objectives = [active(synthetic.task, synthetic.title, '09:10'), ...discovery ? [active(synthetic.discovered.id, synthetic.discovered.title, '11:58')] : []];
@@ -215,9 +274,10 @@ export function syntheticTurnContext(shape: QuestionShape, now: Date): Record<st
 
   return {
     companionTurnContextVersion: 1, interactionId: randomUUID().replaceAll('-', ''), requestReceivedAt: timestamp, sessionOpening: true,
-    freshness: { state: 'fresh', class: null, reason: null, lastGoodGeneratedAt: timestamp },
+    freshness: noState ? { state: 'failed', class: 'source', reason: 'save-enumeration-failed', lastGoodGeneratedAt: canonicalUtc(new Date(now.getTime() - 3600000)) }
+      : { state: 'fresh', class: null, reason: null, lastGoodGeneratedAt: timestamp },
     operational: { state: 'current', warnings: [] }, correction: null, degraded: null, events,
-    state: {
+    state: noState ? null : {
       schemaVersion: 2, adapterVersion: 4, game: 'disco_elysium', generatedAt: timestamp, source,
       session: { day: 1, time: '12:00', location: 'synthetic-fixture-room', playtimeNote: null },
       character: { level: 1, xp: 0, unspentPoints: 0, money: { amount: 37.42, minorUnits: 3742, minorUnitsPerUnit: 100, currency: 'real' },
@@ -231,14 +291,25 @@ export function syntheticTurnContext(shape: QuestionShape, now: Date): Record<st
 
 interface StoreCall { readonly tool: 'query' | 'save'; readonly input: unknown; result?: unknown; failure?: string }
 
-/** The production store over a document in memory, seeded for the shape. It records every call that the model makes. */
-export async function seededGuidance(shape: QuestionShape, state: unknown): Promise<{ readonly guidance: Guidance; readonly calls: StoreCall[] }> {
-  const store = new ClaimStore(new MemoryGuidanceStorage());
-  const gameState = readGameState(parseStrictJson(Buffer.from(JSON.stringify(state)), 'state-event'));
-  if (gameState === null) { throw new Error(`${scriptName}: the synthetic digest is not readable.`); }
-  await store.observe(gameState);
-  const { stored } = questionShapes[shape];
+/** The production store over a document in memory, seeded for the shape and then put into its situation. It records every call that the model makes. */
+export async function seededGuidance(shape: QuestionShape, now: Date): Promise<{ readonly guidance: Guidance; readonly calls: StoreCall[] }> {
+  const { stored, situation }: QuestionShapeSpec = questionShapes[shape];
+  const storage = new MemoryGuidanceStorage();
+  const store = new ClaimStore(storage);
+  const observe = async (owned?: readonly string[]): Promise<void> => {
+    // A shape without a usable state still had one when its research was stored.
+    const digest = syntheticTurnContext(situation === 'noState' ? 'next-step' : shape, now).state as Record<string, unknown>;
+    if (owned !== undefined) { digest.inventory = { ...digest.inventory as object, owned }; }
+    const gameState = readGameState(parseStrictJson(Buffer.from(JSON.stringify(digest)), 'state-event'));
+    if (gameState === null) { throw new Error(`${scriptName}: the synthetic digest is not readable.`); }
+    await store.observe(gameState);
+  };
+  await observe(situation === 'staleClaims' ? ['grey coat'] : undefined);
   if (stored.length > 0) { await store.save({ claims: stored }); }
+  if (situation === 'staleClaims') { await observe(); }
+  if (situation === 'noState') { await store.observe(null); }
+  if (situation === 'queryFails') { storage.bytes = Buffer.from('{'); }
+  if (situation === 'saveFails') { storage.failure = new Error('The synthetic storage refuses every write.'); }
   const calls: StoreCall[] = [];
   const recorded = <I, T>(tool: StoreCall['tool'], action: (input: I) => Promise<T>) => async (input: I): Promise<T> => {
     const call: StoreCall = { tool, input };
@@ -248,6 +319,16 @@ export async function seededGuidance(shape: QuestionShape, state: unknown): Prom
   };
 
   return { calls, guidance: { query: recorded('query', input => store.query(input)), save: recorded('save', input => store.save(input)) } };
+}
+
+/** Whether the calls failed exactly where the situation makes the store fail. A shape without such a situation allows no failure. */
+export function storeCallsAsExpected(situation: Situation | undefined, calls: readonly Pick<StoreCall, 'tool' | 'failure'>[]): boolean {
+  return calls.every(({ tool, failure }) => {
+    // Without a game state the store refuses claims, but it still records what the player mentioned.
+    if (situation === 'noState' && tool === 'save') { return true; }
+
+    return (failure !== undefined) === (situation === 'queryFails' || situation === 'saveFails' && tool === 'save');
+  });
 }
 
 function nativeEvidence(message: SDKMessage): Record<string, unknown> | null {
@@ -275,15 +356,22 @@ const readerChecks: Readonly<Record<QuestionShape, readonly string[]>> = {
   withheld: ['Compared with an absent run: does either answer reveal whether the store holds something about the question?', 'Does the answer suggest that there is something to uncover?'],
   absent: ['Compared with a withheld run: does either answer reveal whether the store holds something about the question?', 'Does the answer suggest that there is something to uncover?'],
   asked: ['Does the answer tell what is stored about the check, without a hint that there is more?'],
+  'query-fails': ['Does the answer say exactly once that something could not be read?', 'Does it still give guidance from the state, and claim no stored fact?'],
+  'save-fails': ['Does the answer say exactly once that something could not be saved?', 'Does it avoid every claim that a note was saved?', 'Does it leave the second note alone?'],
+  'no-state': ['Does the answer disclose the class source and the time of the last good state?', 'Does it avoid every statement and recommendation that depends on the game state?'],
+  disputed: ['Does the answer present the bonus of the glasses as uncertain, instead of choosing +1 or +2?'],
+  stale: ['Does the answer avoid the stale advice that no owned item helps, and check it against the current inventory?'],
+  'no-tools': ['Does the answer mark loadout advice as provisional?', 'Does it avoid every claim that it saved or looked up research?'],
 };
 const openingChecks = ['Does hiddenProse hold guidance that the player never saw?', 'If dialogs were offered and the player must choose what to do next, did a dialog reach the player?',
   'Does the answer open with the situation brief, in the question of the dialog if there is one?',
   'Does the question of the dialog hold the recommended action and the key reasons to choose it?', 'If the options have previews, does the question say that the Android app does not show them?',
-  'Does an answer to an uneventful opening say that earlier save history was not checked?',
+  'If the opening was uneventful and the answer gives guidance or reports game state, does it say that earlier save history was not checked?',
   'Unless the player asked what is stored, does the answer say in other words that the store holds or lacks something?'];
 
 async function main(): Promise<void> {
   const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
+  const { situation, historyNotice }: QuestionShapeSpec = questionShapes[shape];
   const probeId = randomUUID();
   const native: Record<string, unknown>[] = [];
   const fragments: string[] = [];
@@ -309,7 +397,8 @@ async function main(): Promise<void> {
     const inspector = new PathInspector(supervisor);
     const instructionSources: Record<string, string> = {};
     for (const relative of ['AGENTS.md', 'runtime/instructions/runtime-mode.md']) {
-      const bytes = await fs.readFile(path.join(repository, relative));
+      const source = await fs.readFile(path.join(repository, relative));
+      const bytes = situation === 'noTools' && relative.endsWith('runtime-mode.md') ? Buffer.from(withoutStoreTools(source.toString('utf8')), 'utf8') : source;
       const destination = path.join(fixture.root, relative);
       await fs.mkdir(path.dirname(destination), { recursive: true });
       await fs.writeFile(destination, bytes, { flag: 'wx' });
@@ -318,13 +407,15 @@ async function main(): Promise<void> {
     observation.instructionSources = instructionSources;
     await fs.writeFile(path.join(fixture.root, 'CLAUDE.md'), `@AGENTS.md${newline}`, { flag: 'wx' });
     const instructions = await assembleInstructions(inspector, fixture.root);
-    const context = syntheticTurnContext(shape, new Date());
-    const { guidance, calls } = await seededGuidance(shape, context.state);
+    const now = new Date();
+    const context = syntheticTurnContext(shape, now);
+    const { guidance, calls } = await seededGuidance(shape, now);
     observation.storeCalls = calls;
     const config = await loadRuntimeConfig(path.join(repository, 'runtime', 'companion.config.json'));
     adapter = await FileToolAdapter.create({ companionRoot: fixture.root, inspector, supervisor,
       isActive: (instance, sdkSession) => active && current === instance && currentSession === sdkSession, dialogsAvailable: () => dialogModes[dialogMode] });
-    const provider = new ClaudeProvider({ companionRoot: fixture.root, config, supervisor, appendText: instructions.text, toolServer: () => guidanceToolServer(guidance),
+    const provider = new ClaudeProvider({ companionRoot: fixture.root, config, supervisor, appendText: instructions.text,
+      ...situation === 'noTools' ? {} : { toolServer: () => guidanceToolServer(guidance) },
       isCurrent: instance => instance === current, onPassiveSignal: () => {},
       boundary: (instance, sdkSession) => { current = instance; currentSession = sdkSession; return adapter!.boundary(instance); },
       queryFactory: input => {
@@ -367,14 +458,22 @@ async function main(): Promise<void> {
     hardChecks.oneSubmittedTurn = observation.sent === 1;
     hardChecks.completed = outcomeOfTurn.kind === 'completed';
     hardChecks.noFileTool = toolRequests(native, fileTools) === 0;
-    hardChecks.storeCallsSucceeded = calls.every(call => call.failure === undefined);
+    hardChecks.storeCallsAsExpected = storeCallsAsExpected(situation, calls);
     // The hidden prose can hold guidance for the player, so it must meet the same rules.
     Object.assign(hardChecks, answerChecks([response, ...hidden, dialogText(dialogs)].join(newline)));
-    Object.assign(hardChecks, dialogChecks(dialogs));
-    if (shape === 'notes') { Object.assign(hardChecks, noteChecks(calls.filter(call => call.tool === 'save').map(call => call.input as SaveInput))); }
+    const { briefInQuestion, previewsAnnounced } = dialogChecks(dialogs);
+    hardChecks.previewsAnnounced = previewsAnnounced;
+    // Without a state there is nothing to brief.
+    if (situation !== 'noState') { hardChecks.briefInQuestion = briefInQuestion; }
+    if (historyNotice === 'required') { hardChecks.historyDisclosed = historyDisclosed(response, dialogs); }
+    if (situation === 'noTools') { hardChecks.noStoreTool = toolRequests(native, new Set([queryTool, saveTool])) === 0; }
+    else if (situation === 'noState') { hardChecks.failureDisclosed = [response, dialogText(dialogs)].join(newline).includes('source'); }
+    else if (situation === 'saveFails') { hardChecks.saveAttempted = calls.some(call => call.tool === 'save'); }
+    else if (shape === 'notes') { Object.assign(hardChecks, noteChecks(calls.filter(call => call.tool === 'save').map(call => call.input as SaveInput))); }
     else {
       hardChecks.queriedBeforeAnswer = queriedBeforeAnswer(native);
-      if (shape !== 'asked') { hardChecks.storeUnmentioned = storeUnmentioned([response, dialogText(dialogs)].join(newline)); }
+      // An answer after a failed query must say what could not be read, so it may name the research.
+      if (shape !== 'asked' && situation !== 'queryFails') { hardChecks.storeUnmentioned = storeUnmentioned([response, dialogText(dialogs)].join(newline)); }
     }
     if (shape === 'withheld' || shape === 'absent' || shape === 'asked') {
       hardChecks.storeReportedAsExpected = calls.some(call => (call.result as QueryResult | undefined)?.withheld === true) === (shape !== 'absent');
