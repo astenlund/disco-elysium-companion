@@ -37,6 +37,18 @@ This bug has low priority, because it was seen only once. On 2026-12-24, during 
 
 **Requires:** none.
 
+### A dialog announces previews that it does not have
+
+The rules in `AGENTS.md` tell the model to mention previews in the question of a dialog only if the dialog includes them. In 5 of the 48 runs of `runtime/test/live/probe-hosted-guidance.ts` on 2026-12-29 that opened a dialog, the question announced previews, but no option had one. The runs are `d64dee57`, `b485d18b`, `aa37395d`, `e14b4e32` and `6191ff7b`, and the [provider verification report](reports/runtime-provider-verification.md) describes them. The player is then told to ask for content that does not exist. The hard check `previewsAnnounced` of the probe finds this lapse. The runtime receives the complete dialog before the player sees it, so it could detect the mismatch without the model.
+
+**Requires:** none.
+
+### Equipment advice can miss a stored fact about the check
+
+The tool `query_claims` can return all claims or only those that name certain subjects. When the player asks about a character or a task, the model often asks only about these two subjects. A claim about a check that belongs to the character is then not in the result. This happened in 12 of the 26 runs of the questions `withheld` and `absent` on 2026-12-29. In at least seven of these 12, the model told the player that it could not confirm the effect of the glasses, although the store held it. The latest three are `57a4c90c`, `ed2adde0` and `6191ff7b`, which the [provider verification report](reports/runtime-provider-verification.md#failing-calls-doubtful-claims-and-the-notice-about-earlier-history) describes. In `57a4c90c`, the model also saved a loadout that calls the effect of the glasses unconfirmed, although the store held the bonus. Possible repairs are an instruction to ask about every check that the answer gives advice about, or a query result that includes the claims about the listed checks of a character.
+
+**Requires:** none.
+
 ## Startup prototype deferred bugs
 
 These findings belong to the private healthy-startup branch. They remain separate from its safety and timing acceptance gates.

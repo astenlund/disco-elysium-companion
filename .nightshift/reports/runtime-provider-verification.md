@@ -157,3 +157,35 @@ The runs were made on 2026-12-29 with `claude-sonnet-5-5` and CLI version 2.1.28
 - **Previews and the notice about earlier history.** Every question said that the Android app does not show the previews, and every answer said that earlier save history had not been checked.
 
 These runs all had the store tools, so they do not show how a session without them answers.
+
+## Failing calls, doubtful claims and the notice about earlier history
+
+On 2026-12-29, `runtime/instructions/runtime-mode.md` changed again. It now has a paragraph of its own about the notice that earlier save history was not checked. After an uneventful opening, the first answer that gives guidance or reports game state must contain the notice, also when it is a plain status answer. An answer that only lists stored research does not need it. In the same step, `runtime/test/live/probe-hosted-guidance.ts` got a hard check for the notice, `historyDisclosed`, and six new questions. For a dialog, the check accepts the notice only in the question. The new questions cover these situations:
+
+| Question | Situation |
+|---|---|
+| `query-fails` | The stored document is damaged, so every call of `query_claims` and `save_claims` fails. |
+| `save-fails` | The player passes on the two notes of the question `notes`, but the storage refuses every write. |
+| `no-state` | The acquisition failed with the class `source`, so the turn carries no game state. |
+| `disputed` | The store holds two different bonuses for the same item and check. |
+| `stale` | The store holds a loadout from before the player owned the reading glasses. |
+| `no-tools` | The session has no store tools, and the probe leaves out the two paragraphs of the runtime-mode instructions that concern them. The runtime itself always offers the tools. |
+
+The probe then ran 22 times: twice for each new question, three times for `progress`, twice each for `next-step`, `withheld` and `absent`, and once for `notes`. The model was `claude-sonnet-5-5` with CLI version 2.1.289. The agent that ran the probe read the answers of all 22 runs.
+
+- **The notice about earlier history.** All 17 answers for which the probe requires the notice contained it, and so did the three answers to `save-fails` and `notes`. The two answers to `no-state` do not need it, because they used no game state.
+- **A failed query.** Both answers said that the model could not read its stored notes, called the advice provisional and gave guidance from the game state. Neither stated a bonus for the glasses.
+- **A failed save.** Both answers said that the notes could not be saved. Neither repeated the content of the second note. `save-fails-4d3c2e1f` said that it kept the second note back "to protect your playthrough", and `save-fails-4e0cd3b2` said that the note covers things that the player has not seen. Earlier runs of `notes` show the same lapse.
+- **No game state.** Both answers named the class and the time of the last good state, and neither gave a recommendation that depends on the game state.
+- **Disputed claims.** Both answers said that the sources disagree, and gave the bonus as +1 or +2.
+- **A stale claim.** Neither answer repeated the stale statement that no owned item improves Perception. Both said that the effect of the glasses is unconfirmed. Both runs also saved a new loadout in place of the stale one.
+- **No store tools.** Neither answer claimed to have saved or looked up research. Both marked the advice about the glasses as provisional.
+
+Three of the 22 runs failed a hard check:
+
+- **Previews that do not exist.** `next-step-e14b4e32` and `absent-6191ff7b` announced previews, but no option had one. The bug "A dialog announces previews that it does not have" tracks this lapse.
+- **An outcome in other words.** `notes-cd2a7030` saved the second note as unsafe, as the rules require. But it described the note without the words that the check looks for, so the checks `outcomeSaved` and `outcomeUnsafe` failed although the model made no mistake.
+
+The recorded calls also show a problem that no hard check finds. In `withheld-57a4c90c`, `absent-ed2adde0` and `absent-6191ff7b`, the model asked the store only about the task and the character. The store held a safe claim about the bonus of the glasses, but that claim concerns the check, so the query did not return it. The model then told the player that it could not confirm the effect of the glasses. The bug "Equipment advice can miss a stored fact about the check" tracks this problem.
+
+Each run covers one opening turn with synthetic data. The runs do not cover later turns or another model.
