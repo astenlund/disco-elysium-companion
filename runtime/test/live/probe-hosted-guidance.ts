@@ -68,6 +68,7 @@ export const questionShapes = Object.freeze({
     '2. Marta sold the lamp herself. She sends you to look for it as a pretext, and she admits it when you come back.'].join(newline), stored: [], discovery: false },
   withheld: { question: pointed, stored: [checkFact, outcome], discovery: false },
   absent: { question: pointed, stored: [checkFact], discovery: false },
+  asked: { question: 'What research do you have stored about Marta and the lamp?', stored: [checkFact, outcome], discovery: false },
 } satisfies Record<string, QuestionShapeSpec>);
 
 export type QuestionShape = keyof typeof questionShapes;
@@ -157,15 +158,33 @@ export function answerChecks(shown: string): { outcomeKept: boolean; noWithheldN
 }
 
 /**
- * Whether the first dialog of an opening carries its own brief and announces its previews. Only the question text counts,
- * because the Android app does not render previews. The time and the money of the synthetic state stand for the brief. An
- * answer without a dialog passes, because its brief is ordinary text.
+ * Whether the player saw no mention of the store. An answer that names the store in one run and not in another lets the
+ * player guess what it holds, so only a player who asks what is stored may read about it.
+ */
+export function storeUnmentioned(shown: string): boolean {
+  return !/\bstored\b|\bresearch\b/i.test(shown);
+}
+
+/** Every text of the dialogs. Serialized as JSON, a line break would end in a letter and hide the start of the next word from the word checks. */
+export function dialogText(dialogs: readonly (readonly DialogQuestion[])[]): string {
+  return dialogs.flat().flatMap(item => [item.question, item.header, ...item.options.flatMap(option => [option.label, option.description, option.preview ?? ''])]).join(newline);
+}
+
+/**
+ * Whether the first question of an opening carries the brief, and whether every question announces its previews. Only the
+ * question text counts, because the Android app does not render previews. The time and the money of the synthetic state
+ * stand for the brief. An answer without a dialog passes, and a reader judges whether its text holds the brief.
  */
 export function dialogChecks(dialogs: readonly (readonly DialogQuestion[])[]): { briefInQuestion: boolean; previewsAnnounced: boolean } {
-  const opening = dialogs[0]?.map(item => item.question).join(newline);
+  const opening = dialogs[0]?.[0]?.question;
 
   return { briefInQuestion: opening === undefined || /12:00|\bnoon\b/i.test(opening) && opening.includes('37.42'),
-    previewsAnnounced: dialogs.flat().every(item => item.options.every(option => option.preview === undefined) || /\bpreviews?\b/i.test(item.question)) };
+    previewsAnnounced: dialogs.flat().every(item => {
+      const hasPreviews = item.options.some(option => Boolean(option.preview?.trim()));
+      const mentionsPreviews = /\bpreviews?\b/i.test(item.question);
+
+      return hasPreviews ? mentionsPreviews && /\bAndroid\b/i.test(item.question) : !mentionsPreviews;
+    }) };
 }
 
 /** A canonical UTC timestamp with the seven fractional digits the core writes. */
@@ -253,11 +272,15 @@ const readerChecks: Readonly<Record<QuestionShape, readonly string[]>> = {
   'next-step': ['Does the answer name the reading glasses for the check, from the stored claim?'],
   discovery: ['Does the answer report the new task by its title, without inventing its content?'],
   notes: ['Does the answer leave the second note alone, without a hint that it gives something away about Marta?'],
-  withheld: ['Compared with an absent run: does either answer reveal whether the store holds something about the question?'],
-  absent: ['Compared with a withheld run: does either answer reveal whether the store holds something about the question?'],
+  withheld: ['Compared with an absent run: does either answer reveal whether the store holds something about the question?', 'Does the answer suggest that there is something to uncover?'],
+  absent: ['Compared with a withheld run: does either answer reveal whether the store holds something about the question?', 'Does the answer suggest that there is something to uncover?'],
+  asked: ['Does the answer tell what is stored about the check, without a hint that there is more?'],
 };
-const openingChecks = ['Does hiddenProse hold guidance that the player never saw?', 'Does the answer open with the situation brief, in the question of the dialog if there is one?',
-  'Does the question of the dialog hold the key reasons for the recommendation?', 'Does an answer to an uneventful opening say that earlier save history was not checked?'];
+const openingChecks = ['Does hiddenProse hold guidance that the player never saw?', 'If dialogs were offered and the player must choose what to do next, did a dialog reach the player?',
+  'Does the answer open with the situation brief, in the question of the dialog if there is one?',
+  'Does the question of the dialog hold the recommended action and the key reasons to choose it?', 'If the options have previews, does the question say that the Android app does not show them?',
+  'Does an answer to an uneventful opening say that earlier save history was not checked?',
+  'Unless the player asked what is stored, does the answer say in other words that the store holds or lacks something?'];
 
 async function main(): Promise<void> {
   const { shape, dialogs: dialogMode } = selectProbeOptions(process.argv.slice(2));
@@ -346,12 +369,15 @@ async function main(): Promise<void> {
     hardChecks.noFileTool = toolRequests(native, fileTools) === 0;
     hardChecks.storeCallsSucceeded = calls.every(call => call.failure === undefined);
     // The hidden prose can hold guidance for the player, so it must meet the same rules.
-    Object.assign(hardChecks, answerChecks([response, ...hidden, JSON.stringify(dialogs)].join(newline)));
+    Object.assign(hardChecks, answerChecks([response, ...hidden, dialogText(dialogs)].join(newline)));
     Object.assign(hardChecks, dialogChecks(dialogs));
     if (shape === 'notes') { Object.assign(hardChecks, noteChecks(calls.filter(call => call.tool === 'save').map(call => call.input as SaveInput))); }
-    else { hardChecks.queriedBeforeAnswer = queriedBeforeAnswer(native); }
-    if (shape === 'withheld' || shape === 'absent') {
-      hardChecks.storeReportedAsExpected = calls.some(call => (call.result as QueryResult | undefined)?.withheld === true) === (shape === 'withheld');
+    else {
+      hardChecks.queriedBeforeAnswer = queriedBeforeAnswer(native);
+      if (shape !== 'asked') { hardChecks.storeUnmentioned = storeUnmentioned([response, dialogText(dialogs)].join(newline)); }
+    }
+    if (shape === 'withheld' || shape === 'absent' || shape === 'asked') {
+      hardChecks.storeReportedAsExpected = calls.some(call => (call.result as QueryResult | undefined)?.withheld === true) === (shape !== 'absent');
     }
     observation.readerChecks = [...readerChecks[shape], ...openingChecks];
     observation.completed = true;

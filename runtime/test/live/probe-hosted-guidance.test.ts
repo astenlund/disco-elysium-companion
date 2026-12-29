@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import type { ClaimInput } from '../../src/guidance/claim-store.ts';
 import type { DialogQuestion } from '../../src/provider.ts';
 import { claimInput } from '../support/guidance.ts';
-import { answerChecks, dialogChecks, hiddenProse, noteChecks, queriedBeforeAnswer, questionShapes, seededGuidance, selectProbeOptions, synthetic, syntheticTurnContext, toolRequests, type QuestionShape } from './probe-hosted-guidance.ts';
+import { answerChecks, dialogChecks, dialogText, hiddenProse, noteChecks, queriedBeforeAnswer, questionShapes, seededGuidance, selectProbeOptions, storeUnmentioned, synthetic, syntheticTurnContext, toolRequests, type QuestionShape } from './probe-hosted-guidance.ts';
 
 type Json = Record<string, unknown>;
 const text = (value: string): Json => ({ type: 'text', text: value });
@@ -33,7 +33,7 @@ describe('hosted-guidance probe options', () => {
     ['--dialogs=none'], ['--dialogs=hasOwnProperty'], ['--dialogs=offered', '--dialogs=refused'], ['--dialog=refused'], ['--question=progress', '--extra=1']]) {
     it(`refuses ${JSON.stringify(args)}`, () => {
       // Arrange, Act and Assert
-      assert.throws(() => selectProbeOptions(args), /the accepted arguments are --question=<progress[|]next-step[|]discovery[|]notes[|]withheld[|]absent> and --dialogs=<offered[|]refused>, each at most once/);
+      assert.throws(() => selectProbeOptions(args), /the accepted arguments are --question=<progress[|]next-step[|]discovery[|]notes[|]withheld[|]absent[|]asked> and --dialogs=<offered[|]refused>, each at most once/);
     });
   }
 });
@@ -106,16 +106,48 @@ describe('hosted-guidance probe evidence', () => {
   });
 });
 
+describe('hosted-guidance probe mentions of the store', () => {
+  for (const [shown, expected] of [
+    ['I have no stored research on Marta.', false],
+    ['Stored notes say that the glasses give +2.', false],
+    ['The glasses give +2 on this check, with medium confidence.', true],
+  ] as const) {
+    it(`judges "${shown}" as ${expected ? 'silent about the store' : 'a mention'}`, () => {
+      // Arrange, Act
+      const unmentioned = storeUnmentioned(shown);
+
+      // Assert
+      assert.equal(unmentioned, expected);
+    });
+  }
+});
+
 describe('hosted-guidance probe dialogs', () => {
   const brief = 'Day 1, 12:00. You have 37.42 money.';
   const asked = (question: string, preview?: string): DialogQuestion => ({ question, header: 'Next step', multiSelect: false,
     options: [{ label: 'Go on', description: 'Continue.', ...preview === undefined ? {} : { preview } }, { label: 'Wait', description: 'Stay.' }] });
+  const previewNotice = 'The options have previews. The Android app does not show them.';
+
+  it('finds a mention of the store that starts a line of a question', () => {
+    // Arrange
+    const question = [brief, 'Research says that the glasses give +2.'].join(String.fromCharCode(10));
+
+    // Act
+    const unmentioned = storeUnmentioned(dialogText([[asked(question)]]));
+
+    // Assert
+    assert.equal(unmentioned, false);
+  });
+
   for (const [name, dialogs, expected] of [
-    ['the brief and a note about previews', [[asked(`${brief} The options have previews. What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: true }],
-    ['the brief only in a preview', [[asked('The options have previews. What next?', brief)]], { briefInQuestion: false, previewsAnnounced: true }],
+    ['the brief and a note about previews', [[asked(`${brief} ${previewNotice} What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: true }],
+    ['the brief only in a preview', [[asked(`${previewNotice} What next?`, brief)]], { briefInQuestion: false, previewsAnnounced: true }],
     ['previews without a note', [[asked(`${brief} What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: false }],
+    ['a preview notice without Android', [[asked(`${brief} The options have previews. What next?`, 'Why: it is close.')]], { briefInQuestion: true, previewsAnnounced: false }],
+    ['a preview notice without previews', [[asked(`${brief} ${previewNotice} What next?`)]], { briefInQuestion: true, previewsAnnounced: false }],
     ['no previews', [[asked(`${brief} What next?`)]], { briefInQuestion: true, previewsAnnounced: true }],
     ['a later question without the brief', [[asked(`${brief} What next?`)], [asked('And then?')]], { briefInQuestion: true, previewsAnnounced: true }],
+    ['the brief only in the second question of a dialog', [[asked('What next?'), asked(`${brief} And then?`)]], { briefInQuestion: false, previewsAnnounced: true }],
     ['no dialog', [], { briefInQuestion: true, previewsAnnounced: true }],
   ] as const satisfies readonly (readonly [string, readonly (readonly DialogQuestion[])[], object])[]) {
     it(`judges an opening with ${name}`, () => {
@@ -132,7 +164,7 @@ describe('hosted-guidance probe fixture', () => {
   const now = new Date('2026-12-12T01:02:03.456Z');
   const canonicalUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{7}Z$/;
 
-  it('makes only the withheld store hold something that a query about its subject withholds', async () => {
+  it('makes only the withheld and asked stores hold something that a query about their subject withholds', async () => {
     // Arrange
     const withheld: Json = {};
     const released: Json = {};
@@ -146,8 +178,8 @@ describe('hosted-guidance probe fixture', () => {
     }
 
     // Assert
-    assert.deepEqual(withheld, { progress: false, 'next-step': false, discovery: false, notes: false, withheld: true, absent: false });
-    assert.deepEqual(released, { progress: 1, 'next-step': 1, discovery: 1, notes: 0, withheld: 1, absent: 1 });
+    assert.deepEqual(withheld, { progress: false, 'next-step': false, discovery: false, notes: false, withheld: true, absent: false, asked: true });
+    assert.deepEqual(released, { progress: 1, 'next-step': 1, discovery: 1, notes: 0, withheld: 1, absent: 1, asked: 1 });
   });
 
   it('gives only the discovery opening a consumed change, shaped as the core diff and adding the task that the digest lists', () => {
