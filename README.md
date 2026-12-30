@@ -26,7 +26,7 @@ The split between `core/` and `adapters/` is deliberate. Nothing in the core kno
 | `AGENTS.md` | Standing rules for the companion's own agent sessions: the state-acquisition protocol, guidance rules and spoiler discipline. `CLAUDE.md` just points at it. |
 | `core/native/` | The game-agnostic state core, a Go module with its tests. It is one program, `core/companion-core.exe`, whose commands are the save watcher, the one-shot state update, the diff reader, turn-context acquisition, the idle walk-back, consumer ownership and the state-event outbox. |
 | `core/digest-schema.md` | The digest and diff JSON shapes. |
-| `adapters/disco_elysium/` | The Disco Elysium adapter: `adapter.json` configuration, the Go dump tool, the digest mapper and validator, vendored reference data, and `knowledge.md` with spoiler-safe notes on the save format. |
+| `adapters/disco_elysium/` | The Disco Elysium adapter: `adapter.json` configuration, `runtime-manifest.json` with the name of the game's program, the Go dump tool, the digest mapper and validator, vendored reference data, and `knowledge.md` with spoiler-safe notes on the save format. |
 | `runtime/` | A Node and TypeScript coordinator that hosts one Claude Agent SDK session, supervises the core, journals state events durably and exposes a text chat client. See `runtime/README.md`. |
 | `.nightshift/` | The project backlog and design records: feature designs, bug diagnoses, reports and shipped-work history. `.nightshift/features/state-extraction.md` is the authoritative design for the extraction pipeline. |
 | `memory/projects/` | Working notes carried between agent sessions. |

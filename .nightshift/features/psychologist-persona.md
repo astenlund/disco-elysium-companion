@@ -33,7 +33,7 @@ How large a reputation shift must be to trigger an aside remains open until this
 
 ### End-of-session report
 
-Write a fuller assessment when a play session ends. The runtime emits a durable session-end event when the game process exits or the player signs off, and the persona queues its report on either cause, as [the play-session lifecycle](../patterns/runtime-work-projection-persistence-boundaries.md#play-session-lifecycle) settles. This slice requires the [companion execution runtime](companion-execution-runtime.md)'s Play-session lifecycle, Domain command and projection host, and Proactive notice delivery slices. The second of these keeps track of whether the persona has reacted to a session end, so that a restart does not lose the report.
+Write a fuller assessment when a play session ends. The runtime saves an end when the game process exits or the player signs off. From the Domain command and projection host on, it also emits a durable session-end event for each end, and the persona queues its report on either cause, as [the play-session lifecycle](../patterns/runtime-work-projection-persistence-boundaries.md#play-session-lifecycle) settles. This slice requires the [companion execution runtime](companion-execution-runtime.md)'s Play-session lifecycle, Domain command and projection host, and Proactive notice delivery slices. The second of these keeps track of whether the persona has reacted to a session end, so that a restart does not lose the report.
 
 ## Evidence groups
 

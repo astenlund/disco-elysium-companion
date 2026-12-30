@@ -97,9 +97,9 @@ Host the persistent agent session, supervise the existing state core, own the si
 **Slices:**
 
 - ~~Single-session state coordinator (MVP).~~ (Locally delivered dark; see [FEATURES_HISTORY.md](FEATURES_HISTORY.md).) A user-directed real-root runtime handover and live chat restart smoke test followed on 2026-10-13; the save-change, crash-redelivery and bridge-release live claims in the governing design remain unprobed.
-- **Play-session lifecycle.** Watch the adapter's game process, mint one `playSessionId` per sitting, accept the sign-off command, emit durable session-end events bound to a runtime-owned `sessionCloseId`, keep the close tombstone, reconcile process identity at startup, and start a fresh agent session per sitting.
-- **Domain command and projection host.** Admit interactions in order, route domain commands, schedule domain deadlines, signal runtime start, drain registered domain outboxes with `outboxSettlement`, keep the session-end reaction ledger, rebind and acquire projections, and run the journal-repair and maintenance handshakes that domain features such as Session focus consume.
-  **Requires:** [Companion execution runtime: Play-session lifecycle](features/companion-execution-runtime.md).
+- ~~Play-session lifecycle.~~ (Shipped; see FEATURES_HISTORY.md.)
+- **Domain command and projection host.** Admit interactions in order, route domain commands, schedule domain deadlines, signal runtime start, drain registered domain outboxes with `outboxSettlement`, turn the saved ends of play sessions into session-end events, keep the session-end reaction ledger, rebind and acquire projections, and run the journal-repair and maintenance handshakes that domain features such as Session focus consume.
+  **Requires:** none.
 - **Background work broker.** Execute domain-supplied work with bounded concurrency, priority, cancellation, retry, offline handling, and coordinated shutdown. The broker knows how to run and persist attempts, never what is useful, player-visible, or spoiler-safe.
 - **Adapter catalog and session isolation.** Enumerate installed adapters and isolate agent sessions, state-event journals, domain persistence, and user preferences by (adapter, signed-in principal). A single-adapter runtime can ship before this generalization.
 - **Proactive notice delivery.** Deliver domain-produced, spoiler-projected notices between questions; preserve ordering with pending state events and ordinary responses; retain notices until acknowledged by a presentation client.

@@ -56,6 +56,7 @@ companion/
   adapters/
     disco_elysium/
       adapter.json               save dir, save glob, dump/digest command templates, diff exclusions
+      runtime-manifest.json      name of the game's program, for the play sessions of the runtime
       dump-tool/                 Go module: save copy in, complete state JSON out
       native/                    Go module: digest mapper, digest validator and the install command
       game_data/                 vendored reference DBs (variables_reputation.json, skill_key_map.json)
