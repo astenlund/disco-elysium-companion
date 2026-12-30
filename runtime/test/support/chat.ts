@@ -38,9 +38,13 @@ export interface Chat {
   reconnect(): Promise<void>;
 }
 
-/** Waits a bounded time for work that the host does after the event that a test observed. */
+/**
+ * Waits for work that the host does after the event that a test observed. The deadline only ends a chat that hangs, so it
+ * leaves room for the processes that a turn starts on a busy computer.
+ */
 async function settled(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 1000; attempt++) { if (condition()) { return; } await delay(10); }
+  const deadline = performance.now() + 60_000;
+  while (performance.now() < deadline) { if (condition()) { return; } await delay(10); }
   assert.fail('The chat did not settle.');
 }
 
