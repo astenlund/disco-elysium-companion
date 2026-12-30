@@ -39,7 +39,7 @@ This bug has low priority, because it was seen only once. On 2026-12-24, during 
 
 ### A dialog announces previews that it does not have
 
-The rules in `AGENTS.md` tell the model to mention previews in the question of a dialog only if the dialog includes them. In 5 of the 48 runs of `runtime/test/live/probe-hosted-guidance.ts` on 2026-12-29 that opened a dialog, the question announced previews, but no option had one. The runs are `d64dee57`, `b485d18b`, `aa37395d`, `e14b4e32` and `6191ff7b`, and the [provider verification report](reports/runtime-provider-verification.md) describes them. The player is then told to ask for content that does not exist. The hard check `previewsAnnounced` of the probe finds this lapse. The runtime receives the complete dialog before the player sees it, so it could detect the mismatch without the model.
+The rules in `AGENTS.md` tell the model to mention previews in the question of a dialog only if the dialog includes them. In 5 of the 48 runs of `runtime/test/live/probe-hosted-guidance.ts` on 2026-12-29 that opened a dialog, the question announced previews, but no option had one. The runs are `d64dee57`, `b485d18b`, `aa37395d`, `e14b4e32` and `6191ff7b`, and the [provider verification report](reports/runtime-provider-verification.md) describes them. The lapse occurred again in `88633e06`, one of the four runs on 2026-12-30 that opened a dialog. The player is then told to ask for content that does not exist. The hard check `previewsAnnounced` of the probe finds this lapse. The runtime receives the complete dialog before the player sees it, so it could detect the mismatch without the model.
 
 **Requires:** none.
 
